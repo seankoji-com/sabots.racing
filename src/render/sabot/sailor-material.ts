@@ -196,10 +196,15 @@ const DETAIL = /* glsl */ `
     float face = skin * smoothstep(1.195, 1.225, p.y) * smoothstep(-0.2, 0.25, vBindNormal.z);
     float flush = face * (blob(p, vec3(0.043, 1.278, 0.125), 0.02) + 0.7 * blob(p, vec3(0.0, 1.283, 0.152), 0.012))
       + skin * (blob(p, vec3(0.118, 0.415, 0.09), 0.04) + blob(p, vec3(0.28, 0.945, -0.01), 0.035) + 0.6 * blob(p, vec3(0.40, 0.81, 0.2), 0.05));
-    c *= mix(vec3(1.0), vec3(0.91, 0.80, 0.73) * (1.0 + 0.11 * mottle + 0.09 * grain * near), skin);
-    c *= mix(vec3(1.0), vec3(1.04, 0.80, 0.76), clamp(flush, 0.0, 1.0) * 0.7);
-    float freckle = face * smoothstep(0.66, 0.8, texture2D(kitDetail, across * 9.7).r) * blob(p, vec3(0.028, 1.288, 0.135), 0.026) * near;
-    c *= 1.0 - 0.14 * freckle;
+    c *= mix(vec3(1.0), vec3(0.91, 0.80, 0.73) * (1.0 + 0.13 * mottle + 0.14 * grain * near), skin);
+    c *= mix(vec3(1.0), vec3(1.105, 0.715, 0.68), clamp(flush, 0.0, 1.0) * 0.7);
+    // A few soft freckles, scattered independently over the cheeks.
+    vec2 cheek = vec2(p.x * (1. + 98. * p.x * p.x), p.y + .23 * p.x) * 164.;
+    vec3 luck = textureLod(kitDetail, floor(cheek) * .2371, 0.).rgb;
+    vec2 spot = fract(cheek) - .5 + (luck.gb - .5) * .87;
+    float scatter = 1. - smoothstep(.012, .046, dot(spot, spot));
+    float freckle = scatter * smoothstep(.46, .75, luck.r) * blob(p, vec3(.031, 1.279, .14), .026);
+    c *= 1. - vec3(.24, .38, .41) * freckle * face * near;
     // Hands: four fingers with a line between each, creased at the knuckles, and rounded so each catches its own light.
     vec3 hq = vec3(ax, p.y, p.z) - vec3(0.375, 0.852, 0.156);
     float along = dot(hq, vec3(0.4555, -0.5223, 0.7209)), athwart = dot(hq, vec3(-0.3856, 0.4441, 0.8088));
@@ -243,13 +248,18 @@ const DETAIL = /* glsl */ `
     // like a doll's at the few dozen pixels it gets.
     c *= 1.0 - 0.24 * face * exp(-brow * brow) * smoothstep(0.008, 0.018, ax) * (1.0 - smoothstep(0.044, 0.055, ax));
     c *= 1.0 - 0.3 * eye;
-    float lips = face * blob(p, vec3(0.0, 1.241, 0.156), 0.014);
-    c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.2, 0.93, 0.85), 0.4 * clamp(lips, 0.0, 1.0));
     float close = 1. - smoothstep(.003, .013, fine);
-    float opening = seamLine(p.y - 1.240 + .002 * smoothstep(.006, .022, ax), .00065);
-    float smile = opening * (1. - smoothstep(.016, .021, ax)) * smoothstep(.137, .146, p.z);
-    c *= 1. - vec3(.33, .47, .46) * close * smile;
-    shade += .3 * close * (blob(p, vec3(.0075, 1.266, .157), .0036) + blob(p, vec3(.02, 1.239, .145), .0049));
+    // The lip line sits just inside the upper lip and lifts at the corners.
+    float up = smoothstep(.004, .024, ax);
+    float part = p.y - 1.23945 - .0016 * up;
+    float mouth = smoothstep(.136, .144, p.z) * (1. - smoothstep(.016, .023, ax));
+    float lips = mouth * (1. - smoothstep(.0028, .008 - .005 * up, abs(part - .0009)));
+    c *= 1. - vec3(.032, .11, .07) * lips;
+    c *= 1. - vec3(.32, .44, .43) * seamLine(part, .00045) * close * mouth;
+    // Recesses under the nose and at either corner of the mouth.
+    vec2 naris = vec2(ax - .0078, p.y - 1.265 - .18 * (ax - .0078)) / vec2(.0031, .00144);
+    float nostril = exp(-dot(naris, naris)) * smoothstep(.148, .154, p.z);
+    shade += close * (.43 * nostril + .24 * blob(p, vec3(.021, 1.24, .145), .0042));
     shade += .35 * skin * blob(p, vec3(.08, 1.285, .041), .013);
     shade += 0.1 * jacket * (1.0 - smoothstep(0.80, 0.86, p.y));
     c *= 1.0 - min(shade, 0.55);
@@ -301,6 +311,10 @@ const LIGHT = /* glsl */ `
   #if NUM_DIR_LIGHTS > 0
   {
     float facing = dot(normal, directionalLights[0].direction);
+    // The rough fabric scatters a glancing highlight. Suppress the
+    // pinpoints where view and sun both skim the same fold.
+    float graze = min(facing, dot(normal, geometryViewDir));
+    reflectedLight.directSpecular *= mix(1., smoothstep(.0, .23, graze), smoothstep(.27, .61, kitRough));
     float wrap = saturate((facing + 0.55) / 1.55) - saturate(facing);
     reflectedLight.directDiffuse += kitSkin * wrap * vec3(0.95, 0.34, 0.2) * directionalLights[0].color * BRDF_Lambert(material.diffuseColor);
   }

@@ -1056,7 +1056,7 @@ function frame(now: number) {
   const impacts: SurfaceImpact[] = [];
   // Now and then a fish leaps ahead of the boat. Not on the dock, in art checks or with reduced motion.
   fish.update(sceneTime, shown.boat, !preview && !debugCam && !reducedMotion.matches && environmentReady,
-    (x, z) => !onBank(x, z) && !onBank(x + 3, z) && !onBank(x - 3, z) && !onBank(x, z + 3) && !onBank(x, z - 3), impacts);
+    (x, z) => !onBank(x, z) && !onBank(x + 3, z) && !onBank(x - 3, z) && !onBank(x, z + 3) && !onBank(x, z - 3), impacts, water.heightAt);
   const waterFrame: WaterFrame = {
     impacts,
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).

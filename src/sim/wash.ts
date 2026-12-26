@@ -199,6 +199,25 @@ export function inPathAhead(pass: Pass, boat: Point) {
   return ahead > 0 && ahead < Math.max(12, pass.speed * LOOKOUT_SECONDS) && Math.abs(across) < beam + 3;
 }
 
+/** Would our present course carry us into the hull before it passes?
+ * The horn looks for boats already in the channel. A sailor approaching
+ * from the side needs time to keep clear before getting that far. */
+export function crossingRisk(pass: Pass, boat: Point, velocity: Point) {
+  const f = unit(pass.heading);
+  const { along, across } = passFrame(pass, boat.x, boat.z);
+  const closing = pass.speed - velocity.x * f.x - velocity.z * f.z;
+  if (closing <= 0) return false;
+  const reach = SABOT_HALF + SABOT_BEAM;
+  const enter = Math.max(0, (along - pass.stern - reach) / closing);
+  const leave = Math.min(LOOKOUT_SECONDS, (along + pass.stern + reach) / closing);
+  if (enter > leave) return false;
+  // Check the entire time alongside, including a path right across the deck.
+  const lateral = velocity.x * f.z - velocity.z * f.x;
+  const a = across + enter * lateral, b = across + leave * lateral;
+  const clear = passBeam(pass) + reach;
+  return Math.min(a, b) < clear && Math.max(a, b) > -clear;
+}
+
 /** True when any part of the Sabot's hull is inside the powerboat's. */
 export function runDown(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
   const { stern, beam } = traffic[pass.kind];

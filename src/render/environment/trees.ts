@@ -442,12 +442,24 @@ function undergrowth(data: EnvironmentData, gums: readonly number[], quality: Qu
   const { stride } = data.manifest.sections.trees;
   const stands: Stand[][] = [[], []];
   const path = quality === "high" ? jettyAccess(data) : null;
+  const club = data.manifest.club;
+  const alongX = Math.cos(club.angle), alongZ = Math.sin(club.angle);
   // Each turns more or less to the course, where it is seen from, so none is wasted edge-on.
   const bush = (x: number, z: number, height: number, sink: number, seed: number, gain: number, warm: number) => {
     if (path?.(x, z, height * .46)) return;
+    const base = ground(x, z);
+    // Keep the low, paved approach to the launching deck clear. A gum
+    // above the retaining wall can otherwise seed a shrub on the steps.
+    const dx = x - club.x, dz = z - club.z;
+    const along = dx * alongX + dz * alongZ, across = dz * alongX - dx * alongZ;
+    if (base < 1.6 && Math.abs(along) < club.w * .75 && across > club.d * .5 && across < club.d * .5 + 35) return;
     const tile = hash(seed, 41) < .77 ? 1 : 0;
+    // The cut-out leaves begin well above the bottom of the picture.
+    // Sink the skirt, keeping the height of the crown and its span.
+    const extra = height * .23;
     stands[tile].push({
-      x, z, y: Math.max(.12, ground(x, z)) - sink * height, height, width: height * BUSH_ASPECT * (hash(seed, 42) < .5 ? -1 : 1),
+      x, z, y: Math.max(.12, base) - sink * height - extra, height: height + extra,
+      width: height * BUSH_ASPECT * (hash(seed, 42) < .5 ? -1 : 1),
       yaw: Math.atan2(-x, z) + (hash(seed, 43) - .5) * 1.3, gain: gain * (.85 + .3 * hash(seed, 44)), warm,
     });
   };

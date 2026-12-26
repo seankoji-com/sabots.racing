@@ -235,6 +235,67 @@ function boatshed(part: Part, w: number, d: number, face: ReturnType<typeof fron
   }
 }
 
+/** Steps down from the verandah. On a steep site a straight run can
+ * never catch up with the falling lawn. Turn across it at a landing. */
+function gardenSteps(trim: MeshBuilder, part: Part, at: (u: number, h: number, v: number) => Vector3,
+  ground: EnvironmentData["ground"], frame: number) {
+  const turf = (u: number, v: number) => {
+    const p = at(u, 0, v);
+    return ground(p.x, -p.z) - p.y;
+  };
+  const run = .32, rise = .173, half = .86;
+  if (turf(0, 1.97) >= .075) return;
+  const rail = (x: number, y: number, z: number, dx: number, dy: number, dz: number) => {
+    const a = at(x, y + .94, z), b = at(x + dx, y + dy + .94, z + dz);
+    const side = new Vector3(a.z - b.z, 0, b.x - a.x).setLength(.046);
+    const p = (v: Vector3, s: number, h: number) => v.clone().addScaledVector(side, s).setY(v.y + h);
+    trim.quad(p(a, 1, 0), p(b, 1, 0), p(b, -1, 0), p(a, -1, 0), frame, new Vector3(0, 1, 0));
+    for (const s of [-1, 1]) trim.quad(p(a, s, 0), p(a, s, -.076), p(b, s, -.076), p(b, s, 0), frame, side.clone().multiplyScalar(s));
+  };
+  const flight = (x: number, y: number, z: number, dx: number, dz: number, limit: number) => {
+    let i = 0;
+    for (; i < limit; i++) {
+      const u = x + (i + .5) * run * dx, v = z + (i + .5) * run * dz, top = y - (i + 1) * rise;
+      if (turf(u, v) >= top) break;
+      const bottom = Math.min(turf(u, v), turf(u + dz * half, v + dx * half), turf(u - dz * half, v - dx * half)) - .24;
+      trim.tint = 1;
+      part(u, (top + bottom) / 2, v, dx ? run : 1.72, top - bottom, dx ? 1.72 : run, 0x897761);
+      trim.tint = 0;
+      part(u, top, v, dx ? .35 : 1.81, .065, dx ? 1.81 : .35, 0xc5b498);
+    }
+    // The uphill corner of a tread can disappear into the lawn before
+    // its downhill corner. Finish each handrail on its last exposed step.
+    for (const s of [-.82, .82]) {
+      let j = 0;
+      for (; j < i; j++) {
+        const u = x + s * dz + (j + .5) * run * dx, v = z + s * dx + (j + .5) * run * dz;
+        const top = y - (j + 1) * rise;
+        if (turf(u, v) > top + .015) break;
+        part(u, top + .45, v, .065, .95, .065, frame);
+      }
+      if (j) rail(x + s * dz, y - rise / 2, z + s * dx, j * run * dx, -j * rise, j * run * dz);
+    }
+    return i;
+  };
+  const n = flight(0, .248, 1.81, 0, 1, 5);
+  if (n < 5) return;
+  const y = .248 - (n + 1) * rise, z = 1.81 + n * run + half;
+  if (turf(0, z - half) > y) return;
+  const side = turf(3, z) > turf(-3, z) ? 1 : -1;
+  const low = Math.min(turf(-half, z + half), turf(half, z + half), turf(0, z)) - .33;
+  trim.tint = 1;
+  part(0, (low + y) / 2, z, 1.72, y - low, 1.72, 0x897761);
+  trim.tint = 0;
+  part(0, y, z, 1.81, .065, 1.81, 0xc5b498);
+  for (let i = -3; i <= 3; i++) {
+    part(i * .273, y + .47, z + .82, .062, .94, .062, frame);
+    if (i < 3) part(-side * .82, y + .47, z + i * .273, .062, .94, .062, frame);
+  }
+  rail(-.86, y, z + .82, 1.72, 0, 0);
+  rail(-side * .82, y, z - .82, 0, 0, 1.64);
+  flight(side * half, y, z, side, 0, 18);
+}
+
 export function createHouses(data: EnvironmentData, quality: Quality, lighting: Lighting, study = false, facades?: Texture, ground = data.ground) {
   const group = new Group();
   group.name = "houses";
@@ -380,19 +441,12 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
         const overhead = facades ? floor * 2 - .16 : floor + 2.58;
         if (quality === "high" && Math.hypot(x, z) < 260) {
           // The lower porch carries the verandah posts all the way to rock.
-          const outward = (v: number) => new Vector3(end ? side * (depth + v) : 0, 0, end ? 0 : side * (depth + v))
+          const at = (u: number, y: number, v: number) => new Vector3(end ? side * (depth + v) : u, y, end ? u : side * (depth + v))
             .applyQuaternion(turn).add(new Vector3(x, base, -z));
-          const landing = outward(.86);
+          const landing = at(0, 0, .86);
           foundation(trim, landing, end ? 1.65 : span + .2, end ? span + .2 : 1.65, angle, ground);
           veranda(0, .18, .86, span + .28, .14, 1.9, 0xb5a488);
-          // Short flight down to the lawn, with a tread projecting over each riser.
-          for (let i = 0; i < 12; i++) {
-            const reach = 1.97 + .32 * i, at = outward(reach);
-            const turf = ground(at.x, -at.z) - base, tread = .075 - .173 * i;
-            if (turf > tread) break;
-            veranda(0, (tread + turf - .28) / 2, reach, 1.85, tread - turf + .28, .323, 0x807361);
-            veranda(0, tread, reach, 1.92, .06, .356, 0xbca88d);
-          }
+          gardenSteps(trim, veranda, at, ground, frame);
         }
         veranda(0, floor, .74, span, .19, 1.54, 0xbeb7a7);
         veranda(0, overhead, .74, span + .24, .13, 1.76, frame);

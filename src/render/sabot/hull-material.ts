@@ -93,6 +93,10 @@ const DECK_SHADOW = /* glsl */ `
   #if defined(USE_SHADOWMAP) && defined(SHADOWMAP_TYPE_PCF)
     float deckShade(sampler2DShadow depthTex, vec2 size, float strength, float bias, float radius, vec4 coord) {
       vec3 p = coord.xyz / coord.w;
+      // A tap further along the cockpit wall sees a different depth.
+      // Follow that plane across the filter, limiting the slope edge-on.
+      vec3 n = cross(dFdx(p), dFdy(p));
+      vec2 slope = -n.xy * sign(n.z) / max(abs(n.z), 3. * length(n.xy) + 1e-14);
       #ifdef USE_REVERSED_DEPTH_BUFFER
         p.z -= bias;
       #else
@@ -104,15 +108,16 @@ const DECK_SHADOW = /* glsl */ `
       vec2 a = (mid - 1. - (1. - f) / lo) / size;
       vec2 b = (mid + (2. + f) / 5.) / size;
       vec2 c = (mid + 2. + f / hi) / size;
-      float sun = lo.x * lo.y * texture(depthTex, vec3(a, p.z))
-                + 5. * lo.y * texture(depthTex, vec3(b.x, a.y, p.z))
-                + hi.x * lo.y * texture(depthTex, vec3(c.x, a.y, p.z))
-                + lo.x * 5. * texture(depthTex, vec3(a.x, b.y, p.z))
-                + 25. * texture(depthTex, vec3(b, p.z))
-                + hi.x * 5. * texture(depthTex, vec3(c.x, b.y, p.z))
-                + lo.x * hi.y * texture(depthTex, vec3(a.x, c.y, p.z))
-                + 5. * hi.y * texture(depthTex, vec3(b.x, c.y, p.z))
-                + hi.x * hi.y * texture(depthTex, vec3(c, p.z));
+      vec2 da = slope * (a - p.xy), db = slope * (b - p.xy), dc = slope * (c - p.xy);
+      float sun = lo.x * lo.y * texture(depthTex, vec3(a, p.z + da.x + da.y))
+                + 5. * lo.y * texture(depthTex, vec3(b.x, a.y, p.z + db.x + da.y))
+                + hi.x * lo.y * texture(depthTex, vec3(c.x, a.y, p.z + dc.x + da.y))
+                + lo.x * 5. * texture(depthTex, vec3(a.x, b.y, p.z + da.x + db.y))
+                + 25. * texture(depthTex, vec3(b, p.z + db.x + db.y))
+                + hi.x * 5. * texture(depthTex, vec3(c.x, b.y, p.z + dc.x + db.y))
+                + lo.x * hi.y * texture(depthTex, vec3(a.x, c.y, p.z + da.x + dc.y))
+                + 5. * hi.y * texture(depthTex, vec3(b.x, c.y, p.z + db.x + dc.y))
+                + hi.x * hi.y * texture(depthTex, vec3(c, p.z + dc.x + dc.y));
       return mix(1., sun / 81., strength);
     }
     #define getShadow deckShade

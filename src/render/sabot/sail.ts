@@ -228,7 +228,9 @@ export class Sail {
     this.mesh = new Mesh(this.geometry,
       sailMaterial(options.texture, options.opaqueNumbers ? 0 : 0.13, options.study, this.load, options.creases, options.sightline));
     this.mesh.castShadow = true;
-    this.mesh.renderOrder = options.sightline ? 6.2 : 5;
+    // Keep every sail in one depth-sorted group. A fixed order between
+    // boats would erase distant cloth behind a nearer transparent window.
+    this.mesh.renderOrder = 5;
 
     if (this.mode !== "none") {
       for (const [u, v] of TELL_SPOTS) {

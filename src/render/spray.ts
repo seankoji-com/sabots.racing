@@ -229,13 +229,14 @@ export function createSpray(
         const count = Math.floor(hit.spray * dt * (quality === "high" ? 1 : .53) + Math.random());
         if (!count) continue;
         const height = heightAt(hit.x, hit.z, time);
+        const fan = Math.min(1, hit.spray / 215);
         for (let i = 0; i < count && droplets.length < capacity; i++) {
           const angle = Math.random() * 2 * Math.PI, speed = .37 + Math.random() * .64;
           const x = Math.cos(angle), z = Math.sin(angle);
           droplets.push({
             x: hit.x + x * .05, y: height + .018, z: -hit.z + z * .05,
             vx: x * speed, vz: z * speed, vy: .39 + Math.random() * (.57 + hit.spray * .008),
-            life: .29 + .25 * Math.random(), age: 0, size: .005 + .009 * Math.random(), light: .24,
+            life: .29 + .25 * Math.random(), age: 0, size: (.007 + .012 * Math.random()) * (1 + .78 * fan), light: .24,
           });
         }
       }

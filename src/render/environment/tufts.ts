@@ -21,15 +21,27 @@ function blades() {
   canvas.height = 64;
   const ctx = canvas.getContext("2d")!;
   ctx.lineCap = "round";
-  for (let i = 0; i < 74; i++) {
-    const foot = 14 + 100 * hash(i, 1), lean = (hash(i, 2) - 0.5) * 44 + (foot - 64) * 0.35, tall = 24 + 36 * hash(i, 3);
-    const straw = hash(i, 4) < 0.38, light = 30 + 26 * hash(i, 5);
-    ctx.strokeStyle = straw ? `hsl(${42 + 8 * hash(i, 6)} 26% ${light + 8}%)` : `hsl(${76 + 24 * hash(i, 6)} 27% ${light - 4}%)`;
-    ctx.lineWidth = 1.5 + 1.6 * hash(i, 7);
+  // Outer blades bend down, with a few tall flowering stems in the middle.
+  // Taper the tips and keep a margin of air on either side of the card.
+  for (let i = 0; i < 108; i++) {
+    const side = 2 * hash(i, 1) - 1, foot = 64 + 36 * side;
+    const lean = 20 * side + (hash(i, 2) - .5) * 17;
+    const head = i % 11 === 0;
+    const tall = (head ? 58 : 23 + 31 * hash(i, 3)) * (1 - .55 * side ** 2);
+    const tip = Math.max(2, Math.min(126, foot + lean)), y = 63 - tall;
+    const straw = hash(i, 4) < .23 || head, light = 27 + 25 * hash(i, 5);
+    ctx.fillStyle = straw ? `hsl(${41 + 8 * hash(i, 6)} 27% ${light + 7}%)` : `hsl(${70 + 25 * hash(i, 6)} 31% ${light - 6}%)`;
+    const wide = head ? .8 : 1 + 1.8 * hash(i, 7);
     ctx.beginPath();
-    ctx.moveTo(foot, 64);
-    ctx.quadraticCurveTo(foot + lean * 0.25, 64 - tall * 0.7, foot + lean, 64 - tall);
-    ctx.stroke();
+    ctx.moveTo(foot - wide, 64);
+    ctx.quadraticCurveTo(foot + .32 * lean - .7 * wide, y - 4, tip, y);
+    ctx.quadraticCurveTo(foot + .34 * lean + .7 * wide, y, foot + wide, 64);
+    ctx.fill();
+    if (head) {
+      ctx.beginPath();
+      ctx.ellipse(tip, y, 1.06, 3.7, lean * .04, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
@@ -80,6 +92,10 @@ export function tuftPlaces(data: EnvironmentData, nearWater: (x: number, z: numb
     const drift = Math.sin(x * 0.21 + 1.7 * Math.sin(z * 0.13)) + Math.sin(z * 0.24 + 1.4 * Math.sin(x * 0.11));
     if (hash(seed, 1) > Math.max(0.05, (drift - 0.1) * 0.8)) continue;
     place(x, z, seed);
+    // Shorter clumps run out from the centre, leaving irregular openings.
+    const angle = hash(seed, 24) * Math.PI * 2;
+    const spread = .52 + .47 * hash(seed, 25);
+    if (drift > .5) place(x + spread * Math.cos(angle), z + spread * Math.sin(angle), seed + 9127);
   }
   // A few pockets of unmown grass among the roots of the taller trees.
   const trees = data.manifest.sections.trees;
@@ -117,12 +133,17 @@ function jettyShade(data: EnvironmentData, lighting: Lighting) {
   return mesh;
 }
 
-export function createTufts(data: EnvironmentData, lighting: Lighting, nearWater: (x: number, z: number) => boolean, ground?: (x: number, z: number) => number) {
+export function createTufts(data: EnvironmentData, lighting: Lighting, nearWater: (x: number, z: number) => boolean, ground: (x: number, z: number) => number = data.ground) {
   const group = new Group();
   group.name = "ground-cover";
   const places = tuftPlaces(data, nearWater, ground);
   const material = sceneryShader(new MeshLambertMaterial({ map: blades(), side: DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), "tufts", (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+    // The normals stand up as on the hillside. A blade seen from
+    // behind still gets the same sky light as its neighbour.
+    shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", `
+      #include <normal_fragment_begin>
+      normal *= faceDirection;
+    `).replace("#include <map_fragment>", `
       #include <map_fragment>
       // Smaller mips average blades with air: keep far clumps as full as near ones.
       vec2 texels = fwidth(vMapUv * vec2(128.0, 64.0));
@@ -134,9 +155,16 @@ export function createTufts(data: EnvironmentData, lighting: Lighting, nearWater
   mesh.name = "ground-tufts";
   const matrix = new Matrix4(), at = new Vector3(), size = new Vector3(), turn = new Quaternion(), up = new Vector3(0, 1, 0), colour = new Color();
   places.forEach(({ x, y, z, seed }, i) => {
-    const tall = 0.28 + 0.62 * hash(seed, 4) ** 2, wide = tall * (0.7 + 0.6 * hash(seed, 5));
-    mesh.setMatrixAt(i, matrix.compose(at.set(x, y - 0.06, -z), turn.setFromAxisAngle(up, hash(seed, 6) * Math.PI * 2), size.set(wide, tall, wide)));
-    const light = 0.62 + 0.3 * hash(seed, 7), dry = hash(seed, 8);
+    const tall = .21 + .55 * hash(seed, 4) ** 2, wide = tall * (.91 + .86 * hash(seed, 5));
+    matrix.compose(at.set(x, y - Math.min(.105, .19 * tall), -z), turn.setFromAxisAngle(up, hash(seed, 6) * Math.PI * 2), size.set(wide, tall, wide));
+    // Follow the slope, keeping both crossed sprays rooted on the downhill side.
+    for (const axis of [0, 8]) {
+      const a = matrix.elements[axis], b = -matrix.elements[axis + 2];
+      const rise = (ground(x + a, z + b) - ground(x - a, z - b)) * .5;
+      matrix.elements[axis + 1] = Math.max(-wide, Math.min(wide, rise));
+    }
+    mesh.setMatrixAt(i, matrix);
+    const light = 0.71 + 0.34 * hash(seed, 7), dry = hash(seed, 8);
     mesh.setColorAt(i, colour.setRGB(light * (0.9 + 0.3 * dry), light, light * (0.9 - 0.25 * dry)));
   });
   mesh.frustumCulled = false;

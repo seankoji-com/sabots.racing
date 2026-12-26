@@ -428,7 +428,6 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // show through the laminate, but never through a hull or a nearer sail.
   if (ribbon && sail.telltaleMesh) {
     const clothBit = 2;
-    sail.mesh.renderOrder = 5.5;
     Object.assign(sail.mesh.material, {
       stencilWrite: true, stencilRef: clothBit, stencilWriteMask: clothBit, stencilZPass: ReplaceStencilOp,
     });

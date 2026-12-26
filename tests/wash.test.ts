@@ -4,7 +4,7 @@ import { createRace, stepRace, TICK } from "../src/sim/race";
 import { fleetInput } from "../src/sim/pilot";
 import { SLOPE, stepTraffic, washAt, type Pass } from "../src/sim/wash";
 import { MomentLog } from "../src/replay/moments";
-import { coachingTip } from "../src/hud";
+import { coachingTip, raceAdvice } from "../src/hud";
 
 it("teaches a small left turn to earn the first star instead of giving it for drifting straight", () => {
   for (const steer of [false, true]) {
@@ -47,6 +47,29 @@ it("sails the sprint on keyboard inputs, crosses two wakes and finishes without 
   expect(moments.list().map(m => m.label).filter(label => /mark|wash/.test(label))).toEqual([
     "Speedboat wash", "Top mark", "Reach mark", "Cruiser wash", "Bottom mark",
   ]);
+});
+
+it("warns before the bow reaches the Sabot and gives one steering cue for the wake", () => {
+  const race = createRace({ course: SPRINT, wrecks: true });
+  race.countdown = 0;
+  race.boat.phase = 1;
+  race.boat.leg = 2;
+  const pass: Pass = { x: 60, z: -60, heading: 0, stern: 4.5, age: 3, speed: 6.4,
+    seen: false, clean: false, kind: "Cruiser", leg: 2 };
+  race.pass = pass;
+  // Still well outside the cruiser's track, but about to sail across it.
+  Object.assign(race.boat, { x: 53, z: -34, speed: 2, heading: 125, leeway: 0 });
+  expect(raceAdvice(race)).toMatchObject({ bearing: "Cruiser crossing!", line: expect.stringContaining("bow") });
+  // Turn away, or let the cruiser go by. The danger must clear immediately.
+  race.boat.heading = 235;
+  expect(coachingTip(race)).not.toContain("its bow");
+  race.boat.heading = 135;
+  pass.z = -23;
+  expect(raceAdvice(race)).toMatchObject({ bearing: "← Left · port", line: expect.stringContaining("little left") });
+  race.boat.heading = 110;
+  expect(raceAdvice(race)).toMatchObject({ bearing: "Centre the rudder" });
+  race.boat.recover = 3;
+  expect(coachingTip(race)).not.toContain("ride the waves");
 });
 
 it("only the trailing V rocks a boat, and turning its bow into a crest keeps more speed", () => {

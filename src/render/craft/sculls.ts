@@ -1,7 +1,7 @@
 // The rowing quads: two carbon shells and the eight rowers in them. Everything is instanced, so both crews together are a
 // few draws. Each rower follows the oars: up the slide with straight arms to the catch, legs, back and arms to the finish.
 import {
-  Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Frustum, GreaterDepth, Group, InstancedMesh, LatheGeometry,
+  BufferAttribute, Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Frustum, GreaterDepth, Group, InstancedMesh, LatheGeometry,
   Matrix4, MeshStandardMaterial, Object3D, Quaternion,
   Sphere, SphereGeometry, Vector2, Vector3, type BufferGeometry, type Camera, type Scene,
 } from "three";
@@ -88,8 +88,13 @@ function oar() {
 function trunk() {
   const b = new Bucket();
   // Rowing shorts, rounded under, then the singlet.
-  b.add(new SphereGeometry(1, 12, 6).scale(0.165, 0.11, 0.135).translate(0, 0.03, 0.01), 0x1a2128);
-  const outline: [number, number][] = [[.035, .149], [.12, .146], [.24, .129], [.356, .161], [.439, .163], [.494, .135], [.526, .091], [.531, .052]];
+  b.add(new SphereGeometry(1, 20, 10).scale(.163, .105, .124).translate(0, .023, .004), 0x1a2128);
+  // A deep waistband covers the join, even at the top of the slide.
+  sheet(b, 0x1b232e, 24, 6, (u, v) => {
+    const a = u * 2 * Math.PI, r = .164 + .003 * Math.sin(v * Math.PI) - .002 * v;
+    return [r * Math.cos(a), .03 + .078 * v, (.13 - .019 * v) * Math.sin(a) + .004 * (1 - v)];
+  });
+  const outline: [number, number][] = [[.09, .149], [.12, .146], [.24, .129], [.356, .161], [.439, .163], [.494, .135], [.526, .091], [.531, .052]];
   const jersey = (u: number, v: number): Point => {
     const s = v * (outline.length - 1), k = Math.min(outline.length - 2, Math.floor(s)), f = s - k;
     const y = outline[k][0] + (outline[k + 1][0] - outline[k][0]) * f;
@@ -102,7 +107,7 @@ function trunk() {
   for (const side of [0, .5]) {
     for (const [left, right, ink] of [[-.042, .015, 0x162334], [.015, .032, 0xeee8da]]) {
       sheet(b, ink, 3, 12, (u, v) => {
-        const [x, y, z] = jersey(side + left + (right - left) * u + .038 * (1 - v), .04 + .66 * v);
+        const [x, y, z] = jersey(side + left + (right - left) * u + .038 * (1 - v), .076 + .624 * v);
         return [x * 1.025, y, z * 1.025];
       });
     }
@@ -124,55 +129,108 @@ function trunk() {
 /** A head on its neck, facing +Z, in a peaked cap. */
 function head() {
   const b = new Bucket(), skin = 0xffffff;
-  b.add(new CylinderGeometry(.045, .052, .119, 12).translate(0, .01, 0), skin);
-  const skull = new SphereGeometry(1, 18, 14);
-  const p = skull.getAttribute("position");
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i), jaw = Math.max(0, -y);
-    p.setXYZ(i, .083 * p.getX(i) * (1 - .15 * jaw), .153 + .117 * y,
-      .012 + .095 * p.getZ(i) + .038 * jaw ** 2);
-  }
-  skull.computeVertexNormals();
-  b.add(skull, skin);
-  b.add(new SphereGeometry(.019, 9, 7).scale(.74, 1.12, .97).translate(0, .133, .104), skin);
-  b.add(new SphereGeometry(.105, 16, 8, 0, Math.PI * 2, Math.PI * .41, Math.PI * .28)
-    .rotateX(-.69).scale(.91, 1.04, 1.045).translate(0, .161, -.006), 0x46332d);
-  b.add(new SphereGeometry(1, 12, 7).scale(.082, .076, .084).translate(0, .15, -.019), 0x492c1b);
-  // Cap with a curved peak, contrast underside and a pair of panel seams.
-  b.add(new SphereGeometry(.109, 20, 10, 0, Math.PI * 2, 0, Math.PI * .46)
-    .scale(.88, .9, 1).translate(0, .188, .002), 0xf7f7f3);
+  b.add(new CylinderGeometry(.043, .055, .135, 16, 6).translate(0, .015, 0), skin);
+  const faceStart = b.vertices;
+  // Concentrate the rings at the mouth and nose. The cheeks, lips
+  // and bridge are continuous with the jaw even in profile.
+  const soft = (x: number, y: number) => Math.exp(-x * x - y * y);
+  const face = (u: number, v: number): Point => {
+    const a = (2 * u - 1) * Math.PI, phi = a - .52 * Math.sin(a);
+    const lat = Math.PI * (v - .5) * .99;
+    const r = Math.cos(lat), h = Math.sin(lat), jaw = Math.max(0, -h);
+    const x = .083 * Math.sin(phi) * r * (1 - .14 * jaw);
+    const y = .151 + .112 * h, ax = Math.abs(x);
+    const chin = .008 * soft(ax / .032, (y - .064) / .017);
+    const mouth = .007 * soft(ax / .027, (y - .096) / .013);
+    const nose = .022 * soft(x / .013, (y - .129) / .015) + .012 * soft(x / .012, (y - .149) / .032);
+    const cheek = .01 * soft((ax - .041) / .023, (y - .125) / .021);
+    const z = .01 + .094 * Math.cos(phi) * r + .044 * jaw * jaw;
+    return [x, y, z + (chin + mouth + nose + cheek) * Math.max(0, Math.cos(phi))];
+  };
+  sheet(b, skin, 34, 29, face);
+  const earStart = b.vertices;
   for (const side of [-1, 1]) {
-    pipe(b, 0xdddcd3, .0014, [side * .059, .202, .088], [side * .049, .245, .07],
-      [side * .035, .273, .037], [0, .285, .002]);
-    b.add(new SphereGeometry(.019, 9, 6).scale(.52, 1.18, .79).translate(side * .081, .139, .006), skin);
-    b.add(new SphereGeometry(.01, 7, 5).scale(.32, 1.2, .84).translate(side * .09, .14, .006), 0x915e46);
+    b.add(new SphereGeometry(.019, 9, 7).scale(.54, 1.21, .83).translate(side * .081, .138, .002), skin);
   }
-  for (const [ink, y] of [[0xf8f8f4, .207], [0x253c54, .202]]) {
+  const hairStart = b.vertices;
+  // The hairline runs behind the ear, then down to the nape.
+  sheet(b, 0x402b27, 24, 8, (u, v) => {
+    const angle = (2 * u - 1) * Math.PI, front = Math.cos(angle);
+    const edge = .133 + .069 * front + .028 * soft((front + .08) / .3, 0);
+    const y = Math.max(.089, edge) * (1 - v) + .238 * v;
+    const r = Math.sqrt(1 - ((y - .152) / .127) ** 2);
+    return [.087 * Math.sin(angle) * r, y, .006 + .105 * front * r];
+  });
+  const capStart = b.vertices;
+  // Cap with a curved peak, contrast underside and a pair of panel seams.
+  b.add(new SphereGeometry(.109, 24, 11, 0, Math.PI * 2, 0, Math.PI * .515)
+    .scale(.88, .89, 1).translate(0, .191, .002), 0xe9eae4);
+  for (const side of [-1, 1]) {
+    pipe(b, 0xc9c9bb, .0014, [side * .062, .192, .085], [side * .052, .242, .072],
+      [side * .034, .276, .039], [0, .288, .002]);
+  }
+  // A pair of crossed blades on the front panel.
+  for (const side of [-1, 1]) {
+    sheet(b, side === 1 ? 0x142a47 : 0x145597, 1, 9, (u, v) => {
+      const x = side * (.029 * v - .014 + (u - .5) * (v > .72 ? .009 : .003));
+      const y = .215 + .031 * v;
+      const z = .002 + .111 * Math.sqrt(1 - (x / .096) ** 2 - ((y - .191) / .097) ** 2);
+      return [x, y, z + .0004 * side];
+    });
+  }
+  for (const [ink, y] of [[0xf3f3eb, .199], [0x253c54, .194]]) {
     sheet(b, ink, 16, 4, (u, v) => {
       const t = 2 * u - 1;
-      return [.084 * t, y - .017 * t * t - .007 * v, .05 + .142 * v * (1 - .45 * t ** 4)];
+      return [.086 * t, y - .013 * t * t - .007 * v, .041 + .152 * v * (1 - .43 * t ** 4)];
     });
   }
   // A continuous wraparound lens with a nose notch and a blue vented frame.
   const shield = (u: number, v: number): Point => {
     const t = 2 * u - 1, edge = 1.24 * t;
-    const notch = .02 * Math.exp(-49 * t * t) + .01 * t ** 8;
-    return [.094 * Math.sin(edge), .137 + .048 * v + (1 - v) * notch - .004 * t * t, .029 + .094 * Math.cos(edge)];
+    const notch = .018 * Math.exp(-49 * t * t) + .013 * t ** 8;
+    return [.095 * Math.sin(edge), .133 + .047 * v + (1 - v) * notch - .004 * t * t, .038 + .099 * Math.cos(edge)];
   };
   const start = b.vertices;
-  sheet(b, 0x376387, 20, 4, shield);
+  sheet(b, 0x376387, 22, 7, shield);
   const end = b.vertices;
-  pipe(b, 0x1268a3, .0038, ...Array.from({ length: 9 }, (_, i) => shield(i / 8, 1)));
+  pipe(b, 0x1268a3, .0036, ...Array.from({ length: 13 }, (_, i) => shield(i / 12, 1)));
   for (const side of [-1, 1]) {
-    pipe(b, 0x155d97, .005, [side * .089, .175, .059], [side * .092, .168, .02], [side * .088, .155, -.028]);
-    pipe(b, 0x174e7b, .003, [side * .089, .154, .061], [side * .092, .168, .02]);
+    pipe(b, 0x155d97, .005, [side * .089, .174, .072], [side * .094, .167, .02], [side * .086, .146, -.031]);
+    pipe(b, 0x174e7b, .0032, [side * .089, .152, .071], [side * .094, .167, .026]);
   }
-  pipe(b, 0x704436, .0027, [-.018, .098, .098], [0, .096, .103], [.018, .098, .098]);
-  const geo = b.build(), positions = geo.getAttribute("position"), colours = geo.getAttribute("color");
-  const blue = new Color(0x3456ab), green = new Color(0x149491), ink = new Color();
+  // The smile follows the curved face and tucks in at either end.
+  sheet(b, 0x69372b, 14, 3, (u, v) => {
+    const [x, y, z] = face(.5 + (u - .5) * .175, .343 + .007 * (2 * u - 1) ** 2 + .011 * (v - .5) * Math.sin(u * Math.PI));
+    return [x, y, z + .0012];
+  });
+  const geo = b.build(), p = geo.getAttribute("position"), colours = geo.getAttribute("color");
+  const tint = new Uint8Array(p.count);
+  tint.fill(1, 0, hairStart);
+  tint.fill(2, hairStart, capStart);
+  geo.setAttribute("region", new BufferAttribute(tint, 1));
+  for (let i = 0; i < hairStart; i++) {
+    const x = Math.abs(p.getX(i)), y = p.getY(i), z = p.getZ(i);
+    if (i < faceStart) {
+      const shade = .77 - .38 * soft((y - .05) / .037, (z - .025) / .049) - .29 * soft((y + .023) / .028, 0);
+      colours.setXYZ(i, shade, .91 * shade, .87 * shade);
+    } else if (i >= earStart) {
+      const hollow = soft((y - .141) / .014, (z - .003) / .009);
+      colours.setXYZ(i, .98 - .48 * hollow, .7 - .45 * hollow, .62 - .41 * hollow);
+    } else {
+      const front = Math.max(0, Math.min(1, z / .07));
+      const flush = soft((x - .042) / .025, (y - .119) / .023) * front;
+      const lip = soft(x / .023, (y - .098) / .009) * front;
+      const nostril = soft((x - .009) / .0068, (y - .12) / .006) * front;
+      const shade = 1 - .42 * soft((y - .155) / .032, 0) - .32 * soft((y - .049) / .018, 0)
+        - .32 * nostril - .19 * soft((x - .026) / .009, (y - .095) / .007);
+      colours.setXYZ(i, shade, shade * (.93 - .16 * flush - .36 * lip), shade * (.89 - .21 * flush - .26 * lip));
+    }
+  }
+  const blue = new Color(0x604b9b), green = new Color(0x1baf98), ink = new Color();
   for (let i = start; i < end; i++) {
-    const band = positions.getY(i) > .169 ? 1.36 : .54;
-    ink.copy(blue).lerp(green, Math.exp(-430 * (positions.getX(i) + .023) ** 2)).multiplyScalar(band);
+    const horizon = p.getY(i) + .003 * Math.cos(53 * p.getX(i));
+    const band = .52 + 1.02 * Math.min(1, Math.max(0, (horizon - .153) * 62));
+    ink.copy(blue).lerp(green, Math.exp(-530 * (p.getX(i) + .012) ** 2)).multiplyScalar(band);
     colours.setXYZ(i, ink.r, ink.g, ink.b);
   }
   return geo;
@@ -181,15 +239,16 @@ function head() {
 /** Radius along the limb in units of the joint spacing. The shoulder
  * and calf have most of their volume nearer the body. */
 function limb() {
-  const outline = [[-.146, .001], [-.119, .34], [-.066, .51], [.018, .569], [.126, .554],
-    [.254, .486], [.39, .467], [.55, .48], [.74, .396], [.91, .331], [1, .32], [1.066, .21], [1.1, .001]];
+  const outline = [[-.133, .001], [-.11, .27], [-.066, .428], [.018, .505], [.126, .536],
+    [.254, .49], [.39, .458], [.54, .491], [.74, .41], [.91, .358], [1, .354], [1.064, .264], [1.106, .001]];
   const b = new Bucket();
   b.add(new LatheGeometry(outline.map(([y, r]) => new Vector2(r, y)), 12), 0xffffff);
   const geo = b.build(), p = geo.getAttribute("position"), colours = geo.getAttribute("color");
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i);
-    const contact = 1 - .19 * Math.exp(-34 * y ** 2) - .13 * Math.exp(-30 * (y - 1) ** 2);
-    colours.setXYZ(i, contact, contact, contact);
+    const crease = Math.exp(-36 * y ** 2) + .85 * Math.exp(-34 * (y - 1) ** 2);
+    const light = .92 - .16 * crease;
+    colours.setXYZ(i, light, light * (.94 - .095 * crease), light * (.91 - .13 * crease));
   }
   return geo;
 }
@@ -244,15 +303,26 @@ export function createSculls(scene: Scene) {
   wet.instanceMatrix = oars.instanceMatrix;
   group.add(wet);
   const trunks = instanced(trunk(), CREWS * CREW, 0.8, 0, true), heads = instanced(head(), CREWS * CREW, 0.7);
-  // Only white vertices carry the rower's skin or club colour. Preserve the
-  // dark shorts and sunglasses and the whites of the caps and edging.
-  for (const part of [heads, trunks, hulls[0]]) part.material.onBeforeCompile = shader => {
+  // The face has baked shadows and colour. Keep that modulation as
+  // each rower's complexion changes, leaving caps and lenses alone.
+  heads.material.onBeforeCompile = shader => {
+    shader.vertexShader = "attribute float region;\n" + shader.vertexShader.replace("#include <color_vertex>", `#include <color_vertex>
+      if (region < .5) vColor.rgb = color.rgb;
+      if (region > 1.5) vColor.rgb = color.rgb * (.7 + 2. * instanceColor.r);`);
+  };
+  // Only the white parts of the singlet and hull carry the club colour.
+  for (const part of [trunks, hulls[0]]) part.material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader.replace("#include <color_vertex>", `#include <color_vertex>
       if (color.g < .999) vColor.rgb = color.rgb;`);
   };
   const grip = new Bucket();
-  grip.add(new SphereGeometry(1, 10, 6).scale(.049, .037, .034), 0xffffff);
-  grip.add(new SphereGeometry(1, 7, 5).scale(.033, .022, .028).translate(-.029, .003, .021), 0xffffff);
+  grip.add(new SphereGeometry(1, 10, 6).scale(.047, .026, .034).translate(0, .01, 0), 0xf2e7de);
+  // Four fingers close over the handle with the thumb underneath it.
+  for (let i = 0; i < 4; i++) {
+    grip.add(new SphereGeometry(1, 8, 6).scale(.012, .027, .024)
+      .translate((i - 1.5) * .019, -.006, .013), 0xe4d3c9);
+  }
+  grip.add(new SphereGeometry(1, 8, 6).scale(.028, .016, .021).translate(-.025, -.012, -.014), 0xe6c9ba);
   const hands = instanced(grip.build(), CREWS * CREW * 2, .77);
   hands.name = "sculling-hands";
   const limbs = instanced(limb(), CREWS * CREW * 8, 0.75);
@@ -274,7 +344,7 @@ export function createSculls(scene: Scene) {
   scene.add(group);
 
   const boat = new Object3D(), pivot = new Object3D(), matrix = new Matrix4(), part = new Matrix4(), turn = new Quaternion();
-  const hip = new Vector3(), shoulder = new Vector3(), foot = new Vector3(), hand = new Vector3(), knee = new Vector3(), elbow = new Vector3();
+  const look = new Quaternion(), hip = new Vector3(), shoulder = new Vector3(), foot = new Vector3(), hand = new Vector3(), knee = new Vector3(), elbow = new Vector3();
   const from = new Vector3(), way = new Vector3(), size = new Vector3(), pole = new Vector3();
   // A crew not drawn is shrunk to nothing.
   const away = new Matrix4().makeScale(0, 0, 0);
@@ -328,8 +398,11 @@ export function createSculls(scene: Scene) {
         trunks.setMatrixAt(rower, matrix.multiplyMatrices(boat.matrix, part.compose(hip, turn, size.set(1, 1, 1))));
         from.set(0, .553, 0).applyQuaternion(turn).add(hip);
         // Eyes on the horizon astern, whatever the back is doing.
-        turn.setFromAxisAngle(X, lean * 0.25);
-        heads.setMatrixAt(rower, matrix.multiplyMatrices(boat.matrix, part.compose(from, turn, size.set(1, 1, 1))));
+        turn.setFromAxisAngle(X, lean * .24 + .04 * Math.sin(phase + k * 1.7));
+        // The bow seat checks the course. Others look over the rower ahead.
+        const glance = k === 0 ? .6 * Math.max(0, Math.cos(.93 * time + lane)) ** 8 : 0;
+        turn.multiply(look.setFromAxisAngle(UP, glance + .064 * Math.sin(1.27 * time + rower * 3.4)));
+        heads.setMatrixAt(rower, matrix.multiplyMatrices(boat.matrix, part.compose(from, turn, size.set(k % 2 ? .99 : 1.044, 1 + .047 * Math.sin(rower * 4), 1))));
         for (const side of [-1, 1]) {
           const i = side > 0 ? 1 : 0;
           pivot.position.set(side * LOCK.x, LOCK.y, z + LOCK.z);

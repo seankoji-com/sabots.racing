@@ -6,7 +6,7 @@ import { dirtyAirLine } from "./coach/rules";
 import { courseHeading, courseMark, coursePosition, fromLine, markReminder, roundings, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
 import { raceGuide, sailingHeading } from "./sim/pilot";
-import { CLEAN_ANGLE, washTurn, wreckDuration } from "./sim/wash";
+import { CLEAN_ANGLE, crossingRisk, washTurn, wreckDuration } from "./sim/wash";
 import { boatName, localSpeedScale, playerSeats, racePlace, type RaceState } from "./sim/race";
 import { lineSides, velocity } from "./sim/rules";
 import { gybeRuleFor, gybeSheetLimit, onRun } from "./sim/gybe";
@@ -140,6 +140,14 @@ export function gybeWarning({ mode, assistance, physics, boat }: RaceState) {
 }
 
 export function coachingTip(state: RaceState, coachLine = "") {
+  const advice = raceAdvice(state, coachLine);
+  return typeof advice === "string" ? advice : advice.line;
+}
+
+const turnLabel = (turn: number) => turn < 0 ? "← Left · port" : "Right · starboard →";
+
+/** A traffic instruction takes the place of the course arrow while it is on screen. */
+export function raceAdvice(state: RaceState, coachLine = "") {
   const { boat } = state;
   if (state.mode !== "sailing") return "";
   if (boat.wreck?.kind === "RiverCat") {
@@ -153,6 +161,11 @@ export function coachingTip(state: RaceState, coachLine = "") {
   if (boat.finished) {
     const left = state.rivals.filter(r => !r.finished).length;
     return `Finished in ${fmtTime(boat.finishTime!)}! ${left} ${left === 1 ? "boat" : "boats"} still racing.`;
+  }
+  // Once the Sabot has crossed the wash, the powerboat is already past.
+  if (state.wrecks && state.pass && !state.pass.seen && !boat.recover && crossingRisk(state.pass, boat, velocity(boat))) {
+    const line = state.pass.kind === "RiverCat" ? "RiverCat ferry! Keep clear of its bow." : "Keep clear of its bow. Let it pass first.";
+    return { bearing: state.pass.kind + " crossing!", line, danger: true };
   }
   if (state.announcementTime > 0 && state.announcement.startsWith("Crash gybe!")) return state.announcement;
   if (state.sailors[0].recalled) return "Over early! Get your whole boat behind the line, then cross between the marks.";
@@ -201,8 +214,12 @@ export function coachingTip(state: RaceState, coachLine = "") {
   if (pass && !pass.seen && !boat.recover && pass.age > 2.5 && pass.age < (pass.kind === "RiverCat" ? 14 : 12)) {
     if (pass.kind === "RiverCat" && pass.age < 6) return "RiverCat ferry! Can you spot its two hulls?";
     const turn = washTurn(pass, boat);
-    if (Math.abs(turn) <= CLEAN_ANGLE) return "Bow lined up! Centre the rudder and ride the waves.";
-    if (Math.abs(turn) < 60) return `${pass.kind} wash! Steer a little ${turn < 0 ? "left" : "right"} into the waves.`;
+    if (Math.abs(turn) <= CLEAN_ANGLE) return {
+      bearing: "Centre the rudder", line: "Bow lined up! Centre the rudder and ride the waves.",
+    };
+    if (Math.abs(turn) < 60) return {
+      bearing: turnLabel(turn), line: `${pass.kind} wash! Steer a little ${turn < 0 ? "left" : "right"} into the waves.`,
+    };
     if (pass.age < 8) return `${pass.kind} ahead! Cross the white waves bow first.`;
   }
   return markReminder(boat) || gybeWarning(state) || coachLine || dirtyAirLine(state);
@@ -386,10 +403,13 @@ export function syncHud(
   windSector ??= bindWindSector(byId("windclock"));
   windSector(boat, true);
   const bearing = byId("bearing");
+  const advice = challenge ? "" : raceAdvice(state, coachLine);
+  const traffic = typeof advice === "string" ? null : advice;
   document.body.classList.toggle("prestart", prestart);
   if (lesson || (coached && !coached.goal)) setText(bearing, "");
   else if (boat.wreck && state.mode === "sailing" && (state.tick - boat.wreck.tick) / 60 < wreckDuration(boat)) setText(bearing, "Race over");
   else if (boat.finished) setText(bearing, state.mode === "sailing" ? "Fast-forwarding the fleet" : "Race complete");
+  else if (traffic) setText(bearing, traffic.bearing);
   else if (challenge && !challenge.goal) setText(bearing, "Hold your reach");
   else if (prestart) {
     const gap = -lineSides(boat).mostForward;
@@ -405,7 +425,7 @@ export function syncHud(
     const aim = out ?? (challenge || club || boat.phase === 0 ? target : sailingHeading(boat, point));
     const delta = difference(aim, boat.heading);
     const turn = Math.abs(delta) <= 5 ? Math.abs(boat.steer) > 0.08 ? "Centre the rudder" : "Straight ahead"
-      : delta < 0 ? "← Left · port" : "Right · starboard →";
+      : turnLabel(delta);
     const metres = Math.ceil(Math.hypot(boat.x - point.x, boat.z - point.z));
     const marked = !challenge && boat.phase !== 0 && document.getElementById("target-tag")?.hidden === false;
     if (gybe && !challenge && Math.abs(boat.steer) > 0.15) setText(bearing, boat.steer < 0 ? "← Keep turning · port" : "Keep turning · starboard →");
@@ -431,7 +451,7 @@ export function syncHud(
     return c.course.hint(c.index) || (guided ? c.stepInfo?.line ?? "" : "Next: " + (c.stepInfo?.name ?? ""));
   };
   let tip = prompt?.line ?? (coached ? coachTip() : challenge ? (state.tick < challenge.lineUntil || challenge.stars === 0 ? challenge.line :
-    challenge.stars ? "" : challenge.course.hint(challenge.index)) : coachingTip(state, coachLine));
+    challenge.stars ? "" : challenge.course.hint(challenge.index)) : typeof advice === "string" ? advice : advice.line);
   const startKey = prestart && tip.startsWith("Hold →") ? "ArrowRight" : prestart && tip.startsWith("Hold ←") ? "ArrowLeft" : prestart && (tip.startsWith("Tap Space") || tip.startsWith("Tap C")) ? "c" : "";
   const key = prompt?.key ?? (coached?.options.guided && coached.stars === null ? coached.stepInfo?.key ?? "" : startKey);
   if (byId("controls").dataset.lit !== key) {
@@ -472,8 +492,8 @@ export function syncHud(
     setText(byId("race-place"), ((state.outing?.peak ?? 0) * 1.944).toFixed(1) + " kn");
     setText(byId("clock-label"), "Wash stars");
     setText(byId("clock"), "★ " + state.cleanCrossings);
-    setText(bearing, "Buoys found · " + state.outing!.visited.length + "/" + boat.course.marks.length);
-    tip = boat.wreck?.kind === "RiverCat" ? coachingTip(state)
+    if (!traffic?.danger) setText(bearing, "Buoys found · " + state.outing!.visited.length + "/" + boat.course.marks.length);
+    tip = traffic?.danger ? traffic.line : boat.wreck?.kind === "RiverCat" ? coachingTip(state)
       : state.announcementTime > 0 ? state.announcement : state.washFeedback && boat.time < state.washFeedback.until
       ? state.washFeedback.clean ? "Nice! Bow first through the wash." : "Turn into the white waves next time."
       : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : gybeWarning(state);

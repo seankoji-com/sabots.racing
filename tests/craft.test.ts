@@ -1,5 +1,5 @@
 // The powerboats, the rowing quads and the club's boats (src/render/craft).
-import { Box3, Group, InstancedMesh, Matrix4, Mesh, Scene, Vector3 } from "three";
+import { Box3, type BufferGeometry, Group, InstancedMesh, Matrix4, Mesh, Scene, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { cabinLaunch, dinghy, supportRib } from "../src/render/craft/club-fleet";
 import { cruiser } from "../src/render/craft/cruiser";
@@ -7,6 +7,7 @@ import { riverCat } from "../src/render/craft/rivercat";
 import { createSculls } from "../src/render/craft/sculls";
 import { CREW, PERIOD, SPOON, strokeAt } from "../src/render/craft/stroke";
 import { speedboat } from "../src/render/craft/speedboat";
+import { createFish } from "../src/render/fish";
 import { sailorModel } from "../src/render/sabot/sailor";
 import type { SurfaceImpact } from "../src/render/water";
 import { SCULL_RADIUS, SCULL_SPINE, rowingPose, ROWING_LANES } from "../src/sim/rowers";
@@ -31,6 +32,57 @@ const triangles = (group: Group) => {
   return count;
 };
 
+function checkSurface(geometry: BufferGeometry) {
+  const n = new Vector3();
+  let corners = 0;
+  const { position, normal } = geometry.attributes;
+  expect(Array.from(position.array).every(Number.isFinite)).toBe(true);
+  for (let i = 0; i < normal.count; i++) {
+    const length = n.fromBufferAttribute(normal, i).lengthSq();
+    if (!(length > .99 && length < 1.01)) corners++;
+  }
+  // A normal can be finite but zero at a pointed bow or tail. Normalising
+  // that in a shader can black out the whole triangle, even behind a sail.
+  expect(corners).toBe(0);
+}
+
+it("shades the mullet right to the tips of the nose, fins and forked tail", () => {
+  const scene = new Scene();
+  createFish(scene);
+  expect(scene.children.length).toBeGreaterThan(0);
+  scene.traverse(object => { if (object instanceof Mesh) checkSurface(object.geometry); });
+});
+
+it("starts and ends the leap with the whole fish underwater and a splash on each crossing", () => {
+  const scene = new Scene(), leap = createFish(scene);
+  const mesh = scene.getObjectByName("fish") as Mesh;
+  const p = new Vector3(), surface = .19;
+  const jumps: number[] = [];
+  let first = Infinity, last = Infinity, highest = -Infinity, spraying = false;
+  leap.soon(0);
+  for (let frame = 0; frame < 100; frame++) {
+    const hits: SurfaceImpact[] = [];
+    leap.update(frame / 60, { x: 0, z: 0, heading: 90 }, true, () => true, hits, () => surface);
+    const spray = hits.some(hit => hit.spray > 0);
+    if (spray && !spraying) jumps.push(frame);
+    spraying = spray;
+    if (!mesh.visible) continue;
+    mesh.updateMatrix();
+    last = -Infinity;
+    for (let i = 0; i < mesh.geometry.getAttribute("position").count; i++) {
+      mesh.getVertexPosition(i, p).applyMatrix4(mesh.matrix);
+      last = Math.max(last, p.y - surface);
+    }
+    if (first === Infinity) first = last;
+    highest = Math.max(highest, last);
+  }
+  expect(first).toBeLessThan(0);
+  expect(last).toBeLessThan(0);
+  expect(highest).toBeGreaterThan(1);
+  expect(jumps).toHaveLength(2);
+  expect(mesh.visible).toBe(false);
+});
+
 describe("powerboats", () => {
   // Half length and half width are the ones the race runs Sabots down with (traffic in src/sim/wash.ts).
   it.each([
@@ -46,13 +98,7 @@ describe("powerboats", () => {
     // Three or four draws, and few enough triangles to pass by without a stutter.
     expect(boat.children.length).toBeLessThanOrEqual(5);
     expect(triangles(boat)).toBeLessThan(30_000);
-    // A corner with no direction to face is drawn black or not at all.
-    boat.traverse((object) => {
-      if (!(object instanceof Mesh)) return;
-      const { position, normal } = object.geometry.attributes;
-      expect(Array.from(position.array).every(Number.isFinite)).toBe(true);
-      expect(Array.from(normal.array).every(Number.isFinite)).toBe(true);
-    });
+    boat.traverse(object => { if (object instanceof Mesh) checkSurface(object.geometry); });
   });
 });
 
@@ -60,6 +106,10 @@ describe("rowing quads", () => {
   const scene = new Scene(), row = createSculls(scene);
   const group = scene.getObjectByName("rowing-quads") as Group;
   const meshes = group.children as InstancedMesh[];
+
+  it("lights the scull all the way to the bow", () => {
+    for (const mesh of meshes) checkSurface(mesh.geometry);
+  });
 
   it("plants every blade in the local wave and puts the splash under the spoon", () => {
     const blades = group.getObjectByName("sculling-oars") as InstancedMesh;
@@ -155,7 +205,7 @@ it("the club's boats sit on the deck or in the water, bow toward -z, coloured an
     expect(-min.z).toBeLessThan(half * 1.15);
     expect(max.x - min.x).toBeLessThan(2.8);
     expect(model.attributes.color.count).toBe(model.attributes.position.count);
-    expect(Array.from(model.attributes.normal.array).every(Number.isFinite)).toBe(true);
+    checkSurface(model);
   }
 });
 

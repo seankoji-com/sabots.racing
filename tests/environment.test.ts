@@ -93,6 +93,25 @@ describe("baked river", () => {
     }
   });
 
+  it("beds the cut-out shrubs in the sloping bank even where their lowest leaves are sparse", () => {
+    const slope = (x: number, z: number) => 4 + Math.sin(x * .5) + Math.cos(z * .4);
+    const trees = createTrees(data, "high", true, new Texture(), new Texture(), slope);
+    const at = new Matrix4();
+    let shrubs = 0, clearance = -Infinity;
+    for (const mesh of trees.children) {
+      if (!(mesh instanceof InstancedMesh) || !/^riverside-scrub(?:$|-\d)/.test(mesh.name)) continue;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, at);
+        const e = at.elements;
+        // The shader cuts back the lower fifth of the crown at the centre.
+        clearance = Math.max(clearance, e[13] + .22 * e[5] - slope(e[12], -e[14]));
+        shrubs++;
+      }
+    }
+    expect(shrubs).toBeGreaterThan(0);
+    expect(clearance).toBeLessThan(0);
+  });
+
   it("keeps the hillside canopy over dry gardens and bush, away from the sailing course", () => {
     const broad = new Texture();
     const name = "riverside-scrub-hills";

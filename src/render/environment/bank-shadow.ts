@@ -75,14 +75,15 @@ export function shadeBanks(renderer: WebGLRenderer, sun: Vector3, casters: Objec
   const skip: Mesh[] = [];
   stage.traverseVisible(node => {
     if (!(node instanceof Mesh)) return;
-    // The full tree already casts. Individual sprays use a different vertex format.
-    if (node.geometry.hasAttribute("corner")) {
+    // The full tree already casts. Skip its loose sprays and the
+    // transparent patch that paints the jetty's shadow on the river.
+    if (node.geometry.hasAttribute("corner") || node.name === "jetty-shade") {
       node.visible = false;
       skip.push(node);
       return;
     }
     saved.set(node, node.material);
-    const atlas = node.geometry.hasAttribute("bush") && node.material.map;
+    const atlas = (node.geometry.hasAttribute("bush") || node.name === "ground-tufts") && node.material.map;
     if (atlas && !crowns.has(atlas)) crowns.set(atlas, leaves(atlas));
     node.material = atlas ? crowns.get(atlas)! : plain;
   });

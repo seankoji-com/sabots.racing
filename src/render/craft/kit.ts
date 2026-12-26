@@ -29,7 +29,22 @@ export function mould(b: Bucket, colour: number, centre: Point, size: Point, rad
 
 /** A curved sheet: `place` gives the point at u, v, each 0 to 1. */
 export function sheet(b: Bucket, colour: number, across: number, up: number, place: (u: number, v: number) => Point) {
-  b.add(new ParametricGeometry((u, v, p) => { p.set(...place(u, v)); }, across, up), colour);
+  const surface = new ParametricGeometry((u, v, p) => { p.set(...place(u, v)); }, across, up);
+  const { normal, uv } = surface.attributes;
+  // At a pointed end a whole edge can converge on one position. Its
+  // tangent vanishes there. Take the limit from inside the sheet so
+  // each strip keeps its own curvature, including at a sharp chine.
+  const e = .0001, du = new Vector3(), dv = new Vector3(), p = new Vector3();
+  for (let i = 0; i < normal.count; i++) {
+    if (p.fromBufferAttribute(normal, i).lengthSq() > .99) continue;
+    const u = Math.max(e, Math.min(1 - e, uv.getX(i)));
+    const v = Math.max(e, Math.min(1 - e, uv.getY(i)));
+    du.set(...place(u + e, v)).sub(p.set(...place(u - e, v)));
+    dv.set(...place(u, v + e)).sub(p.set(...place(u, v - e)));
+    p.crossVectors(du, dv).normalize();
+    normal.setXYZ(i, p.x, p.y, p.z);
+  }
+  b.add(surface, colour);
 }
 
 /** The materials a boat is made of. */
