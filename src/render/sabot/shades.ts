@@ -1,40 +1,40 @@
 // A one-piece visor for the player's helm and crew. The dimensions below are in
 // millimetres in the upright bind pose of public/sailor.glb.
 import {
-  BufferGeometry, CatmullRomCurve3, CubeTexture, DoubleSide, Float32BufferAttribute, Mesh, MeshStandardMaterial,
-  TubeGeometry, Vector3, type SkinnedMesh,
+  BufferGeometry, CatmullRomCurve3, CubeTexture, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Matrix4, Mesh,
+  MeshStandardMaterial, Path, Shape, TubeGeometry, Vector2, Vector3, type SkinnedMesh,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
-const GLASS = 0, BLUE = 1, RUBBER = 2;
+const GLASS = 0, BLUE = 1, RUBBER = 2, EDGE = 3;
+const COLS = 96, ROWS = 12;
+const wrap = (u: number, v: number) => u * (1.068 + .031 * v);
 const curve = (u: number, v: number) => {
   // The bridge rises over the nose. The outside corners sweep up into the
   // hinges. The lower edge sits closer to the cheek than the brow does.
   const a = Math.abs(u);
   const nose = 27 * Math.exp(-Math.pow(a / .166, 2.6));
-  const end = Math.max(0, (a - .77) / .23);
-  const corner = 15 * (1 - Math.sqrt(1 - .988 * end * end));
-  const angle = u * (1.035 + .064 * v);
+  const corner = 32 * Math.max(0, a - .8) + 82 * Math.max(0, a - .91);
+  const angle = wrap(u, v);
   const bottom = 1279 + nose + corner;
-  const y = bottom + (1326 - 8 * a * a - bottom) * v;
+  const y = bottom + (1326 - 11.7 * a * a - bottom) * v;
   const bow = (y - 1306) * (.033 - .0028 * (y - 1306));
-  return new Vector3(85 * Math.sin(angle), y, 83.7 + 85 * Math.cos(angle) + bow);
+  return new Vector3(80 * Math.sin(angle), y, 83.7 + 85 * Math.cos(angle) + bow);
 };
 
 function shield() {
-  const cols = 96, rows = 12;
   const xyz: number[] = [], normals: number[] = [], uv: number[] = [], index: number[] = [];
-  for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
-    const u = 2 * i / cols - 1, v = j / rows;
+  for (let j = 0; j <= ROWS; j++) for (let i = 0; i <= COLS; i++) {
+    const u = 2 * i / COLS - 1, v = j / ROWS;
     const point = curve(u, v);
     xyz.push(...point.toArray());
     // Use the tangent of the uncropped shield. Averaging the triangles
     // near the nose cutout puts a scallop in the reflected horizon.
-    const phi = u * (1.035 + .064 * v), slope = .033 - .0056 * (point.y - 1306);
-    normals.push(...new Vector3(Math.sin(phi), -slope * Math.cos(phi), Math.cos(phi)).normalize().toArray());
+    const phi = wrap(u, v), slope = .033 - .0056 * (point.y - 1306);
+    normals.push(...new Vector3(85 / 80 * Math.sin(phi), -slope * Math.cos(phi), Math.cos(phi)).normalize().toArray());
     uv.push(u, v);
-    const a = i + j * (cols + 1), b = a + cols + 1;
-    if (i < cols && j < rows) index.push(a, a + 1, b, a + 1, b + 1, b);
+    const a = i + j * (COLS + 1), b = a + COLS + 1;
+    if (i < COLS && j < ROWS) index.push(a, a + 1, b, a + 1, b + 1, b);
   }
   const lens = new BufferGeometry();
   lens.setAttribute("position", new Float32BufferAttribute(xyz, 3));
@@ -42,6 +42,80 @@ function shield() {
   lens.setIndex(index);
   lens.setAttribute("normal", new Float32BufferAttribute(normals, 3));
   return lens;
+}
+
+// At a glancing angle the cut edge catches the light below the mirror.
+function lensEdge() {
+  const xyz: number[] = [], uv: number[] = [], index: number[] = [];
+  for (let i = -ROWS; i <= COLS + ROWS; i++) {
+    const u = Math.max(-1, Math.min(1, i * 2 / COLS - 1));
+    const v = Math.max(0, -i, i - COLS) / ROWS;
+    const p = curve(u, v), a = wrap(u, v);
+    xyz.push(p.x, p.y, p.z, p.x - 1.6 * Math.sin(a), p.y, p.z - 1.6 * Math.cos(a));
+    uv.push(u, 0, u, 1);
+    const k = (i + ROWS) * 2;
+    if (k) index.push(k - 2, k - 1, k, k, k - 1, k + 1);
+  }
+  const rim = new BufferGeometry();
+  rim.setAttribute("position", new Float32BufferAttribute(xyz, 3));
+  rim.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  rim.setIndex(index);
+  rim.computeVertexNormals();
+  return rim;
+}
+
+// The fork clips round the side of the lens. A second, tapered opening
+// passes straight through the moulding behind it, just ahead of the ear.
+function temple(side: number) {
+  const outline = (points: number[][]) => points.map(([z, h]) => new Vector2(-z, h));
+  const wing = new Shape(outline([
+    [124,20.5], [113,20.7], [74,18.1], [62,17.1], [60,16.2], [60,12.4],
+    [66,11.5], [104,4.2], [121,3.6], [126,4.6], [126,7.1], [116,7.4], [116,16.2], [124,16.4],
+  ]));
+  wing.holes.push(new Path(outline([[95,15.9], [98,9.8], [75,13], [74,15.1]])));
+  const arm = new ExtrudeGeometry(wing, { depth: 2.7, bevelSize: .55, bevelThickness: .55, bevelSegments: 2 });
+  // Sweep out from the lens at z=122 to clear the temples and tuck
+  // under the peak. Keep the winding the same on both sides.
+  arm.applyMatrix4(new Matrix4().set(
+    side * .218, 0, 1, side * (69.7 + .218 * 122) - 1.35,
+    .05, 1, 0, 1302.3,
+    -1, 0, 0, 0,
+    0, 0, 0, 1,
+  ));
+  arm.setIndex(Array.from({ length: arm.attributes.position.count }, (_, i) => i));
+  return arm;
+}
+
+// One curved rubber saddle. Its front lip fits inside the blue trim. The
+// contact face sits 20 mm farther back and opens out to follow the nose.
+function nosePad() {
+  const steps = 36, ring = 16;
+  const xyz: number[] = [], uv: number[] = [], index: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i * 2 / steps - 1, t = u * u;
+    const front = 168 - 2.7 * t;
+    const back = 144.5 - 2.2 * t + 4.2 * t * t;
+    for (let j = 0; j < ring; j++) {
+      const a = Math.PI * 2 * j / ring, reach = .5 - .5 * Math.cos(a);
+      const span = 9.8 + 2.7 * reach, dip = 11.4 + 6.2 * reach;
+      const slope = 2 * u * dip / span;
+      const edge = Math.sin(a) * (2.2 + .5 * t) / Math.hypot(1, slope);
+      xyz.push(u * span + slope * edge, 1304 - dip * t + edge, front + (back - front) * reach);
+      uv.push(i / steps, j / ring);
+      if (i === steps) continue;
+      const p = i * ring + j, q = i * ring + (j + 1) % ring;
+      index.push(p, p + ring, q, q, p + ring, q + ring);
+    }
+  }
+  for (let j = 1, end = steps * ring; j < ring - 1; j++) {
+    index.push(0, j, j + 1, end, end + j + 1, end + j);
+  }
+  const rubber = new BufferGeometry();
+  rubber.setAttribute("position", new Float32BufferAttribute(xyz, 3));
+  rubber.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  rubber.setIndex(index);
+  rubber.computeVertexNormals();
+  return rubber;
 }
 
 function sportsFrame() {
@@ -53,30 +127,26 @@ function sportsFrame() {
   }
   function rail(points: Vector3[], segments: number, radius: number, material = BLUE) {
     const line = new CatmullRomCurve3(points);
-    add(new TubeGeometry(line, segments, radius, 7), material);
+    add(new TubeGeometry(line, segments, radius, 10), material);
   }
   add(shield(), GLASS);
+  add(lensEdge(), EDGE);
   const edge = (span: number, v: number, offset: number) => Array.from({ length: 33 }, (_, i) => {
     const p = curve(span * (i / 16 - 1), v);
     p.y += offset;
     return p;
   });
-  rail(edge(1, 1, .5), 40, 2.15);
-  rail(edge(.178, 0, -.9), 20, 2.05);
-  // The nosepiece is one continuous pad behind the painted bridge.
-  rail(edge(.111, 0, -2.45).map(p => p.setZ(p.z - 4)), 16, 2.45, RUBBER);
+  rail(edge(1, 1, .35), 52, 1.24);
+  rail(edge(.178, 0, -.65), 32, 2.05);
+  add(nosePad(), RUBBER);
   for (const side of [-1, 1]) {
     const p = (x: number, y: number, z: number) => new Vector3(x * side, y, z);
-    // Tapering split temples with a slot at the hinge and a soft ear grip.
-    const hinge = curve(side, 1);
-    rail([curve(side * .7, 1), hinge, p(80, 1318, 104), p(83, 1316, 77),
-      p(88, 1314, 54), p(89.5, 1313, 43), p(84, 1308, 32), p(78, 1299, 23)], 28, 2.55);
-    rail([curve(side * .994, .55), p(79, 1306, 112), p(82, 1308, 94),
-      p(83, 1313.5, 79), p(85, 1313, 64)], 14, 2.42);
-    rail([p(77, 1307, 119), p(79, 1312, 115), p(80, 1317, 106)], 6, 2.8);
-    rail([p(84, 1313, 72), p(87, 1311.2, 55), p(88, 1310.6, 44),
+    add(temple(side), BLUE);
+    rail([curve(side * .61, 1), curve(side * .785, 1), curve(side * .94, 1), p(70.9, 1314.2, 121)], 18, 2.6);
+    rail([p(82.7, 1314, 64), p(87.4, 1314, 54), p(89.5, 1313, 43), p(84, 1308, 32),
+      p(78, 1299, 23)], 16, 2.6);
+    rail([p(81.2, 1313, 71), p(86.5, 1311.2, 55), p(88, 1310.6, 44),
       p(84, 1306, 33), p(77, 1297, 22), p(73, 1293, 18)], 18, 2.35, RUBBER);
-    rail([p(8, 1300, 164), p(10, 1297, 163), p(13, 1289, 158)], 8, 2.48, RUBBER);
   }
   const geometry = mergeGeometries(parts)!;
   for (const part of parts) part.dispose();
@@ -108,14 +178,20 @@ function coating() {
     ` + shader.fragmentShader.replace("#include <color_fragment>", `
       #include <color_fragment>
       if (vSurface < .5) diffuseColor.rgb = vec3(.014, .022, .031);
+      else if (vSurface > 2.5) diffuseColor.rgb = vec3(.036, .128, .153);
       else if (vSurface > 1.5) diffuseColor.rgb = vec3(.01, .012, .016);
       else {
-        vec2 at = vec2(vVisor.x - 1.16 * sign(vVisor.x) * vVisor.z, vVisor.y + .5 * vVisor.z) / 4.5;
+        vec2 at = vec2(vVisor.x + sign(vVisor.x) * (168.7 - vVisor.z), vVisor.y + .43 * vVisor.z) / 4.8;
         vec2 cell = floor(at);
-        vec2 seed = fract(vec2(.1031, .11369) * vec2(dot(cell, vec2(11.1, 7.7)), dot(cell, vec2(6.2, 19.3))));
-        float d = length(fract(at) - (.24 + .52 * seed));
-        float aa = max(.05, length(fwidth(at)) * .36);
-        float fleck = (1. - smoothstep(.1 - aa, .11 + .09 * seed.y + aa, d)) * (1. - smoothstep(.21, .69, aa));
+        vec3 seed = fract(cell.xyx * vec3(.1031, .1087, .11369));
+        seed += dot(seed, seed.yzx + 33.33);
+        seed = fract((seed.xxy + seed.yzz) * seed.zyx);
+        vec2 d = fract(at) - (.27 + .46 * seed.xy);
+        float aa = max(.035, length(fwidth(at)) * .35);
+        float size = .054 + .166 * seed.z * seed.z;
+        float dot1 = 1. - smoothstep(size - aa, size + aa, length(d));
+        float dot2 = 1. - smoothstep(.058 - aa, .061 + aa, length(d + .46 * (seed.xy - .5)));
+        float fleck = max(dot1, dot2 * step(.63, seed.z)) * (1. - smoothstep(.19, .56, aa));
         diffuseColor.rgb = mix(vec3(.009, .185, .45), vec3(.88, .92, .03), fleck);
       }
     `).replace("#include <lights_fragment_end>", `
