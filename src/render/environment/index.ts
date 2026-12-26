@@ -3,9 +3,9 @@
 // assets in public/environment/ (see tools/environment/ and docs/CREDITS-environment.md).
 //
 // The sun's moving shadow map only spans the boats. The banks have one of their own.
-import { DoubleSide, Group, Mesh, MeshLambertMaterial, TextureLoader, type Camera, type Scene, type Texture, type WebGLRenderer } from "three";
+import { DoubleSide, Group, Mesh, MeshLambertMaterial, TextureLoader, type Camera, type Vector3, type Scene, type Texture, type WebGLRenderer } from "three";
 import { shadeBanks } from "./bank-shadow";
-import type { Quality } from "../frame";
+import { windToward, type Quality } from "../frame";
 import { MeshBuilder, sceneryLight, sceneryMaterial } from "./build";
 import { addClub } from "./club";
 import { loadEnvironment, type EnvironmentData } from "./data";
@@ -28,7 +28,7 @@ export interface Environment {
   group: Group;
   /** Resolves with the baked data once the scenery is in the scene. */
   ready: Promise<EnvironmentData>;
-  /** Per-frame animation: the yachts swinging on their moorings, culled against `camera`. */
+  /** Sway in the tree crowns and yachts swinging on their moorings. */
   update(time: number, windFrom: number, camera?: Camera): void;
   /** The moored boats near the camera, as last updated. */
   moored(): readonly MooredHull[];
@@ -131,15 +131,16 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
       waterfront.add(mirrored);
     }
   }
-  if (riverStudy && quality === "high") shadeBanks(renderer, lighting.direction, [trees, houses, clubMesh, waterfront], [terrain, shore]);
+  const tufts = riverStudy && quality === "high" ? createTufts(data, lighting, waterside(data), ground) : null;
+  if (tufts) shadeBanks(renderer, lighting.direction, [trees, houses, clubMesh, waterfront], [terrain, shore, tufts]);
   group.add(terrain, shore, trees, houses, clubMesh, waterfront, yachts.group);
   if (riverStudy) group.add(harbourSkyline(lighting));
-  if (riverStudy && quality === "high") group.add(createTufts(data, lighting, waterside(data), ground));
+  if (tufts) group.add(tufts);
   const rings = riverStudy && quality === "high"
     ? createPilingRings([...clubBuilder.piles, ...jettyBuilder.piles], createFoamTexture(), lighting) : null;
   if (rings) group.add(rings.mesh);
   const stats = { trees: trees.userData.trees as number, houses: houses.userData.houses as number, yachts: data.manifest.yachts.length };
-  return { group, yachts, rings, stats };
+  return { group, yachts, rings, treeWind: trees.wind, stats };
 }
 
 export function createEnvironment(scene: Scene, renderer: WebGLRenderer, quality: Quality, lighting: Lighting, riverStudy = false): Environment {
@@ -147,6 +148,7 @@ export function createEnvironment(scene: Scene, renderer: WebGLRenderer, quality
   group.name = "environment";
   scene.add(group);
   let yachts: Yachts | null = null;
+  let treeWind: Vector3 | undefined;
   let rings: ReturnType<typeof createPilingRings> | null = null;
   const environment: Environment = {
     group,
@@ -156,10 +158,15 @@ export function createEnvironment(scene: Scene, renderer: WebGLRenderer, quality
       group.add(built.group);
       yachts = built.yachts;
       rings = built.rings;
+      treeWind = built.treeWind;
       Object.assign(environment.stats, built.stats);
       return data;
     }),
     update(time, windFrom, camera) {
+      if (treeWind) {
+        windToward(windFrom, treeWind);
+        treeWind.y = time;
+      }
       yachts?.update(time, windFrom, camera);
       rings?.update(time);
     },

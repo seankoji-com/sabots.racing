@@ -126,7 +126,7 @@ export interface SailorOptions {
    * model's own texture keeps kit region ids there, which would show as patchy transparency.
    */
   seeThrough?: boolean;
-  /** Cloth, foam and skin worked into the surface (./sailor-material.ts): high quality only. */
+  /** Cloth, foam and skin on the player and, on high quality, the fleet. */
   detail?: boolean;
   /** Rigid wraparound glasses for the nearby player. */
   shades?: boolean;

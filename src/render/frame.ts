@@ -28,7 +28,7 @@ export type Quality = "high" | "low";
  * hull. Requires a WebGLRenderer created with `stencil: true`.
  */
 export const COCKPIT_STENCIL = 1;
-/** The submerged rudder can only be seen through a sample drawn by the river. Bit 2 belongs to telltales. */
+/** Submerged foils and blades can only be seen through the river. Bit 2 belongs to telltales. */
 export const WATER_STENCIL = 4;
 
 /** Spray draws after the sails (renderOrder 5), which write depth, so droplets sort correctly against them. */

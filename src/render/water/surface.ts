@@ -1,4 +1,4 @@
-import { hullWaveGLSL, HULLS } from "./hull-wave";
+import { hullWaveGLSL } from "./hull-wave";
 import { RIDGE, washGLSL } from "./wash";
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3, Vector4 } from "three";
 import { radians, unit } from "../../sim/math";
@@ -196,18 +196,8 @@ export const waveVertex = /* glsl */ `
     #ifdef MOTOR
       vWaterPosition.y += ${RIDGE} * motorWash(vWaterPosition.xz).x;
     #endif
-    // Like the waves, a hull's own fade out before the mesh is too coarse to hold their shape. Their slope and foam,
-    // drawn by the fragment shader, carry on without them.
-    vHullLift = 0.0;
-    float held = 1.0 - smoothstep(5.5, 10.0, radius);
-    if (held > 0.0) {
-      for (int i = 0; i < ${HULLS}; ++i) {
-        vec4 state = hullStates[i];
-        vec2 at = hullLocal(vWaterPosition.xz, hulls[i]);
-        if (state.w > 0.0 && dot(at, at) < 25.0) vHullLift += held * state.w * hullLift(at, Hull(hullPort[i], hullStarboard[i], state.y, state.z));
-      }
-      vWaterPosition.y += vHullLift;
-    }
+    vHullLift = pressureWave(vWaterPosition.xz, radius);
+    vWaterPosition.y += vHullLift;
     vec4 worldPosition = vec4(vWaterPosition, 1.0);
     vec4 mvPosition = viewMatrix * worldPosition;
     gl_Position = projectionMatrix * mvPosition;

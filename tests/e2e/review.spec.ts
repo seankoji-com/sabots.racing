@@ -97,8 +97,11 @@ test("reviews the rounding and races the saved ghost", async ({ page }, info) =>
   await expect(page.locator("#race-stage")).toHaveText("Pre-start");
   // Back to real time: the ghost's cost is measured per frame at one sim tick per real tick.
   await page.goto("/?quality=" + quality);
-  await startRiver(page);
-  await page.waitForFunction(() => window.__tomtom?.ghost().tick > 230);
+  // Best races belong to their course. Rejoin the two river laps from the recording.
+  await page.locator("#sail").click();
+  await page.locator("#laps").click();
+  await page.locator("#brief-start").click();
+  await page.waitForFunction(() => window.__tomtom?.ghost().tick > 230, null, { timeout: 30_000 });
   await page.keyboard.down("ArrowRight");
   await page.waitForFunction(() => window.__tomtom.ghost().tick > 480);
   await page.keyboard.up("ArrowRight");

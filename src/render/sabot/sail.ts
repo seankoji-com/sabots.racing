@@ -17,7 +17,7 @@ export interface SailOptions {
   texture: Texture;
   opaqueNumbers?: boolean;
   /** A rival's sail: thinned where it stands between the camera and the player's boat. */
-  rival?: boolean;
+  sightline?: Vector3;
   /** Creases, weave and the far side's ink showing through; left out on low quality. */
   creases?: boolean;
   /** Columns along the chord and rows up the luff. */
@@ -29,7 +29,7 @@ export interface SailOptions {
 
 /** Sailcloth: nearly opaque, glowing where the sun is behind it, creased along the lines its load runs. */
 export function sailMaterial(
-  texture: Texture, showThrough = 0.13, study = false, load = { value: 0.6 }, creases = true,
+  texture: Texture, showThrough = 0.13, study = false, load = { value: 0.6 }, creases = true, sightline?: Vector3,
 ) {
   const material = new MeshStandardMaterial({
     map: texture,
@@ -52,6 +52,18 @@ export function sailMaterial(
     shader.uniforms.sailLoad = load;
     shader.fragmentShader = "uniform sampler2D sailInk;\nuniform float showThrough;\nuniform float sailLoad;\n"
       + shader.fragmentShader;
+    if (sightline) {
+      // Project each bit of cloth onto the plane through the player's
+      // cockpit. Only thin the part between the lens and the skipper.
+      shader.uniforms.helmAt = { value: sightline };
+      shader.fragmentShader = "uniform vec3 helmAt;\n" + shader.fragmentShader.replace("#include <opaque_fragment>", `
+        vec3 helm = (viewMatrix * vec4(helmAt + vec3(0., .58, 0.), 1.)).xyz;
+        float ahead = smoothstep(.08, .89, -helm.z - vViewPosition.z);
+        vec2 gap = helm.xy - vViewPosition.xy * (helm.z / max(.01, vViewPosition.z));
+        float across = length(gap * vec2(1., .89));
+        diffuseColor.a *= 1. - .953 * ahead * (1. - smoothstep(1.12, 2.42, across));
+        #include <opaque_fragment>`);
+    }
     if (ink) {
       // The front face of the mesh is the one seen from port, whose ink is on the right half of the sheet.
       shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
@@ -104,7 +116,7 @@ export function sailMaterial(
       #endif`,
     );
   };
-  material.customProgramCacheKey = () => "sabot-sail" + (ink ? "-ink" : "") + (creases ? "" : "-plain");
+  material.customProgramCacheKey = () => "sabot-sail" + (ink ? "-ink" : "") + (creases ? "" : "-plain") + (sightline ? "-rival" : "");
   return material;
 }
 
@@ -214,9 +226,9 @@ export class Sail {
     // Fixed, generous bounds: cheaper than recomputing them every frame.
     this.geometry.boundingSphere = new Sphere(new Vector3(0, SAIL.tackY + SAIL.luff / 2, SAIL.foot / 2), 2.4);
     this.mesh = new Mesh(this.geometry,
-      sailMaterial(options.texture, options.opaqueNumbers ? 0 : 0.13, options.study, this.load, options.creases));
+      sailMaterial(options.texture, options.opaqueNumbers ? 0 : 0.13, options.study, this.load, options.creases, options.sightline));
     this.mesh.castShadow = true;
-    this.mesh.renderOrder = 5;
+    this.mesh.renderOrder = options.sightline ? 6.2 : 5;
 
     if (this.mode !== "none") {
       for (const [u, v] of TELL_SPOTS) {

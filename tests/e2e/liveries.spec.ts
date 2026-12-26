@@ -136,19 +136,18 @@ test.describe("club liveries", () => {
     // The bow is −Z: the crew, close behind the thwart, is well forward of the helm.
     expect(rival.crew.headTop[2]).toBeLessThan(rival.helm.headTop[2] - 0.35);
 
-    // Rival helms sit out but never hike right out. To see the pair hiked out, the player's own model is
-    // painted as Just Cruisin and the A key held, as in the single-hander's hiking check.
+    // The two-up boat uses automatic balance. Bear away in a fresh breeze so the
+    // pressure on the sail actually calls for both sailors to hike right out.
     const T0 = GO + 470;
     await page.evaluate(() => {
       window.__tomtom.dress(undefined, "Just Cruisin");
       window.__tomtom.look("portquarter");
     });
     await page.waitForFunction(() => window.__tomtom.sailor(0)?.rigged === true && window.__tomtom.crew(0)?.rigged === true);
-    await page.evaluate((script) => window.__tomtom.replayRig(script as never, "fun"), [
-      ...hold("ArrowLeft", GO + 10, GO + 50), ...hold("c", GO + 50, GO + 52),
-      ...hold("ArrowRight", GO + 330, GO + 342), ...hold("c", GO + 342, GO + 344),
-      ...hold("a", T0 - 90, T0 + 400),
-    ]);
+    await page.evaluate((script) => {
+      window.__tomtom.replayRig(script as never, "fun");
+      window.__tomtom.state().wind.speed = 15;
+    }, [...hold("ArrowRight", GO + 10, GO + 57), ...hold("c", GO + 57, GO + 59)]);
     const hiking = await page.waitForFunction((from) => {
       const helm = window.__tomtom.sailor(0);
       const crew = window.__tomtom.crew(0);
@@ -189,7 +188,8 @@ test.describe("club liveries", () => {
     await page.evaluate((script) => window.__tomtom.replayRig(script as never, "fun"), [
       ...hold("ArrowLeft", GO + 10, GO + 50), ...hold("c", GO + 50, GO + 52),
       ...hold("ArrowRight", GO + 330, GO + 342), ...hold("c", GO + 342, GO + 344),
-      ...hold("ArrowLeft", T0, T0 + 200),
+      // Hold through head-to-wind and centre the tiller on the new tack.
+      ...hold("ArrowLeft", T0, T0 + 370), ...hold("c", T0 + 370, T0 + 372),
     ]);
     type Both = { helm: Pair["helm"]; crew: Pair["crew"]; tack: string; tick: number };
     const when = async (moment: "crew" | "helm" | "settled") => {

@@ -1,7 +1,7 @@
 // Checks on the baked Lane Cove River assets and the sun model: the course must sit in clear
 // water off the club with the sim's axes left true to the compass, and the assets must stay small.
 import { readFileSync, statSync } from "node:fs";
-import { InstancedMesh, KeepStencilOp, NotEqualStencilFunc, PerspectiveCamera, Texture, type BufferGeometry, type Mesh, type MeshBasicMaterial } from "three";
+import { InstancedMesh, KeepStencilOp, Matrix4, NotEqualStencilFunc, PerspectiveCamera, Texture, type BufferGeometry, type Mesh, type MeshBasicMaterial } from "three";
 import { createTrees } from "../src/render/environment/trees";
 import { createHouses } from "../src/render/environment/houses";
 import { createYachts } from "../src/render/environment/yachts";
@@ -91,6 +91,27 @@ describe("baked river", () => {
       if (!(original instanceof InstancedMesh && replacement instanceof InstancedMesh)) throw Error(name);
       expect(replacement.instanceMatrix.array).toEqual(original.instanceMatrix.array);
     }
+  });
+
+  it("keeps the hillside canopy over dry gardens and bush, away from the sailing course", () => {
+    const broad = new Texture();
+    const name = "riverside-scrub-hills";
+    const trees = createTrees(data, "high", true, broad, new Texture());
+    const hills = trees.getObjectByName(name);
+    if (!(hills instanceof InstancedMesh)) throw Error(name);
+    const { west, south, cell, nx } = data.near.section;
+    const at = new Matrix4();
+    let misplaced = 0;
+    for (let i = 0; i < hills.count; i++) {
+      hills.getMatrixAt(i, at);
+      const x = at.elements[12], z = -at.elements[14];
+      const index = Math.round((z - south) / cell) * nx + Math.round((x - west) / cell);
+      const kind = data.cover[index] & 15;
+      if (Math.hypot(x, z) < 350 || data.ground(x, z) < 3 || (kind !== 1 && kind !== 2)) misplaced++;
+    }
+    expect(hills.count).toBeGreaterThan(1000);
+    expect(misplaced).toBe(0);
+    expect(createTrees(data, "low", true, broad).getObjectByName(name)).toBeUndefined();
   });
 
   it("retains the mapped trees if either river study texture is unavailable", () => {

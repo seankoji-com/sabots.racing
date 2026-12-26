@@ -1,7 +1,7 @@
 import { CanvasTexture, LinearFilter, Vector2 } from "three";
 import type { Boat } from "../../sim/boat";
 import { ROWING_LANES, rowingPose } from "../../sim/rowers";
-import { CREW, LOCK, seatAt, SPOON, strokeAt } from "../craft/stroke";
+import { bladeReach, CREW, LOCK, seatAt, strokeAt } from "../craft/stroke";
 import { yawFor, type Quality } from "../frame";
 
 export const WAKE_SPAN = 64;
@@ -58,12 +58,13 @@ export function createWakeMask(quality: Quality) {
           stamp(side * (.23 + age * .82), -4.52, .52 + .36 * age, 1.23, .21 * old);
         }
         for (let k = 0; k < CREW; k++) {
-          const { sweep, pressure } = strokeAt(time - age, lane, k);
+          const { sweep, pressure, height } = strokeAt(time - age, lane, k);
           if (pressure < .05) continue;
-          const z = seatAt(k) + LOCK.z - SPOON * Math.sin(sweep);
-          const width = .63 + .64 * age;
-          const port = LOCK.x + SPOON * Math.cos(sweep);
-          for (const side of [-1, 1]) stamp(side * port, z, width, width * .88, pressure * old * .38);
+          const reach = bladeReach(height);
+          const z = seatAt(k) + LOCK.z - reach * Math.sin(sweep);
+          const width = .53 + .52 * age;
+          const port = LOCK.x + reach * Math.cos(sweep);
+          for (const side of [-1, 1]) stamp(side * port, z, width, width * .88, pressure * old * .24);
         }
       }
     }

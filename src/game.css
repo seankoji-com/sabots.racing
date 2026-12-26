@@ -360,7 +360,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #bearing{--chart-end:min(224px,calc(16vw + 28px));--instruments:calc(var(--dial) + 326px);
     left:calc((100% + var(--chart-end) - var(--instruments)) / 2);top:88px;
     max-width:calc(100% - var(--chart-end) - var(--instruments));text-wrap:balance;padding:7px 13px}
-  #message{font-size:17px;bottom:106px;padding:9px 17px}
+  #message{font-size:17px;bottom:121px;padding:9px 17px}
 }
 @media(min-width:951px) and (max-width:1199px){#minimap{width:16vw}}
 @media(min-width:951px) and (min-height:540px) and (max-width:1399px){#countdown{top:190px}}
@@ -554,6 +554,10 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .touch.coached #message{left:calc(3 * var(--pad) + 22px);right:calc(var(--rope-w) + 22px);bottom:calc(var(--tiller-h) + var(--helm-bottom) + 3px);
     transform:none;width:auto;max-width:none;font-size:12px;line-height:1.15;padding:4px 10px}
 }
+@media(max-height:345px) and (orientation:landscape){
+  .touch.coached{--tiller-h:46px;--helm-bottom:21px}
+  .touch.coached #message{line-height:1.1;padding-block:3px}
+}
 
 /* Coached steps give their own instructions: keep the airflow arrows, hide the generic trim prompt. */
 .coached #trim-pointer,.coached #trim-action{display:none}
@@ -707,14 +711,15 @@ body.simple:is(.underway,.keys-known) .sheet-end .word{display:none}
 body.simple #controls:has(.lit),body.simple:has(#options[open]) #controls{opacity:1}
 body.simple:has(#options[open]) .sheet-end .word{display:inline}
 
-/* Once the key hints have faded, leave the coach's line below the stern.
-   When a key lights up again it sits under the chart, clear of the message. */
+/* Keep the middle clear at a crowded mark. Lit keys sit under the chart,
+   leaving the lower left for the turn instruction. */
 @media(min-width:951px) and (min-height:551px){
-  body.simple:is(.underway,.keys-known):not(.touch,.coached) #controls{
-    left:16px;transform:none;flex-direction:column;gap:8px;bottom:26px}
-  body.simple:is(.underway,.keys-known):not(.touch,.coached) #controls .card+.card{border:0}
+  body.simple.keys-known.prestart:not(.touch,.coached) #controls:has(.lit){
+    left:16px;transform:none;flex-direction:column;gap:8px;bottom:calc(137 * var(--u))}
+  body.simple.keys-known.prestart:not(.touch,.coached) #controls:has(.lit) .card+.card{border:0}
   body.simple:is(.underway,.keys-known):not(.touch,.coached) #message{
-    bottom:calc(28 * var(--u));max-width:min(calc(100% - 480 * var(--u)),calc(640 * var(--u)));text-wrap:balance}
+    left:16px;transform:none;text-align:left;bottom:calc(28 * var(--u));max-width:min(33vw,calc(440 * var(--u)));
+    text-wrap:balance;padding:calc(9 * var(--u)) calc(15 * var(--u))}
 }
 
 /* The replay's panels are instruments too. */

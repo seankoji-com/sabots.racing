@@ -85,11 +85,46 @@ const DETAIL = /* glsl */ `
   uniform sampler2D wearDetail;
 `;
 
+// Close to the deck the screen-space noise in the default PCF kernel
+// stands out. A separable 1:2:3:2:1 tent stays put in shadow texels. Each
+// hardware comparison samples four neighbours with the weights below.
+const DECK_SHADOW = /* glsl */ `
+  #include <shadowmap_pars_fragment>
+  #if defined(USE_SHADOWMAP) && defined(SHADOWMAP_TYPE_PCF)
+    float deckShade(sampler2DShadow depthTex, vec2 size, float strength, float bias, float radius, vec4 coord) {
+      vec3 p = coord.xyz / coord.w;
+      #ifdef USE_REVERSED_DEPTH_BUFFER
+        p.z -= bias;
+      #else
+        p.z += bias;
+      #endif
+      if (any(lessThan(p, vec3(0.))) || any(greaterThan(p, vec3(1.)))) return 1.;
+      vec2 at = p.xy * size - .5, f = fract(at), mid = floor(at) + .5;
+      vec2 lo = 3. - 2. * f, hi = 1. + 2. * f;
+      vec2 a = (mid - 1. - (1. - f) / lo) / size;
+      vec2 b = (mid + (2. + f) / 5.) / size;
+      vec2 c = (mid + 2. + f / hi) / size;
+      float sun = lo.x * lo.y * texture(depthTex, vec3(a, p.z))
+                + 5. * lo.y * texture(depthTex, vec3(b.x, a.y, p.z))
+                + hi.x * lo.y * texture(depthTex, vec3(c.x, a.y, p.z))
+                + lo.x * 5. * texture(depthTex, vec3(a.x, b.y, p.z))
+                + 25. * texture(depthTex, vec3(b, p.z))
+                + hi.x * 5. * texture(depthTex, vec3(c.x, b.y, p.z))
+                + lo.x * hi.y * texture(depthTex, vec3(a.x, c.y, p.z))
+                + 5. * hi.y * texture(depthTex, vec3(b.x, c.y, p.z))
+                + hi.x * hi.y * texture(depthTex, vec3(c, p.z));
+      return mix(1., sun / 81., strength);
+    }
+    #define getShadow deckShade
+  #endif
+`;
+
 export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts, rival }: GelcoatOptions) {
   const hull = detail && !!contacts;
   material.customProgramCacheKey = () => "river-gelcoat" + (detail ? "-worn" : "") + (hull ? rival ? "-rival" : "-hull" : "");
   material.onBeforeCompile = (shader) => {
     shader.uniforms.lightTime = time;
+    if (hull && !rival) shader.fragmentShader = shader.fragmentShader.replace("#include <shadowmap_pars_fragment>", DECK_SHADOW);
     if (hull) shader.uniforms.contacts = { value: contacts };
     if (detail) shader.uniforms.wearDetail = { value: detailTexture() };
     shader.vertexShader = "varying vec3 hullPoint;\nvarying vec3 hullLocal;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
@@ -125,7 +160,10 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
       // The topsides are most of the hull on screen and are never in the cockpit, so they skip all this.
       vec3 well = panel < .5 ? cockpit(hullLocal) : vec3(0.0, 1.0, 0.0);
       float inside = well.x * (1.0 - step(.05, vMapUv.y));
-      float tread = inside * well.z;
+      // The grit is laid flat. Its projection would streak up the tank walls.
+      vec3 face = cross(dFdx(hullLocal), dFdy(hullLocal));
+      float level = abs(face.y) * inversesqrt(max(1.e-22, dot(face, face)));
+      float tread = inside * well.z * smoothstep(.65, .91, level);
       diffuseColor.rgb *= 1.0 + tread * ((texture2D(wearDetail, hullLocal.xz * 3.6).r - .5) * .34 * grit - .2);
       float pressed = 1.0;
       if (panel < .5) {
@@ -159,7 +197,7 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
           + cos(dot(p, vec2(-9., 23.)) - h*15. - lightTime*3.);
         float focus = exp(-10. * caustic * caustic);
         vec3 bounce = mix(vec3(.98,.955,.89),vec3(.24,.42,.47), wet);
-        bounce += vec3(.23,.37,.42) * panel * focus * (1.0 - smoothstep(.05,.30,h)) * ${detail ? ".42" : "1."};
+        bounce += vec3(.23,.37,.42) * panel * focus * (1.0 - smoothstep(.05,.30,h)) * ${detail ? ".42" : ".30"};
         float lipShadow = panel * smoothstep(.82,.96,up);
         diffuseColor.rgb *= bounce * (1. - .52 * lipShadow);
         ${detail ? wear : ""}

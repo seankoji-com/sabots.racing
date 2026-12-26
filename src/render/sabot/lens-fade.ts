@@ -1,5 +1,5 @@
-// A rival close to the lens, or between it and Tom Tom, would hide the player's boat, so she fades: hull, sailor, spars and
-// sail together by one share, so no mast is left standing without its sail. She is blended only while she fades.
+// Fade an intervening rival only while she could hide Tom Tom. Her sail
+// loses contrast fastest so its number can't read across the skipper.
 import { CustomBlending, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D } from "three";
 
 /** Metres from the lens to the middle of the boat where she is gone, and where she is whole. */
@@ -25,8 +25,15 @@ export function rivalShare(lens: Vector3, at: Vector3, player: Vector3 | null) {
     const far = toPlayer.copy(player).sub(lens).setY(0).length();
     // Seen from above: how far she stands off the line from the lens to the player's boat, and how much nearer she is.
     const aside = Math.abs(toRival.x * toPlayer.z - toRival.z * toPlayer.x) / Math.max(far, 1e-3);
-    const ahead = toRival.dot(toPlayer) > 0;
-    if (ahead) share = Math.min(share, 1 - (1 - BETWEEN) * smooth(.45, 2.15, far - near) * (1 - smooth(.72, 1.87, aside)));
+    const along = toRival.dot(toPlayer) / Math.max(far * far, 1e-6);
+    if (along > 0 && along < 1) {
+      // A high camera can see over a rival. At masthead height there's
+      // only a sliver of sail left to cross the line to the helmsman.
+      const height = lens.y + (.78 - lens.y) * along;
+      const span = 1 - .52 * smooth(1.4, 4.1, height);
+      const cover = (1 - smooth(3.22, 4.48, height)) * (1 - smooth(.72, 1.87, aside / span));
+      share = Math.min(share, 1 - (1 - BETWEEN) * smooth(.45, 2.15, far - near) * cover);
+    }
   }
   return share;
 }

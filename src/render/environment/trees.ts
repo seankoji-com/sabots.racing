@@ -137,10 +137,10 @@ function standIn(shape: Shape, detail: number): BufferGeometry {
 // round its leaves in the picture's own space, so the card does not spend pixels on the empty corners.
 type Picture = { cell: [number, number, number, number]; aspect: number; hull: [number, number][] };
 const PICTURES: Picture[] = [
-  { cell: [0, .5, .5, 1], aspect: 1, hull: [[.022, .196], [.422, 0], [.995, .229], [.991, .841], [.583, 1], [0, .945]] },
-  { cell: [.5, 1, .5, 1], aspect: 1, hull: [[.038, .133], [.507, 0], [.978, .134], [1, .804], [.271, 1], [0, .592]] },
-  { cell: [0, .5, 0, .5], aspect: 1, hull: [[.015, .242], [.413, 0], [.972, .281], [.99, .979], [.166, .988], [.005, .644]] },
-  { cell: [.5, 1, 0, .5], aspect: 1, hull: [[.016, .261], [.489, 0], [.957, .207], [1, .782], [.545, .991], [0, .955]] },
+  { cell: [0, .5, .5, 1], aspect: 1, hull: [[.022, .196], [.32, 0], [.536, 0], [.995, .229], [.991, .841], [.583, 1], [0, .945]] },
+  { cell: [.5, 1, .5, 1], aspect: 1, hull: [[.038, .133], [.36, 0], [.65, 0], [.978, .134], [1, .804], [.271, 1], [0, .592]] },
+  { cell: [0, .5, 0, .5], aspect: 1, hull: [[.015, .242], [.325, 0], [.553, 0], [.972, .281], [.99, .979], [.166, .988], [.005, .644]] },
+  { cell: [.5, 1, 0, .5], aspect: 1, hull: [[.016, .261], [.39, 0], [.60, 0], [.957, .207], [1, .782], [.545, .991], [0, .955]] },
   { cell: [0, .275, 0, 1], aspect: .549, hull: [[.528, .002], [.901, .108], [1, .603], [.524, .998], [.184, .731], [.003, .139]] },
   { cell: [.275, .496, 0, 1], aspect: .442, hull: [[.022, .271], [.487, 0], [.966, .229], [.955, .749], [.64, .993], [.143, .961]] },
   { cell: [.496, .84, 0, 1], aspect: .689, hull: [[.011, .518], [.488, 0], [.939, .465], [.963, .745], [.657, .984], [.185, .976]] },
@@ -172,7 +172,8 @@ function treeCard(tile: number, bush = false, plain = false) {
     positions.push(u - .5, v - .01, 0);
     normals.push(0, 0, 1);
     uvs.push(left + (right - left) * (.006 + .988 * u), bottom + (top - bottom) * (.006 + .988 * inPicture));
-    marks.push(bush ? 1 : 0);
+    // Both broad gums have the same off-centre fork, about 43% across.
+    marks.push(bush ? 1 : tile === 0 || tile === 2 ? -1 : 0);
   };
   for (let i = 1; i + 1 < hull.length; i++) {
     corner(hull[0]);
@@ -191,7 +192,7 @@ function treeCard(tile: number, bush = false, plain = false) {
  * Leaves lit as one rounded crown rather than as a flat card: a sunny side and a shaded side that agree with the sun,
  * a darker heart, light coming through the leaves at the edge, and soft edges where the frame has samples to make them.
  */
-function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
+function leafMaterial(atlas: Texture, soft: boolean, wind: Vector3, clumps = false) {
   // `soft` is high quality: tablets keep the flat leaf lighting, which costs less. `clumps` draws the leaf clusters
   // that stand out from the near trees' cards and turn to the camera, so those crowns have depth.
   atlas.colorSpace = SRGBColorSpace;
@@ -206,9 +207,11 @@ function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
       `);
       return;
     }
+    shader.uniforms.treeWind = { value: wind };
     const define = clumps ? "#define CLUMPS\n" : "";
-    shader.vertexShader = define + `#ifdef CLUMPS
-        attribute vec2 corner; attribute vec3 mask; attribute vec4 tile; varying vec3 vMask;
+    shader.vertexShader = define + `uniform vec3 treeWind;
+      #ifdef CLUMPS
+        attribute vec3 corner; attribute vec3 mask; attribute vec4 tile; varying vec3 vMask;
       #else
         attribute float bush;
         float turning = 0.0; vec3 turned = vec3(0.0);
@@ -225,16 +228,31 @@ function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
         if (turning > .5) mvPosition = vec4(turned, 1.0);
       #endif
       #ifdef CLUMPS
-        mvPosition.xyz += vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * (corner.x * length(instanceMatrix[0].xyz))
-          + vec3(0.0, corner.y * length(instanceMatrix[1].xyz), 0.0);
+        // Give every spray a rounded face. Intersections with boughs
+        // follow the shape of the leaves instead of slicing a straight line.
+        vec2 sight = normalize(cameraPosition.xz - instanceMatrix[3].xz + vec2(1e-4));
+        mvPosition.xz += (vec2(sight.y, -sight.x) * corner.x + sight * corner.z) * length(instanceMatrix[0].xyz);
+        mvPosition.y += corner.y * length(instanceMatrix[1].xyz);
       #endif
+      // The trunk stays fixed. The same travelling gust reaches its crown
+      // and the outer sprays, with a smaller flutter at the leaf tips.
+      vec2 stem = instanceMatrix[3].xz;
+      float flex = (1. - smoothstep(105., 225., length(stem - cameraPosition.xz))) * max(0., spot.y);
+      if (flex > 0.) {
+        float gust = dot(stem, vec2(.17, .113)) - 1.37 * treeWind.y;
+        float sway = .0031 * sin(gust) + .0018 * sin(2.31 * treeWind.y + .29 * stem.y);
+        #ifdef CLUMPS
+          sway += .0019 * sin(gust * 2.7 + mask.z);
+        #endif
+        mvPosition.xz += treeWind.xz * (sway * flex * flex * length(instanceMatrix[1].xyz));
+      }
       mvPosition = modelViewMatrix * mvPosition;
       gl_Position = projectionMatrix * mvPosition;
     `).replace("#include <begin_vertex>", `#include <begin_vertex>
       vec3 world = (instanceMatrix * vec4(position, 1.0)).xyz;
       #ifdef CLUMPS
         float bush = 0.0;
-        vec2 spot = position.xy + corner;
+        vec2 spot = position.xy + corner.xy;
       #else
         vec2 spot = position.xy;
       #endif
@@ -263,7 +281,7 @@ function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
       vec3 deep = normalize(instanceMatrix[2].xyz);
       crownNormal = mat3(viewMatrix) * normalize(across * spot.x * 1.9 + deep * position.z * 2.6
         + vec3(0.0, (spot.y - .56) * 2.3, 0.0) + level * .62);
-      crownAt = vec3(length(vec2(spot.x, position.z)) * (spot.x < 0.0 ? -2.0 : 2.0), (spot.y - mix(.64, .55, bush)) * 1.9, bush);
+      crownAt = vec3(length(vec2(spot.x, position.z)) * (spot.x < 0.0 ? -2.0 : 2.0), (spot.y - mix(.64, .55, max(0., bush))) * 1.9, bush);
       // How squarely the card faces the eye, so one seen edge-on can fade instead of showing as a dark sliver.
       cardAt = vec3(spot.y, abs(dot(front, level)), spot.x);
       #ifdef CLUMPS
@@ -275,24 +293,39 @@ function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
       #endif
       varying vec3 crownNormal;\nvarying vec3 crownAt;\nvarying vec3 cardAt;\n` + shader.fragmentShader
       .replace("#include <map_fragment>", `
-      #include <map_fragment>
+      vec2 leafUv = vMapUv;
+      // The buttress spreads just above ground. Keep the warp close to
+      // the fork so the low branches and grasses beyond stay in place.
+      if (crownAt.z < -.5 && cardAt.x < .2) {
+        float dx = cardAt.z + .073;
+        float flare = (1. - smoothstep(.01, .2, cardAt.x)) * (1. + .15 * sin(cardAt.z * 122.));
+        leafUv.x -= .34 * dx * flare * (1. - smoothstep(.06, .132, abs(dx)));
+      }
+      diffuseColor *= texture2D(map, leafUv);
       // Smaller mips average leaves with sky: keep distant crowns as full as near ones.
       vec2 texels = fwidth(vMapUv * vec2(textureSize(map, 0)));
       diffuseColor.a *= 1.0 + .1 * clamp(log2(max(texels.x, texels.y)), 0.0, 4.0);
       diffuseColor.a *= smoothstep(.25, .5, cardAt.y);
       // A shrub is the top of a tree's picture: its foot is broken into leaf tips, bright limbs too, or it would end in a line.
       diffuseColor.a *= mix(1.0, smoothstep(.10, .19, cardAt.x + min((diffuseColor.g - .12) * .5, .05)
-        + .055 * sin(cardAt.z * 29.0 + 1.3) + .04 * sin(cardAt.z * 67.0) + .02 * sin(cardAt.z * 151.0)), crownAt.z);
+        + .055 * sin(cardAt.z * 29.0 + 1.3) + .04 * sin(cardAt.z * 67.0) + .02 * sin(cardAt.z * 151.0)), max(0., crownAt.z));
       float trunk = smoothstep(.0, .05, diffuseColor.r - diffuseColor.g) * step(diffuseColor.b, diffuseColor.r);
       #ifdef CLUMPS
         // Erode the edges along the leaves. A hard cut through a twig used to
         // show up as a repeating row of sawn-off branches above the skyline.
         float fringe = .74 + .09 * sin(vMask.x * 11.0 + vMask.z) * sin(vMask.y * 9.0)
           + .095 * sin(vMask.x * 17.0 + vMask.y * 13.0 + vMask.z) + min(.12, .56 * diffuseColor.g);
-        diffuseColor.a *= smoothstep(-.10, .12, fringe - length(vMask.xy)) * (1.0 - .98 * trunk);
+        diffuseColor.a *= smoothstep(-.10, .12, min(fringe, .88) - length(vMask.xy)) * (1.0 - .98 * trunk);
       #endif
       #ifndef CLUMPS
-        // Where a tree's lowest boughs meet the ground they break up into tips and shade: only its trunk goes into it.
+        // Soil darkens the bark around the whole foot, including the pale
+        // central fork. Let the rough litter line follow the fissures in it.
+        if (crownAt.z < .5 && cardAt.x < .24 && abs(cardAt.z) < .2) {
+          float grain = .013 * sin(cardAt.z * 177.) + .007 * sin(cardAt.z * 359. + .9);
+          float rise = cardAt.x + grain - .035 * diffuseColor.g;
+          diffuseColor.rgb *= mix(vec3(.09, .071, .044), vec3(1.), smoothstep(.103, .225, rise));
+        }
+        // Break the lowest boughs into leaf tips at the ground.
         if (crownAt.z < .5 && abs(cardAt.z) > .13 && cardAt.x < .17) {
           float tips = .075 + .045 * sin(cardAt.z * 41.0) + .03 * sin(cardAt.z * 97.0 + 1.7);
           diffuseColor.a *= smoothstep(tips - .012, tips + .03, cardAt.x + .10 * (diffuseColor.g - .2));
@@ -336,6 +369,7 @@ const SPRAYS = [
  */
 function leafClusters(oak: boolean) {
   const position: number[] = [], normal: number[] = [], uv: number[] = [], corner: number[] = [], mask: number[] = [];
+  const indices: number[] = [];
   const count = oak ? 18 : 22, radius = oak ? .30 : .365;
   const middle = oak ? .60 : .665, tall = oak ? .288 : .245;
   for (let i = 0; i < count; i++) {
@@ -344,19 +378,22 @@ function leafClusters(oak: boolean) {
     const size = 1 + .25 * Math.sin(i * 4.3);
     const w = (oak ? .159 : .112) * size, h = (oak ? .099 : .09) * size;
     const [u, v] = oak ? [.25 + .5 * ((i * .618) % 1), .42 + .46 * ((i * .414) % 1)] : SPRAYS[i % SPRAYS.length];
-    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+    const base = position.length / 3;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) {
       position.push(radius * r * Math.cos(a), middle + tall * y, radius * r * Math.sin(a));
       normal.push(0, 0, 1);
       uv.push(u + sx * (oak ? .15 : .078), v + sy * .077);
-      corner.push(sx * w, sy * h);
+      corner.push(sx * w, sy * h, (sx ? -.18 : .80) * w);
       mask.push(sx, sy, i * 1.9);
     }
+    for (let j = 0; j < 4; j++) indices.push(base + j, base + (j + 1) % 4, base + 4);
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
   geometry.setAttribute("normal", new Float32BufferAttribute(normal, 3));
   geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
-  geometry.setAttribute("corner", new Float32BufferAttribute(corner, 2));
+  geometry.setIndex(indices);
+  geometry.setAttribute("corner", new Float32BufferAttribute(corner, 3));
   geometry.setAttribute("mask", new Float32BufferAttribute(mask, 3));
   return geometry;
 }
@@ -433,11 +470,15 @@ function undergrowth(data: EnvironmentData, gums: readonly number[], quality: Qu
     const kind = KINDS[data.trees.getUint8(o + 6)]?.shape;
     if (kind === "tier" || kind === "palm") continue;
     const tall = data.trees.getUint8(o + 4) * .2, reach = Math.min(1.5, .45 + tall * .05);
-    // Toward the course, where it is seen from, and to either side.
+    // The trunk isn't centred in a spreading gum. A broken collar of
+    // bracken covers its roots even from along the bank or round the point.
     const facing = Math.atan2(-z, -x);
-    for (let j = 0; j < 3; j++) {
-      const a = facing + (j - 1) * 1.15 + (hash(k, 90 + j) - .5) * .5, r = reach * (.7 + .6 * hash(k, 93 + j));
-      bush(x + r * Math.cos(a), z + r * Math.sin(a), (.55 + .75 * hash(k, 96 + j)) * Math.min(1.25, .6 + tall * .06), .2, k * 13 + j, .5, .45);
+    const tufts = tall > 9 ? 11 : 6;
+    for (let j = 0; j < tufts; j++) {
+      const a = facing + (j + hash(k, 90 + j) * .7) * 2 * Math.PI / tufts;
+      const radius = Math.max(reach, .117 * tall) * (.82 + .56 * hash(k, 107 + j));
+      const height = (.56 + 1.15 * hash(k, 126 + j)) * Math.min(1.21, .64 + tall * .06);
+      bush(x + radius * Math.cos(a), z + radius * Math.sin(a), height, .13, k * 13 + j, .7, .45);
     }
   }
   const view = data.shoreline;
@@ -505,13 +546,41 @@ function undergrowth(data: EnvironmentData, gums: readonly number[], quality: Qu
   return stands;
 }
 
+/** Masses of smaller trees between mapped crowns on the far hills. A
+ * staggered sample of the cover grid keeps gaps over roads, roofs and parks. */
+function distantCanopy(data: EnvironmentData) {
+  const { nx, nz, west, south, cell } = data.near.section;
+  const crowns: Stand[] = [];
+  for (let j = 1; j < nz - 1; j += 2) for (let i = 1; i < nx - 1; i += 2) {
+    const seed = j * nx + i;
+    const x = west + (i + 1.95 * (hash(seed, 28) - .5)) * cell;
+    const z = south + (j + 1.95 * (hash(seed, 29) - .5)) * cell;
+    const distance = Math.hypot(x, z);
+    if (distance < 356 || distance > 1820) continue;
+    const cover = data.cover[Math.round((z - south) / cell) * nx + Math.round((x - west) / cell)];
+    const kind = cover & 15;
+    if (kind !== 2 && kind !== 1) continue;
+    const density = kind === 2 ? .94 : .62 * (1 - (cover >> 4) / 16);
+    if (hash(seed, 30) > density * Math.min(1, (distance - 356) / 280)) continue;
+    const ground = data.ground(x, z);
+    if (ground < 3.5) continue;
+    const height = (kind === 2 ? 13 : 10) + 8 * hash(seed, 31);
+    crowns.push({
+      x, z, y: ground - height * .27, height, width: (hash(seed, 32) < .5 ? -1 : 1) * (1.3 + .7 * hash(seed, 33)) * height,
+      yaw: Math.atan2(-x, z), gain: .59 + .4 * hash(seed, 34), warm: .21 + .55 * hash(seed, 35),
+    });
+  }
+  return crowns;
+}
+
 export function createTrees(data: EnvironmentData, quality: Quality, riverStudy = false, atlas?: Texture, spires?: Texture, ground: Ground = data.ground) {
   const group = new Group();
   group.name = "trees";
   const { count, stride } = data.manifest.sections.trees;
   const view = data.trees;
-  const foliage = atlas && leafMaterial(atlas, quality === "high");
-  const narrow = spires && leafMaterial(spires, quality === "high");
+  const wind = new Vector3();
+  const foliage = atlas && leafMaterial(atlas, quality === "high", wind);
+  const narrow = spires && leafMaterial(spires, quality === "high", wind);
   // Trees near enough for leaf clusters, by the atlas they are cut from: the near banks, and the waterside farther out.
   const onWater = quality === "high" ? waterside(data) : undefined;
   const path = riverStudy && onWater ? jettyAccess(data) : null;
@@ -575,7 +644,6 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
     // Keep every tree on the nearest banks and thin distant slopes (with fuller crowns to hold the canopy).
     if (range > thinRange && k % 2 === 1) continue;
     if (range < 310 && path?.(x, z, .6)) continue;
-    if (riverStudy && quality === "high" && range > 830 && k % 3 !== 0) continue;
     const species = view.getUint8(o + 6);
     const shape = KINDS[species]?.shape ?? "round";
     let key: string;
@@ -618,6 +686,14 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
   const colour = new Color();
   let brushTriangles = 0;
   if (foliage) {
+    if (quality === "high" && riverStudy) {
+      const hills = distantCanopy(data);
+      const canopy = new InstancedMesh(treeCard(1, true, true), foliage, hills.length);
+      canopy.name = "riverside-scrub-hills";
+      standCards(canopy, hills);
+      group.add(canopy);
+      brushTriangles += hills.length * 2;
+    }
     undergrowth(data, scrub, quality, ground, onWater).forEach((all, tile) => {
       const halves = quality === "high" ? [all.filter(s => s.x < 0), all.filter(s => s.x >= 0)] : [all];
       halves.forEach((stands, half) => {
@@ -695,7 +771,8 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
           const slim = view.getUint8(o + 6) === 6 ? .7 : 1;
           const broad = tile < 4;
           const widthScale = broad ? .84 + .40 * hash(k, 34) : .91 + .18 * hash(k, 34);
-          const wide = size * PICTURES[tile].aspect * slim * widthScale * (hash(k, 35) < .5 ? -1 : 1);
+          const farSpread = thinned && broad && quality === "high" ? 1 + .29 * Math.min(1, (dist - thinRange) / 400) : 1;
+          const wide = size * PICTURES[tile].aspect * slim * widthScale * farSpread * (hash(k, 35) < .5 ? -1 : 1);
           // Vary the gain independently of the species to break up repeated crowns.
           const gain = (.69 + .52 * tone) * (tile === 5 ? 1.05 : 1);
           const warm = tile === 3 ? .4 : tile === 5 ? .7 + .3 * hash(k, 37) : hash(k, 37);
@@ -763,7 +840,7 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
       const [left, right, bottom, top] = PICTURES[tile].cell;
       return [left + (right - left) * .006, bottom + (top - bottom) * .006, (right - left) * .988, (top - bottom) * .988];
     })), 4));
-    const mesh = new InstancedMesh(geometry, leafMaterial(atlasOf, true, true), members.length);
+    const mesh = new InstancedMesh(geometry, leafMaterial(atlasOf, true, wind, true), members.length);
     mesh.name = "leaf-clumps-" + name;
     members.forEach((member, i) => {
       mesh.setMatrixAt(i, member.matrix);
@@ -772,8 +849,8 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
     mesh.matrixAutoUpdate = false;
     mesh.frustumCulled = false;
     group.add(mesh);
-    triangles += members.length * geometry.attributes.position.count / 3;
+    triangles += members.length * geometry.index!.count / 3;
   }
   group.userData = { trees: total, triangles };
-  return group;
+  return Object.assign(group, { wind });
 }

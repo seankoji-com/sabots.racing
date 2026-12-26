@@ -308,6 +308,27 @@ test("a wrapped race warning leaves the speed readable", async ({ page }, info) 
   })).toBeGreaterThan(0);
 });
 
+test("a coach warning clears the keys at the gun and leaves the fleet in view after it", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/?quality=" + info.project.name);
+  await startRiver(page);
+  await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    state.countdown = 0;
+    state.announcementTime = 20;
+    state.announcement = "Speedboat wash! Steer a little left into the waves.";
+  });
+  const message = page.locator("#message"), keys = page.locator("#controls");
+  await expect(message).toContainText("Speedboat wash");
+  const warning = await message.boundingBox();
+  expect(warning!.y + warning!.height + 5).toBeLessThan((await keys.boundingBox())!.y);
+  await page.evaluate(() => { window.__tomtom.state().boat.time = 20; });
+  await expect(page.locator("body")).toHaveClass(/underway/);
+  await expect(keys).toHaveCSS("opacity", "0");
+  const moved = await message.boundingBox();
+  expect(moved!.x + moved!.width).toBeLessThan(1280 * .4);
+});
+
 test("wind clock tracks the point of sail; feel mode hides instruments; wind is heard from its side", async ({ page }, info) => {
   test.setTimeout(240_000);
   const errors: string[] = [];

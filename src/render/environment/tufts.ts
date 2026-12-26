@@ -66,6 +66,12 @@ export function tuftPlaces(data: EnvironmentData, nearWater: (x: number, z: numb
   houses.push([club.x, club.z, Math.hypot(club.w, club.d) / 2 + 2]);
   const places: { x: number; z: number; y: number; seed: number }[] = [];
   const path = jettyAccess(data);
+  const place = (x: number, z: number, seed: number) => {
+    if (Math.hypot(x, z) > REACH || !nearWater(x, z)) return;
+    const y = ground(x, z);
+    if (y < 1.1 || path(x, z, .3) || houses.some(([hx, hz, clear]) => Math.hypot(x - hx, z - hz) < clear)) return;
+    places.push({ x, z, y, seed });
+  };
   const steps = Math.ceil(REACH / SPACING);
   for (let i = -steps; i <= steps; i++) for (let j = -steps; j <= steps; j++) {
     const seed = (i + 500) * 1009 + j + 500;
@@ -73,10 +79,18 @@ export function tuftPlaces(data: EnvironmentData, nearWater: (x: number, z: numb
     // Drifts a dozen metres across that run together, with mown ground between them.
     const drift = Math.sin(x * 0.21 + 1.7 * Math.sin(z * 0.13)) + Math.sin(z * 0.24 + 1.4 * Math.sin(x * 0.11));
     if (hash(seed, 1) > Math.max(0.05, (drift - 0.1) * 0.8)) continue;
-    if (Math.hypot(x, z) > REACH || !nearWater(x, z)) continue;
-    const y = ground(x, z);
-    if (y < 1.1 || path(x, z, .3) || houses.some(([hx, hz, clear]) => Math.hypot(x - hx, z - hz) < clear)) continue;
-    places.push({ x, z, y, seed });
+    place(x, z, seed);
+  }
+  // A few pockets of unmown grass among the roots of the taller trees.
+  const trees = data.manifest.sections.trees;
+  for (let k = 0; k < trees.count; k++) {
+    const o = k * trees.stride;
+    const x = data.trees.getInt16(o, true) * .1, z = data.trees.getInt16(o + 2, true) * .1;
+    if (Math.hypot(x, z) > REACH || data.trees.getUint8(o + 4) < 45) continue;
+    for (let j = 0; j < 11; j++) {
+      const seed = k * 11 + j, a = seed * 2.4, r = 1.2 + 1.35 * hash(seed, 14);
+      place(x + r * Math.cos(a), z + r * Math.sin(a), seed);
+    }
   }
   return places;
 }

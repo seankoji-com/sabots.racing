@@ -5,6 +5,8 @@ export const CREW = 4;
 export const seatAt = (k: number) => (k - (CREW - 1) / 2) * 1.36;
 export const LOCK = { x: .79, y: .415, z: .4 };
 export const SPOON = 1.87;
+/** Horizontal distance from the gate to the spoon at a given height above the wave. */
+export const bladeReach = (height: number) => Math.sqrt(SPOON ** 2 - (height - LOCK.y) ** 2);
 export const PERIOD = 2 * Math.PI / 2.9;
 const drive = .39;
 
@@ -36,6 +38,6 @@ export function strokeAt(seconds: number, lane: number, seat: number) {
   const catchPhase = phase > .8 ? phase - 1 : phase;
   const pressure = ease(-.023, .024, catchPhase) * (1 - ease(drive - .038, drive + .024, catchPhase));
   // Square the spoons before dropping them. They travel flat on the way up the slide.
-  const height = .162 + (pulling ? 0 : .026 * Math.sin(t * Math.PI)) - .235 * pressure;
+  const height = .162 + (pulling ? 0 : .026 * Math.sin(t * Math.PI)) - .266 * pressure;
   return { slide, lean, sweep, square, pressure, height, phase };
 }

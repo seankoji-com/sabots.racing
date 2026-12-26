@@ -131,9 +131,8 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   const sun = new DirectionalLight(lighting.sunColour, lighting.sunIntensity);
   sun.position.copy(sunDirection).multiplyScalar(80);
   sun.castShadow = quality === "high";
-  // 1024² soft PCF shadow map over a 10 m radius keeps boat, sail and sailor shadows crisp (~2 cm/texel). Only boats
-  // and marks take shadows, and those further off are too small to show them.
-  const shadowSize = 1024;
+  // The 20 m square around the player covers the nearest rivals too.
+  const shadowSize = quality === "high" ? 1536 : 1024;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   if (riverStudy && renderer.shadowMap.enabled) {
     renderer.shadowMap.autoUpdate = false;
@@ -142,9 +141,9 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   const range = 10;
   Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 200 });
   // Small, with the offset taken along the surface instead, so shade starts where a boot or a hip touches.
-  sun.shadow.bias = -0.00012;
-  sun.shadow.normalBias = 0.022;
-  sun.shadow.radius = 1.55;
+  sun.shadow.bias = -0.000085;
+  sun.shadow.normalBias = 0.016;
+  sun.shadow.radius = 1.45;
   scene.add(sun, sun.target);
 
   const environment = createEnvironment(scene, renderer, quality, lighting, riverStudy);

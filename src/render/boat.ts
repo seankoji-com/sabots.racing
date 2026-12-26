@@ -346,6 +346,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     study: options.riverStudy,
     texture: sailArt,
     opaqueNumbers: fleet?.livery.rig?.cloth === "black",
+    sightline: options.player || options.seeThrough ? undefined : playerAt.place,
     columns: high ? (detailed ? 14 : 10) : 6,
     rows: high ? (detailed ? 26 : 18) : 10,
     telltales: detailed ? "sim" : "none",
@@ -386,8 +387,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // The rigged sailor loads after the boat is built, so it is given the boat's draw settings, and any look
   // asked for through style(), when it arrives.
   const styles: ((mesh: Mesh) => void)[] = [];
-  // A rival near the lens thins out, so it never hides Tom Tom (./sabot/lens-fade.ts). Not on low quality,
-  // whose tablets draw dearer when a shader may throw pixels away.
+  // On low, the cloth still clears the helm. Skip the much dearer
+  // depth pass and discard on each of the hull and rig shaders.
   const fading = high && !options.player && !options.seeThrough;
   const lensShare = { value: 1 };
   const solids: Material[] = [];
@@ -398,15 +399,20 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     if (fading) fade(mesh.material as Material);
     for (const apply of styles) apply(mesh);
   };
+  // Keep the binding, embroidered cap and fitted shield together even on
+  // the light setting. Only the boat we sail needs that close-up there.
+  const fitted = options.player && !options.seeThrough;
+  const clothing = { seeThrough: options.seeThrough, dress, detail: high || fitted, shades: fitted };
   const sailor = new Sailor(kit, {
-    phase: serial * 2.3, seeThrough: options.seeThrough, dress, detail: high,
-    shades: options.player && !options.seeThrough,
+    ...clothing, phase: serial * 2.3,
     seat: twoUp ? "helm-two-up" : "helm", kitKey: fleet ? key + ":helm" : undefined,
   });
   rig.add(sailor.group);
   // A two-up boat carries a second child forward, who hikes and ducks with the helm.
   const crew = twoUp
-    ? new Sailor(fleet ? kitFor(fleet, 1) : { ...kit, jacket: 0xe63239 }, { phase: serial * 2.3 + 4.1, seeThrough: options.seeThrough, dress, detail: high, seat: "crew", kitKey: fleet ? key + ":crew" : undefined })
+    ? new Sailor(fleet ? kitFor(fleet, 1) : { ...kit, jacket: 0xe63239 }, {
+      ...clothing, phase: serial * 2.3 + 4.1, seat: "crew", kitKey: fleet ? key + ":crew" : undefined,
+    })
     : null;
   if (crew) rig.add(crew.group);
 
@@ -740,7 +746,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         lensShare.value = frame.jump ? want : ease(was, want, 9, dt);
         if (lensShare.value > .995) lensShare.value = 1;
         if (was < 1 !== lensShare.value < 1) for (const solid of solids) solid.transparent = lensShare.value < 1;
-        if (was < 1 || lensShare.value < 1) hideInside(group, lensShare.value < 1 ? frame.lens!.distanceTo(group.position) : null, lid);
+        if (was < 1 || lensShare.value < 1) hideInside(group, lensShare.value < 1 && frame.lens ? frame.lens.distanceTo(group.position) : null, lid);
       }
       if (!wrecked) {
         ropes.mesh.visible = showFine;

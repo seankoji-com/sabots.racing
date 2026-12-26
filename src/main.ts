@@ -45,7 +45,7 @@ import { createSpray } from "./render/spray";
 import { createWindArrows } from "./render/wind-arrows";
 import { createGulls } from "./render/gulls";
 import { createFish } from "./render/fish";
-import { createWater, type WaterFrame } from "./render/water";
+import { createWater, type SurfaceImpact, type WaterFrame } from "./render/water";
 import { drawnShare, sceneSamples, solidContext, createPicture } from "./render/picture";
 import { configureRenderer, createWorld } from "./render/world";
 import {
@@ -979,6 +979,11 @@ function frame(now: number) {
         chase.camera.translateZ(1.35 * compact);
         chase.camera.translateY(-0.67 * compact);
       }
+      // In a short landscape lesson the instruction spans the width of
+      // the cockpit. Leave room for a third line above the tiller.
+      if (ladder.run?.challenge.coached && portrait === 0 && document.body.classList.contains("touch")) {
+        chase.camera.translateY(-.59 * Math.max(0, Math.min(1, (405 - innerHeight) / 85)));
+      }
     }
     // Pull back and up to see the sailors fly, with a jolt as she is hit.
     if (wreckAt !== null && !overhead && !debugCam) {
@@ -1048,17 +1053,23 @@ function frame(now: number) {
   drawTargets(preview ? null : ladder.run ?? shown.outing ?? null, sceneTime);
   const envMs1 = telemetry ? performance.now() - envFrom1 : 0;
   const waterFrom = telemetry ? performance.now() : 0;
+  const impacts: SurfaceImpact[] = [];
+  // Now and then a fish leaps ahead of the boat. Not on the dock, in art checks or with reduced motion.
+  fish.update(sceneTime, shown.boat, !preview && !debugCam && !reducedMotion.matches && environmentReady,
+    (x, z) => !onBank(x, z) && !onBank(x + 3, z) && !onBank(x - 3, z) && !onBank(x, z + 3) && !onBank(x, z - 3), impacts);
   const waterFrame: WaterFrame = {
+    impacts,
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
     pass: preview || ladder.run ? null : shown.pass, rowingTime,
     floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))), ...world.environment.moored(),
+      ...(rowingTime === null ? [] : ROWING_LANES.map(lane => ({ ...rowingPose(rowerTime, lane), length: 5, beam: .24 }))),
       // A capsized or wrecked hull lies in the water as a buoy does, and the ripples lap round it.
       ...boats.filter(boat => boat.wreck || boat.recover > 0).map(({ x, z, heading }) => ({ x, z, heading, length: 1.25, beam: 0.7 }))],
     gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK, lees: !preview && !ladder.run && castsShadows(shown),
   };
   chase.camera.updateMatrixWorld();
-  traffic.update(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime, chase.camera);
+  traffic.update(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime, chase.camera, impacts);
   if (studio) {
     waterFrame.waveScale = studio.waveScale;
     studio.styleBoat(views[0]);
@@ -1122,9 +1133,6 @@ function frame(now: number) {
   windArrows.update(waterFrame, showWind && !document.body.classList.contains("feel"), reducedMotion.matches);
   // Birds hanging still in the air would look wrong, so reduced motion goes without them; art-check views too.
   gulls.update(sceneTime, sceneDt, shown.boat, !preview && !debugCam && !reducedMotion.matches);
-  // Now and then a fish leaps ahead of the boat. Not on the dock, in art checks or with reduced motion.
-  fish.update(sceneTime, shown.boat, !preview && !debugCam && !reducedMotion.matches && environmentReady,
-    (x, z) => !onBank(x, z) && !onBank(x + 3, z) && !onBank(x - 3, z) && !onBank(x, z + 3) && !onBank(x, z - 3));
   sailGuide(shown, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
   const { marks } = shown.boat.course, pin = finishPin(shown.boat.course);

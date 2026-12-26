@@ -4,6 +4,7 @@ import { type Pass } from "../sim/wash";
 import { cruiser } from "./craft/cruiser";
 import { riverCat } from "./craft/rivercat";
 import { createSculls } from "./craft/sculls";
+import type { SurfaceImpact } from "./water";
 import { speedboat } from "./craft/speedboat";
 import { MeshBuilder, sceneryMaterial } from "./environment/build";
 import { toWorld, yawFor } from "./frame";
@@ -75,8 +76,8 @@ export function createTraffic(scene: Scene, added: (boat: Group) => void = () =>
         if (!boats[kind]) launch(kind);
       }
     },
-    update(pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }, rowerTime = time, camera?: Camera) {
-      row(rowerTime, visible, camera, height, time);
+    update(pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }, rowerTime = time, camera?: Camera, impacts?: SurfaceImpact[]) {
+      row(rowerTime, visible, camera, height, time, impacts);
       drift(time,height,visible,boat);
       const hull = pass && (boats[pass.kind] ?? launch(pass.kind));
       for (const kind of KINDS) {

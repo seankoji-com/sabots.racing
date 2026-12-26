@@ -1,7 +1,7 @@
-// A one-piece visor for the player's helm. The dimensions below are in
+// A one-piece visor for the player's helm and crew. The dimensions below are in
 // millimetres in the upright bind pose of public/sailor.glb.
 import {
-  BufferGeometry, CatmullRomCurve3, DoubleSide, Float32BufferAttribute, Mesh, MeshStandardMaterial,
+  BufferGeometry, CatmullRomCurve3, CubeTexture, DoubleSide, Float32BufferAttribute, Mesh, MeshStandardMaterial,
   TubeGeometry, Vector3, type SkinnedMesh,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -12,7 +12,8 @@ const curve = (u: number, v: number) => {
   // hinges. The lower edge sits closer to the cheek than the brow does.
   const a = Math.abs(u);
   const nose = 27 * Math.exp(-Math.pow(a / .166, 2.6));
-  const corner = 13 * Math.max(0, (a - .82) / .18);
+  const end = Math.max(0, (a - .77) / .23);
+  const corner = 15 * (1 - Math.sqrt(1 - .988 * end * end));
   const angle = u * (1.035 + .064 * v);
   const bottom = 1279 + nose + corner;
   const y = bottom + (1326 - 8 * a * a - bottom) * v;
@@ -21,11 +22,16 @@ const curve = (u: number, v: number) => {
 };
 
 function shield() {
-  const cols = 64, rows = 10;
-  const xyz: number[] = [], uv: number[] = [], index: number[] = [];
+  const cols = 96, rows = 12;
+  const xyz: number[] = [], normals: number[] = [], uv: number[] = [], index: number[] = [];
   for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
     const u = 2 * i / cols - 1, v = j / rows;
-    xyz.push(...curve(u, v).toArray());
+    const point = curve(u, v);
+    xyz.push(...point.toArray());
+    // Use the tangent of the uncropped shield. Averaging the triangles
+    // near the nose cutout puts a scallop in the reflected horizon.
+    const phi = u * (1.035 + .064 * v), slope = .033 - .0056 * (point.y - 1306);
+    normals.push(...new Vector3(Math.sin(phi), -slope * Math.cos(phi), Math.cos(phi)).normalize().toArray());
     uv.push(u, v);
     const a = i + j * (cols + 1), b = a + cols + 1;
     if (i < cols && j < rows) index.push(a, a + 1, b, a + 1, b + 1, b);
@@ -34,7 +40,7 @@ function shield() {
   lens.setAttribute("position", new Float32BufferAttribute(xyz, 3));
   lens.setAttribute("uv", new Float32BufferAttribute(uv, 2));
   lens.setIndex(index);
-  lens.computeVertexNormals();
+  lens.setAttribute("normal", new Float32BufferAttribute(normals, 3));
   return lens;
 }
 
@@ -78,12 +84,25 @@ function sportsFrame() {
 // Reflected sky stays level through a turn. Specks stay put on the frame.
 function coating() {
   const material = new MeshStandardMaterial({ roughness: .26, metalness: .24, side: DoubleSide });
+  const sky = { value: null as CubeTexture | null };
+  material.onBeforeRender = (_renderer, scene) => {
+    sky.value = scene.background instanceof CubeTexture ? scene.background : null;
+  };
   material.onBeforeCompile = shader => {
+    shader.uniforms.visorSky = sky;
     const fields = "varying float vSurface; varying vec3 vVisor;\n";
     shader.vertexShader = fields + "attribute float surface;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>", "#include <begin_vertex>\nvSurface = surface; vVisor = position * 1000.;"
     );
-    shader.fragmentShader = fields + shader.fragmentShader.replace("#include <color_fragment>", `
+    shader.fragmentShader = fields + `
+      uniform samplerCube visorSky;
+      // Periodic along the horizon, including a turn through due north.
+      float crown(float u, float count) {
+        vec2 cells = mod(floor(u * count) + vec2(0., 1.), count);
+        vec2 ends = fract((cells * .1031 + .172) * (cells * .137 + 5.71) * 41.34);
+        return mix(ends.x, ends.y, smoothstep(0., 1., fract(u * count)));
+      }
+    ` + shader.fragmentShader.replace("#include <color_fragment>", `
       #include <color_fragment>
       if (vSurface < .5) diffuseColor.rgb = vec3(.014, .022, .031);
       else if (vSurface > 1.5) diffuseColor.rgb = vec3(.01, .012, .016);
@@ -105,17 +124,22 @@ function coating() {
         vec3 tint = mix(vec3(.022, .56, .32), vec3(.056, .39, .72), smoothstep(.043, .19, band));
         tint = mix(tint, vec3(.235, .15, .64), smoothstep(.155, .31, band));
         tint = mix(tint, vec3(.415, .14, .205), smoothstep(.34, .62, band));
-        float bank = .035 + .014 * sin(18. * ray.x) + .008 * sin(44. * ray.z + 71. * ray.x);
-        float sky = smoothstep(bank, bank + .04, ray.y);
-        float light = .52 + .23 * sky - .2 * smoothstep(.19, .51, ray.y);
+        float u = .5 + atan(ray.x, ray.z) * .15915494;
+        float bank = .012 + .052 * crown(u, 13.) + .027 * crown(u, 46.) + .014 * crown(u, 181.);
+        float blur = max(.008, .6 * fwidth(ray.y));
+        float above = smoothstep(bank - blur, bank + blur, ray.y);
+        vec3 sky = textureLod(visorSky, ray, 2.).rgb;
+        sky /= .68 + max(sky.r, max(sky.g, sky.b));
+        float light = .44 + .13 * above - .14 * smoothstep(.19, .51, ray.y);
         float visorShade = 1. - .29 * smoothstep(1313., 1327., vVisor.y);
         vec3 daylight = vec3(1.);
         #if NUM_DIR_LIGHTS > 0
           float elevation = inverseTransformDirection(directionalLights[0].direction, viewMatrix).y;
-          daylight = mix(vec3(.61, .37, .45), vec3(1.), smoothstep(.12, .54, elevation));
+          daylight = mix(vec3(.26, .16, .20), vec3(1.), smoothstep(.12, .54, elevation));
         #endif
         reflectedLight.indirectSpecular += daylight * visorShade *
-          (light * tint + vec3(.104, .126, .142) * exp(-8. * abs(ray.y - .095)));
+          (light * tint + (.09 + .30 * tint) * sky * above
+            + vec3(.082, .102, .124) * exp(-10. * abs(ray.y - .103)));
       }
     `);
   };

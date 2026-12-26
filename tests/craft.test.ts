@@ -5,9 +5,10 @@ import { cabinLaunch, dinghy, supportRib } from "../src/render/craft/club-fleet"
 import { cruiser } from "../src/render/craft/cruiser";
 import { riverCat } from "../src/render/craft/rivercat";
 import { createSculls } from "../src/render/craft/sculls";
-import { PERIOD, SPOON, strokeAt } from "../src/render/craft/stroke";
+import { CREW, PERIOD, SPOON, strokeAt } from "../src/render/craft/stroke";
 import { speedboat } from "../src/render/craft/speedboat";
 import { sailorModel } from "../src/render/sabot/sailor";
+import type { SurfaceImpact } from "../src/render/water";
 import { SCULL_RADIUS, SCULL_SPINE, rowingPose, ROWING_LANES } from "../src/sim/rowers";
 import { passBeam } from "../src/sim/wash";
 
@@ -59,6 +60,35 @@ describe("rowing quads", () => {
   const scene = new Scene(), row = createSculls(scene);
   const group = scene.getObjectByName("rowing-quads") as Group;
   const meshes = group.children as InstancedMesh[];
+
+  it("plants every blade in the local wave and puts the splash under the spoon", () => {
+    const blades = group.getObjectByName("sculling-oars") as InstancedMesh;
+    const at = new Matrix4(), tip = new Vector3();
+    const wave = (x: number, z: number, t: number) => .065 * Math.sin(2.1 * x + t) + .03 * Math.cos(1.1 * z - t);
+    let shallowest = Infinity, lowestRecovery = Infinity, planted = 0;
+    for (let step = 0; step < 100; step++) {
+      const time = PERIOD * step / 100, clock = 47 + time;
+      const hits: SurfaceImpact[] = [];
+      row(time, true, undefined, wave, clock, hits);
+      for (let i = 0; i < blades.count; i++) {
+        blades.getMatrixAt(i, at);
+        tip.set(SPOON, 0, 0).applyMatrix4(at);
+        const height = tip.y - wave(tip.x, -tip.z, clock);
+        const seat = Math.floor(i / 2); // port and starboard blades per seat
+        const { phase } = strokeAt(time, ROWING_LANES[Math.floor(seat / CREW)], seat % CREW);
+        if (phase > .05 && phase < .34) {
+          shallowest = Math.min(shallowest, -height);
+          const hit = hits.find(h => Math.hypot(h.x - tip.x, h.z + tip.z) < .001);
+          expect(hit?.strength).toBeGreaterThan(.9);
+          planted++;
+        }
+        if (phase > .5 && phase < .82) lowestRecovery = Math.min(lowestRecovery, height);
+      }
+    }
+    expect(planted).toBeGreaterThan(440);
+    expect(shallowest).toBeGreaterThan(.055);
+    expect(lowestRecovery).toBeGreaterThan(.09);
+  });
 
   it("lie where the race has them, as long as it takes them to be", () => {
     row(7, true);

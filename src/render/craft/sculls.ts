@@ -1,15 +1,17 @@
 // The rowing quads: two carbon shells and the eight rowers in them. Everything is instanced, so both crews together are a
 // few draws. Each rower follows the oars: up the slide with straight arms to the catch, legs, back and arms to the finish.
 import {
-  CapsuleGeometry, Color, CylinderGeometry, DoubleSide, Frustum, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, Quaternion,
-  Sphere, SphereGeometry, Vector3, type BufferGeometry, type Camera, type Scene,
+  Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Frustum, GreaterDepth, Group, InstancedMesh, LatheGeometry,
+  Matrix4, MeshStandardMaterial, Object3D, Quaternion,
+  Sphere, SphereGeometry, Vector2, Vector3, type BufferGeometry, type Camera, type Scene,
 } from "three";
 import { ROWING_LANES, rowingPose } from "../../sim/rowers";
-import { toWorld, yawFor } from "../frame";
+import { toWorld, WATER_STENCIL, yawFor } from "../frame";
 import { Bucket } from "../sabot/hull";
 import { dimSkyLight } from "../sabot/skylight";
+import type { SurfaceImpact } from "../water";
 import { mould, pipe, type Point, sheet } from "./kit";
-import { CREW, LOCK, seatAt, SPOON, strokeAt } from "./stroke";
+import { bladeReach, CREW, LOCK, seatAt, SPOON, strokeAt } from "./stroke";
 
 const CREWS = ROWING_LANES.length;
 const HANDLE = -0.9;
@@ -87,15 +89,16 @@ function trunk() {
   const b = new Bucket();
   // Rowing shorts, rounded under, then the singlet.
   b.add(new SphereGeometry(1, 12, 6).scale(0.165, 0.11, 0.135).translate(0, 0.03, 0.01), 0x1a2128);
-  const outline: [number, number][] = [[0.03, 0.155], [0.12, 0.155], [0.24, 0.13], [0.38, 0.165], [0.47, 0.175], [.518, .138], [.54, .095], [.55, .053]];
+  const outline: [number, number][] = [[.035, .149], [.12, .146], [.24, .129], [.356, .161], [.439, .163], [.494, .135], [.526, .091], [.531, .052]];
   const jersey = (u: number, v: number): Point => {
     const s = v * (outline.length - 1), k = Math.min(outline.length - 2, Math.floor(s)), f = s - k;
     const y = outline[k][0] + (outline[k + 1][0] - outline[k][0]) * f;
     const r = outline[k][1] + (outline[k + 1][1] - outline[k][1]) * f;
     const a = u * Math.PI * 2;
-    return [r * Math.cos(a) * (1 + .12 * Math.min(1, y * 2)), y, .68 * r * Math.sin(a)];
+    const crease = (1 - Math.min(1, Math.abs(y - .185) / .105)) * .003 * Math.sin(126 * y + 3 * Math.cos(a));
+    return [(r + crease) * Math.cos(a) * (1 + .12 * Math.min(1, y * 2)), y, (.71 * r + crease) * Math.sin(a)];
   };
-  sheet(b, 0xffffff, 16, 14, jersey);
+  sheet(b, 0xffffff, 20, 21, jersey);
   for (const side of [0, .5]) {
     for (const [left, right, ink] of [[-.042, .015, 0x162334], [.015, .032, 0xeee8da]]) {
       sheet(b, ink, 3, 12, (u, v) => {
@@ -104,31 +107,91 @@ function trunk() {
       });
     }
   }
-  b.add(new CylinderGeometry(.078, .088, .022, 14).scale(1, 1, .82).translate(0, .554, 0), 0x172637);
+  // Piping sewn round each armhole follows the shoulder down to the ribs.
+  for (const side of [1, -1]) {
+    const half = side === 1 ? 0 : .5;
+    const trim = (u: number, v: number): Point => {
+      const t = u * 2 * Math.PI;
+      const [x, y, z] = jersey(half + .118 * Math.cos(t) + (v - .5) * .023 * Math.cos(t), .634 + (.15 + .024 * v) * Math.sin(t));
+      return [x * 1.018, y, z * 1.018];
+    };
+    sheet(b, 0x162433, 24, 1, trim);
+  }
+  b.add(new CylinderGeometry(.07, .084, .016, 16).scale(1, 1, .82).translate(0, .531, 0), 0x172637);
   return b.build();
 }
 
 /** A head on its neck, facing +Z, in a peaked cap. */
 function head() {
   const b = new Bucket(), skin = 0xffffff;
-  b.add(new CylinderGeometry(0.047, 0.053, 0.128, 12).translate(0, 0.018, 0), skin);
-  b.add(new SphereGeometry(0.1, 14, 10).scale(0.84, 1.12, 0.96).translate(0, 0.15, 0.012), skin);
-  b.add(new SphereGeometry(1, 12, 7).scale(.068, .068, .078).translate(0, .104, .027), skin);
-  b.add(new SphereGeometry(0.02, 8, 6).scale(0.8, 1, 1.3).translate(0, 0.142, 0.108), skin);
-  b.add(new SphereGeometry(0.103, 12, 5, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.26).rotateX(-.62).scale(.91, 1.06, 1.035).translate(0, .169, -.006), 0x4a3020);
-  b.add(new SphereGeometry(1, 12, 7).scale(.088, .072, .085).translate(0, .163, -.022), 0x492c1b);
-  b.add(new SphereGeometry(0.108, 14, 5, 0, Math.PI * 2, 0, Math.PI * 0.46).scale(0.88, 1.06, 1).translate(0, 0.168, 0.005), 0xf7f7f3);
-  b.add(new SphereGeometry(0.085, 10, 3, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(0.85, 0.16, 1).translate(0, 0.185, 0.085), 0xf7f7f3);
-  // The temples pass over the ears. The lower lip is just a short shaded edge.
-  for (const side of [-1, 1]) {
-    b.add(new SphereGeometry(.02, 7, 5).scale(.55, 1.16, .82).translate(side * .082, .137, .008), skin);
-    b.add(new SphereGeometry(.043, 9, 5).scale(.98, .54, .29).rotateY(side * .47)
-      .translate(side * .039, .158, .103), 0x182634);
-    pipe(b, 0x273746, .006, [0, .164, .114], [side * .055, .164, .099],
-      [side * .085, .163, .059], [side * .086, .15, -.022]);
+  b.add(new CylinderGeometry(.045, .052, .119, 12).translate(0, .01, 0), skin);
+  const skull = new SphereGeometry(1, 18, 14);
+  const p = skull.getAttribute("position");
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), jaw = Math.max(0, -y);
+    p.setXYZ(i, .083 * p.getX(i) * (1 - .15 * jaw), .153 + .117 * y,
+      .012 + .095 * p.getZ(i) + .038 * jaw ** 2);
   }
-  pipe(b, 0x673c32, .003, [-.019, .1, .104], [0, .098, .106], [.019, .1, .104]);
-  return b.build();
+  skull.computeVertexNormals();
+  b.add(skull, skin);
+  b.add(new SphereGeometry(.019, 9, 7).scale(.74, 1.12, .97).translate(0, .133, .104), skin);
+  b.add(new SphereGeometry(.105, 16, 8, 0, Math.PI * 2, Math.PI * .41, Math.PI * .28)
+    .rotateX(-.69).scale(.91, 1.04, 1.045).translate(0, .161, -.006), 0x46332d);
+  b.add(new SphereGeometry(1, 12, 7).scale(.082, .076, .084).translate(0, .15, -.019), 0x492c1b);
+  // Cap with a curved peak, contrast underside and a pair of panel seams.
+  b.add(new SphereGeometry(.109, 20, 10, 0, Math.PI * 2, 0, Math.PI * .46)
+    .scale(.88, .9, 1).translate(0, .188, .002), 0xf7f7f3);
+  for (const side of [-1, 1]) {
+    pipe(b, 0xdddcd3, .0014, [side * .059, .202, .088], [side * .049, .245, .07],
+      [side * .035, .273, .037], [0, .285, .002]);
+    b.add(new SphereGeometry(.019, 9, 6).scale(.52, 1.18, .79).translate(side * .081, .139, .006), skin);
+    b.add(new SphereGeometry(.01, 7, 5).scale(.32, 1.2, .84).translate(side * .09, .14, .006), 0x915e46);
+  }
+  for (const [ink, y] of [[0xf8f8f4, .207], [0x253c54, .202]]) {
+    sheet(b, ink, 16, 4, (u, v) => {
+      const t = 2 * u - 1;
+      return [.084 * t, y - .017 * t * t - .007 * v, .05 + .142 * v * (1 - .45 * t ** 4)];
+    });
+  }
+  // A continuous wraparound lens with a nose notch and a blue vented frame.
+  const shield = (u: number, v: number): Point => {
+    const t = 2 * u - 1, edge = 1.24 * t;
+    const notch = .02 * Math.exp(-49 * t * t) + .01 * t ** 8;
+    return [.094 * Math.sin(edge), .137 + .048 * v + (1 - v) * notch - .004 * t * t, .029 + .094 * Math.cos(edge)];
+  };
+  const start = b.vertices;
+  sheet(b, 0x376387, 20, 4, shield);
+  const end = b.vertices;
+  pipe(b, 0x1268a3, .0038, ...Array.from({ length: 9 }, (_, i) => shield(i / 8, 1)));
+  for (const side of [-1, 1]) {
+    pipe(b, 0x155d97, .005, [side * .089, .175, .059], [side * .092, .168, .02], [side * .088, .155, -.028]);
+    pipe(b, 0x174e7b, .003, [side * .089, .154, .061], [side * .092, .168, .02]);
+  }
+  pipe(b, 0x704436, .0027, [-.018, .098, .098], [0, .096, .103], [.018, .098, .098]);
+  const geo = b.build(), positions = geo.getAttribute("position"), colours = geo.getAttribute("color");
+  const blue = new Color(0x3456ab), green = new Color(0x149491), ink = new Color();
+  for (let i = start; i < end; i++) {
+    const band = positions.getY(i) > .169 ? 1.36 : .54;
+    ink.copy(blue).lerp(green, Math.exp(-430 * (positions.getX(i) + .023) ** 2)).multiplyScalar(band);
+    colours.setXYZ(i, ink.r, ink.g, ink.b);
+  }
+  return geo;
+}
+
+/** Radius along the limb in units of the joint spacing. The shoulder
+ * and calf have most of their volume nearer the body. */
+function limb() {
+  const outline = [[-.146, .001], [-.119, .34], [-.066, .51], [.018, .569], [.126, .554],
+    [.254, .486], [.39, .467], [.55, .48], [.74, .396], [.91, .331], [1, .32], [1.066, .21], [1.1, .001]];
+  const b = new Bucket();
+  b.add(new LatheGeometry(outline.map(([y, r]) => new Vector2(r, y)), 12), 0xffffff);
+  const geo = b.build(), p = geo.getAttribute("position"), colours = geo.getAttribute("color");
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    const contact = 1 - .19 * Math.exp(-34 * y ** 2) - .13 * Math.exp(-30 * (y - 1) ** 2);
+    colours.setXYZ(i, contact, contact, contact);
+  }
+  return geo;
 }
 
 /** Bends a limb of two lengths from `a` toward `b`, its joint pushed toward `pole`. Leaves the joint in `out`. */
@@ -160,6 +223,26 @@ export function createSculls(scene: Scene) {
   const hulls = [instanced(parts.gloss, CREWS, 0.24, 0, true), instanced(parts.matt, CREWS, 0.75), instanced(parts.metal, CREWS, 0.3, 0.7)];
   const oars = instanced(oar(), CREWS * CREW * 2, 0.4);
   oars.name = "sculling-oars";
+  // Share the live gate transforms. Only draw the submerged part where
+  // the depth and stencil buffers agree the eye looks through water.
+  const wet = new InstancedMesh(oars.geometry, new MeshStandardMaterial({
+    vertexColors: true, color: 0x6c9d8f, roughness: .86, transparent: true, opacity: .20, side: DoubleSide,
+    depthWrite: false, depthFunc: GreaterDepth, stencilWrite: true, stencilFunc: EqualStencilFunc,
+    stencilRef: WATER_STENCIL, stencilFuncMask: WATER_STENCIL, stencilWriteMask: 0,
+  }), oars.count);
+  wet.material.forceSinglePass = true;
+  wet.material.onBeforeCompile = shader => {
+    shader.vertexShader = "varying float depth;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      depth = -(instanceMatrix * vec4(position, 1.)).y;`);
+    shader.fragmentShader = "varying float depth;\n" + shader.fragmentShader.replace("#include <opaque_fragment>", `
+      diffuseColor.a *= (1. - smoothstep(.0, .23, depth)) * (1. - smoothstep(10., 29., vViewPosition.z));
+      #include <opaque_fragment>`);
+  };
+  wet.userData.noReflect = true;
+  wet.frustumCulled = false;
+  wet.instanceMatrix = oars.instanceMatrix;
+  group.add(wet);
   const trunks = instanced(trunk(), CREWS * CREW, 0.8, 0, true), heads = instanced(head(), CREWS * CREW, 0.7);
   // Only white vertices carry the rower's skin or club colour. Preserve the
   // dark shorts and sunglasses and the whites of the caps and edging.
@@ -172,10 +255,7 @@ export function createSculls(scene: Scene) {
   grip.add(new SphereGeometry(1, 7, 5).scale(.033, .022, .028).translate(-.029, .003, .021), 0xffffff);
   const hands = instanced(grip.build(), CREWS * CREW * 2, .77);
   hands.name = "sculling-hands";
-  // Thighs, shins, upper arms and forearms, a pair of each: one unit-long limb, stretched to fit.
-  const limb = new Bucket();
-  limb.add(new CapsuleGeometry(.5, 3.6, 3, 9).scale(1, .263, 1).translate(0, 0.5, 0), 0xffffff);
-  const limbs = instanced(limb.build(), CREWS * CREW * 8, 0.75);
+  const limbs = instanced(limb(), CREWS * CREW * 8, 0.75);
   const tones = [0xd9a684, 0xb87d58, 0xe2b594, 0x8a5a3c];
   const paint = new Color();
   for (let crew = 0; crew < CREWS; crew++) {
@@ -213,9 +293,11 @@ export function createSculls(scene: Scene) {
    * Rows both crews to where they are at `time` seconds of the race. With a camera, a crew behind it or too far off to
    * make out is left undrawn. The spheres are wide enough for a boat's reflection to stay in the picture with her.
    */
-  return (time: number, visible: boolean, camera?: Camera, wave?: (x: number, z: number, time: number) => number, sceneTime = time) => {
+  return (time: number, visible: boolean, camera?: Camera, wave?: (x: number, z: number, time: number) => number,
+    sceneTime = time, impacts?: SurfaceImpact[]) => {
     group.visible = visible;
     if (!visible) return;
+    wet.visible = false;
     if (camera) view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     let hidden = 0;
     ROWING_LANES.forEach((lane, crew) => {
@@ -230,7 +312,9 @@ export function createSculls(scene: Scene) {
         hidden++;
         return;
       }
-      const close = !camera || reach.center.distanceToSquared(camera.position) < 60 ** 2;
+      const range = camera ? reach.center.distanceTo(camera.position) : 0;
+      const close = range < 60;
+      if (range < 33) wet.visible = true;
       const heave = close && wave ? .32 * wave(pose.x, pose.z, sceneTime) : 0;
       toWorld(pose.x, pose.z, heave + .014 * Math.sin(phase), boat.position);
       boat.rotation.y = yawFor(pose.heading);
@@ -238,11 +322,11 @@ export function createSculls(scene: Scene) {
       for (const mesh of hulls) mesh.setMatrixAt(crew, boat.matrix);
       for (let k = 0; k < CREW; k++) {
         const rower = crew * CREW + k, z = seatAt(k), slot = rower * 8;
-        const { slide, lean, sweep, height, square } = strokeAt(time, lane, k);
+        const { slide, lean, sweep, height, square, pressure } = strokeAt(time, lane, k);
         hip.set(0, .31, z - .142 + .414 * slide);
         turn.setFromAxisAngle(X, lean);
         trunks.setMatrixAt(rower, matrix.multiplyMatrices(boat.matrix, part.compose(hip, turn, size.set(1, 1, 1))));
-        from.set(0, 0.57, 0).applyQuaternion(turn).add(hip);
+        from.set(0, .553, 0).applyQuaternion(turn).add(hip);
         // Eyes on the horizon astern, whatever the back is doing.
         turn.setFromAxisAngle(X, lean * 0.25);
         heads.setMatrixAt(rower, matrix.multiplyMatrices(boat.matrix, part.compose(from, turn, size.set(1, 1, 1))));
@@ -251,27 +335,35 @@ export function createSculls(scene: Scene) {
           pivot.position.set(side * LOCK.x, LOCK.y, z + LOCK.z);
           const yaw = (side < 0 ? Math.PI : 0) + side * sweep;
           // Roll the spoon about the shaft, then pitch it about its gate.
-          // Each oar enters the passing wave, not a level plane under the shell.
-          way.set(SPOON * Math.cos(yaw), 0, -SPOON * Math.sin(yaw)).add(pivot.position).applyMatrix4(boat.matrix);
+          // Measure the passing wave under the spoon. The horizontal reach
+          // shortens as the blade drops below its gate.
+          const horizontal = bladeReach(height);
+          way.set(horizontal * Math.cos(yaw), 0, -horizontal * Math.sin(yaw)).add(pivot.position).applyMatrix4(boat.matrix);
           const level = close && wave ? wave(way.x, -way.z, sceneTime) : 0;
           const dip = (level + height - boat.position.y - LOCK.y) / SPOON;
-          const cross = .029 * Math.exp(-9 * sweep * sweep) * side;
+          const cross = (.029 - .021 * pressure) * Math.exp(-9 * sweep * sweep) * side;
           pivot.rotation.set(side * square * Math.PI / 2, yaw, Math.asin(dip) + cross);
           pivot.updateMatrix();
           oars.setMatrixAt((rower * 2) + i, matrix.multiplyMatrices(boat.matrix, pivot.matrix));
+          if (impacts && pressure > .12 && range < 33) {
+            way.set(SPOON, 0, 0).applyMatrix4(matrix);
+            const engaged = Math.min(1, (33 - range) / 9) * (pressure - .12) / .88;
+            impacts.push({ x: way.x, z: -way.z, radius: .13, strength: .98 * engaged,
+              spray: engaged * (6 + 92 * (1 - pressure)) });
+          }
           // One hand over the other where the handles cross.
           hand.set(HANDLE, 0, 0).applyMatrix4(pivot.matrix);
           part.copy(pivot.matrix).setPosition(hand);
           hands.setMatrixAt(rower * 2 + i, matrix.multiplyMatrices(boat.matrix, part));
-          shoulder.set(side * 0.18, TRUNK * 0.96, 0).applyAxisAngle(X, lean).add(hip);
+          shoulder.set(side * .171, TRUNK * .933, .007).applyAxisAngle(X, lean).add(hip);
           joint(shoulder, hand, UPPER, FORE, pole.set(side * 1.25, -.66, -.95), elbow);
-          segment(slot + 4 + i, shoulder, elbow, 0.096);
-          segment(slot + 6 + i, elbow, hand, 0.078);
+          segment(slot + 4 + i, shoulder, elbow, .108);
+          segment(slot + 6 + i, elbow, hand, .088);
           from.copy(hip).setX(side * 0.09).setY(0.34);
           foot.set(side * .09, .185, z + .762);
           joint(from, foot, THIGH, SHIN, pole.set(side * .056, 1, 0), knee);
-          segment(slot + i, from, knee, 0.135);
-          segment(slot + 2 + i, knee, foot, 0.095);
+          segment(slot + i, from, knee, .15);
+          segment(slot + 2 + i, knee, foot, .114);
         }
       }
     });

@@ -223,6 +223,22 @@ export function createSpray(
       }
 
       for (const slap of frame.slaps ?? []) burst(slap, time);
+      // A few bright drops from each catch, a higher fan at a fish's splash.
+      for (const hit of frame.impacts ?? []) {
+        if (hit.spray <= 0 || dt <= 0) continue;
+        const count = Math.floor(hit.spray * dt * (quality === "high" ? 1 : .53) + Math.random());
+        if (!count) continue;
+        const height = heightAt(hit.x, hit.z, time);
+        for (let i = 0; i < count && droplets.length < capacity; i++) {
+          const angle = Math.random() * 2 * Math.PI, speed = .37 + Math.random() * .64;
+          const x = Math.cos(angle), z = Math.sin(angle);
+          droplets.push({
+            x: hit.x + x * .05, y: height + .018, z: -hit.z + z * .05,
+            vx: x * speed, vz: z * speed, vy: .39 + Math.random() * (.57 + hit.spray * .008),
+            life: .29 + .25 * Math.random(), age: 0, size: .005 + .009 * Math.random(), light: .24,
+          });
+        }
+      }
       if (frame.pass && dt > 0) plough(frame.pass, dt, time);
 
       const pixelRatio = getPixelRatio ? getPixelRatio() : Math.min(window.devicePixelRatio, quality === "high" ? 1.5 : 1);

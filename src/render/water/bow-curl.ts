@@ -5,7 +5,7 @@ import {
   BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, ShaderMaterial, Vector3, type Color, type Scene, type Texture,
 } from "three";
 import { smoothstep } from "../sabot/dims";
-import { bowWave, HULLS, type createHullWater } from "./hull-wave";
+import { bowWave, HULLS, hullWaveGLSL, type createHullWater } from "./hull-wave";
 
 /** Places along the strip, from one quarter round the bow to the other, and up and over it. */
 const ALONG = 45, OVER = 7;
@@ -17,11 +17,11 @@ const SECTION = [[-1.15, -0.3], [-0.6, 0.3], [-0.1, 0.86], [0.22, 1], [0.62, 0.8
 /**
  * How far the crest stands off the waterline, metres: her topsides flare out over it, and her bow slopes away ahead of it.
  */
-const FLARE = 0.1, FOREFOOT = 0.2;
+const FLARE = 0.085, FOREFOOT = 0.15;
 /** Metres ahead of the middle that each side of the strip runs aft to. */
 const AFT = -0.35;
 /** The crest stands this many times as high as the bow wave the water's mesh is lifted by, above that wave's own water. */
-const LIP = 1.15;
+const LIP = 0.71;
 
 /** Where the strip runs in the boat's frame at `t`, -1 at its port end round the bow to 1: metres ahead and to starboard. */
 export function curlLine(t: number, port: ArrayLike<number>, starboard: ArrayLike<number>, bow: number) {
@@ -37,7 +37,7 @@ export function curlLine(t: number, port: ArrayLike<number>, starboard: ArrayLik
     : side[2] + (side[1] - side[2]) * Math.min(1, Math.max(0, (ahead + 0.37) / 0.74));
   const round = first * 0.86 + (near + FLARE - first * 0.86) * smoothstep(0, 0.2, aft);
   // It peels away from her as it runs aft.
-  return { ahead, out: sign * (round + 0.24 * aft ** 1.4), aft };
+  return { ahead, out: sign * (round + 0.13 * aft ** 1.4), aft };
 }
 
 /** Height of the crest at a place along the strip as a share of its most: full at the bow's corners, gone by its ends. */
@@ -67,14 +67,21 @@ export function createBowCurls(
     transparent: true, depthWrite: false, side: DoubleSide,
     uniforms: {
       foamMap: { value: look.foam }, sunDirection: { value: look.sunDirection }, sunLight: { value: look.sunLight }, body: { value: look.body },
+      hulls: { value: hulls.places }, hullStates: { value: hulls.states },
+      hullPort: { value: hulls.port }, hullStarboard: { value: hulls.starboard },
     },
     vertexShader: /* glsl */ `
+      ${hullWaveGLSL}
       attribute vec4 crest;
       varying vec4 vCrest;
       varying vec3 vAt;
       void main() {
         vCrest = crest;
         vec4 world = modelMatrix * vec4(position, 1.0);
+        // The water under the lip includes both this bow's pressure wave and
+        // any passing boat's. Follow the same lift as the grid in surface.ts.
+        vec2 range = abs(world.xz - cameraPosition.xz);
+        world.y += pressureWave(world.xz, max(range.x, range.y));
         vAt = world.xyz;
         gl_Position = projectionMatrix * viewMatrix * world;
       }
@@ -98,13 +105,13 @@ export function createBowCurls(
         float torn = texture2D(foamMap, vec2(vCrest.x * 3.1 + 0.4 - 0.3 * vCrest.y, vCrest.y * 1.1)).r;
         float broken = 0.55 * lace.r + 0.45 * torn;
         float top = smoothstep(0.1, 0.5, vCrest.y);
-        float white = 1.0 - smoothstep(0.40, 0.84, broken + 0.62 * (1.0 - vCrest.z * top));
+        float white = 1.0 - smoothstep(0.34, 0.79, broken + 0.65 * (1.0 - vCrest.z * top));
         float rim = pow(max(0.0, 1.0 - abs(dot(normal, view))), 3.0);
         vec3 water = body * vec3(1.5, 2.1, 1.8) * (0.5 + 0.9 * lit) + 0.24 * rim * tint;
         vec3 foam = mix(vec3(0.60, 0.72, 0.78), vec3(1.0, 1.02, 1.0) * mix(vec3(1.0), tint, 0.5), lit) * (0.72 + 0.34 * lace.g);
         // Its two feet are under the water, and thin out before they get there.
-        float foot = smoothstep(0.0, 0.3, vCrest.y - 0.12 * broken) * (1.0 - smoothstep(0.62, 0.92, vCrest.y + 0.34 * (broken - 0.5)));
-        gl_FragColor = vec4(mix(water, foam, white), vCrest.w * foot * mix(0.46, 0.96, white));
+        float foot = smoothstep(0.12, 0.46, vCrest.y - 0.18 * (broken - 0.5)) * (1.0 - smoothstep(0.56, 0.86, vCrest.y + 0.25 * (broken - 0.5)));
+        gl_FragColor = vec4(mix(water, foam, white), vCrest.w * foot * mix(0.32, 0.80, white));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -116,7 +123,6 @@ export function createBowCurls(
   mesh.renderOrder = 2;
   mesh.userData.noReflect = true;
   scene.add(mesh);
-  const levels = [0, 0, 0];
   return {
     mesh,
     /** Call after the hulls' own update. */
@@ -134,13 +140,8 @@ export function createBowCurls(
         const port = hulls.port[hull].toArray(), starboard = hulls.starboard[hull].toArray();
         const bow = 0.83 + 0.17 * Math.abs(state.z);
         const most = LIP * bowWave(speed * 2.6, state.z * 25);
-        const width = 0.07 + 0.13 * speed;
+        const width = 0.059 + 0.12 * speed;
         const spot = (ahead: number, out: number) => ({ x: place.x + place.z * ahead - place.w * out, z: place.y + place.w * ahead + place.z * out });
-        // The river's own waves lift it: worked out at the bow and at either end, and run straight between.
-        for (const [i, out] of [[0, -0.7], [1, 0], [2, 0.7]] as const) {
-          const at = spot(i === 1 ? 0.9 : 0.1, out);
-          levels[i] = heightAt(at.x, -at.z, time);
-        }
         for (let i = 0; i < ALONG; i++) {
           const t = (2 * i) / (ALONG - 1) - 1, u = Math.abs(t);
           const line = curlLine(t, port, starboard, bow);
@@ -150,7 +151,10 @@ export function createBowCurls(
           const low = 1 + 0.45 * state.z * Math.sign(t) * smoothstep(0, 0.3, u);
           const height = most * low * curlHeight(line.aft, u) * (1 + 0.34 * lump);
           const wide = width * (0.65 + 0.7 * line.aft) * (1 + 0.2 * lump);
-          const level = levels[1] + (levels[t < 0 ? 0 : 2] - levels[1]) * line.aft + 0.8 * (most / LIP) * curlHeight(line.aft, u);
+          // The short river chop can fall a crest's height over the width
+          // of the bow. Sample along the lip before adding the pressure wave.
+          const centre = spot(line.ahead, line.out);
+          const level = heightAt(centre.x, -centre.z, time);
           // Out from her: ahead across the bow, turning to abeam round the corner.
           const turn = smoothstep(0.14, 0.4, u) * 1.25, ahead = Math.cos(turn), out = Math.sin(turn) * Math.sign(t);
           for (let j = 0; j < OVER; j++) {
@@ -158,7 +162,7 @@ export function createBowCurls(
             const at = spot(line.ahead + ahead * away * wide, line.out + out * away * wide);
             const k = first + i * OVER + j;
             position.setXYZ(k, at.x, level + (up < 0 ? up * 0.05 : up * height), at.z);
-            crest.setXYZW(k, track - 1.1 * Math.abs(line.out) + 0.3 * (t < 0 ? 1 : 0), j / (OVER - 1), Math.min(1, 0.52 + 0.55 * speed + 0.25 * lump), shown * (1 - smoothstep(0.55, 0.95, line.aft)));
+            crest.setXYZW(k, track - 1.1 * Math.abs(line.out) + 0.3 * (t < 0 ? 1 : 0), j / (OVER - 1), Math.min(1, 0.42 + 0.52 * speed + 0.25 * lump), shown * smoothstep(0.005, 0.044, height));
           }
         }
       }

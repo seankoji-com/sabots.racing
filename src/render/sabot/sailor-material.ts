@@ -35,13 +35,14 @@ const LUMPS = /* glsl */ `
   }
 `;
 
-// The life jacket's outline, as art/sailor/layout.py vest_mask cuts it, so its edge can be drawn clean whatever
-// the atlas's texels and the mesh's triangles make of it. Metres in the bind pose; positive inside.
+// The life jacket follows art/sailor/layout.py's vest_mask. The binding
+// sits a little inboard of the shoulder, where the decimated armhole would
+// pull the edging into a zigzag. Metres in the bind pose, positive inside.
 const VEST = /* glsl */ `
   float vestEdge(vec3 p, float front) {
     float ax = abs(p.x);
     float neck = 0.05 * mix(smoothstep(1.061, 1.106, p.y), smoothstep(1.006, 1.111, p.y), front);
-    float arm = max(1.016 - p.y, 0.115 - ax);
+    float arm = max(1.016 - p.y, .102 - ax);
     return min(min(p.y - 0.798, arm), neck > 0.004 ? ax - neck : 1.0);
   }
 `;
@@ -84,14 +85,14 @@ const DETAIL = /* glsl */ `
     vec4 share = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
     vec3 p = vBind;
     float ax = abs(p.x);
-    float front = step(0.0, vBindNormal.z);
+    float front = smoothstep(-.15, .15, vBindNormal.z);
     float jacket = kitShare(ids, share, 249.0), straps = kitShare(ids, share, 243.0), cap = kitShare(ids, share, 237.0);
     float sleeves = kitShare(ids, share, 231.0), cuffs = kitShare(ids, share, 225.0), shorts = kitShare(ids, share, 219.0);
     float fine = max(fwidth(p.x) + fwidth(p.y) + fwidth(p.z), 1e-5);
     // The vest's own outline over the trunk, in the kit's colours, bound all round its edge in dark tape. The atlas
     // paints a binding there too, in saw-teeth of whole texels that its height would light up as specks: not used.
     float inset = vestEdge(p, front);
-    float atEdge = straps * step(abs(inset), 0.012);
+    float atEdge = straps * step(abs(inset), mix(.012, .033, smoothstep(.974, .997, p.y)));
     straps -= atEdge;
     float worn = jacket + sleeves + atEdge;
     float trunk = step(ax, 0.14) * step(0.775, p.y) * step(p.y, 1.19) * step(0.5, worn);
@@ -100,7 +101,7 @@ const DETAIL = /* glsl */ `
     sleeves = mix(sleeves, worn * (1.0 - within), trunk);
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(kitSleeves, kitJacket, within), trunk);
     float hem = step(ax, 0.15) * step(0.775, p.y) * step(p.y, 1.19) * step(0.5, jacket + sleeves + straps)
-      * (1.0 - smoothstep(0.0048, 0.0048 + fine * 0.6, abs(inset)));
+      * (1.0 - smoothstep(0.0036, 0.0053 + fine * 0.7, abs(inset)));
     float cloth = max(max(sleeves, cuffs), shorts);
     float plain = 1.0 - clamp(cloth + jacket + straps + cap, 0.0, 1.0);
     float boot = plain * (1.0 - step(0.114, p.y));
@@ -124,15 +125,17 @@ const DETAIL = /* glsl */ `
 
     // Woven and knitted cloth: threads, and the creases it falls into. The threads are colour only: taken as
     // height, their slope beats against the pixels and rings the cloth with contours.
-    float fold = texture2D(kitDetail, vec2(across.x, p.y * 3.25 + 0.16 * mottle)).b;
+    float fold = texture2D(kitDetail, vec2(across.x, p.y * 2.9 + 0.05 * mottle)).g;
     float bunch = bunching(p);
     // Broad pulls run slantwise from where it bunches, as a wet rash top's do.
-    float pull = texture2D(kitDetail, vec2(across.x * 1.7 + 0.8 * p.y, p.y * 0.9 - 0.5 * across.x) + 0.05 * mottle).b;
-    kitHeight += cloth * (fold * (0.0014 + 0.0050 * bunch) + pull * (0.0011 + 0.0014 * bunch));
-    float hollowed = (1.0 - fold) * (0.10 + 0.42 * bunch) + (1.0 - pull) * 0.12;
+    float pull = texture2D(kitDetail, vec2(across.x * 1.7 + 0.8 * p.y, p.y * 0.9 - 0.5 * across.x) + 0.05 * mottle).a;
+    float bend = sin((ax - p.y + .57 * p.z) * 165. + 4. * pull);
+    kitHeight += cloth * ((fold - .5) * (.0013 + .0021 * bunch)
+      + (pull - .5) * (.0010 + .0012 * bunch) + .00075 * bunch * bend);
+    float hollowed = (1.0 - fold) * (0.10 + 0.21 * bunch) + (1.0 - pull) * 0.12;
     c *= 1.0 - cloth * (hollowed - 0.14 * fold * bunch) + cloth * 0.16 * grain;
-    // Seams: round the shoulder, down the sides and the inside of the leg.
-    float seam = cloth * max(seamLine(ax - 0.128, 0.0012) * step(0.95, p.y), seamLine(p.z - 0.012, 0.0011) * (1.0 - step(0.13, ax)));
+    // A flat seam down each side and along the inside of the leg.
+    float seam = cloth * seamLine(p.z - 0.012, 0.0011) * (1.0 - smoothstep(.105, .14, ax));
     c *= 1.0 - 0.3 * seam;
     kitHeight -= 0.0008 * seam;
 
@@ -141,16 +144,16 @@ const DETAIL = /* glsl */ `
     float edge = min(min(frontSeam, abs(p.y - 0.80)), max(inset, 0.0));
     float puff = sqrt(clamp(edge / 0.022, 0.0, 1.0));
     float ripstop = max(seamLine(mod(p.x + p.z, 0.008) - 0.004, 0.0004), seamLine(mod(p.y, 0.008) - 0.004, 0.0004)) * near;
-    kitHeight += jacket * (0.0110 * puff + 0.0016 * texture2D(kitDetail, across * vec2(0.7, 2.3)).b * (1.0 - puff * 0.5));
+    kitHeight += jacket * (0.0065 * puff + 0.0011 * texture2D(kitDetail, across * vec2(0.7, 2.3)).g * (1.0 - puff * 0.5));
     c *= 1.0 - jacket * (0.34 * (1.0 - smoothstep(0.0, 0.012, edge)) - 0.06 * ripstop);
-    float stitch = seamLine(edge - 0.0062, 0.0007) * step(0.45, fract((p.x + p.y + p.z) * 165.0)) * near;
-    c = mix(c, vec3(0.34, 0.31, 0.27), jacket * stitch * 0.55);
+    float stitch = seamLine(edge - 0.0062, 0.0007) * (.48 + .44 * sin((p.x + p.y + p.z) * 1070.) * near) * (1. - smoothstep(.0013, .0036, fine));
+    c = mix(c, vec3(0.34, 0.31, 0.27), jacket * stitch * .41);
     // A band of reflective tape across each shoulder of the vest.
-    float tape = jacket * seamLine(p.y - 1.052, 0.0075) * step(0.04, ax) * step(ax, 0.11);
-    c = mix(c, vec3(0.42, 0.45, 0.47) * (0.9 + 0.2 * step(0.5, fract(p.x * 260.0))), tape);
+    float tape = jacket * seamLine(p.y - 1.052, 0.0075) * smoothstep(.041, .043, ax) * (1. - smoothstep(.094, .096, ax));
+    c = mix(c, vec3(0.42, 0.45, 0.47) * (1. + .085 * near * sin(p.x * 1628.)), tape);
     // Webbing: ribbed tape, with a moulded buckle on each strap.
     float rib = sin(p.y * 1500.0) * (1.0 - smoothstep(0.0006, 0.0015, fine));
-    kitHeight += straps * (0.0105 + 0.0003 * rib);
+    kitHeight += straps * (0.0055 + 0.00018 * rib);
     c *= 1.0 + straps * 0.2 * rib;
     float strapAt = min(abs(p.y - 0.833), abs(p.y - 0.955));
     vec2 b = vec2(p.x - 0.03, strapAt);
@@ -160,7 +163,7 @@ const DETAIL = /* glsl */ `
     kitHeight += buckle * (0.004 - 0.0015 * catch_);
 
     c = mix(c, vec3(0.012, 0.013, 0.017), hem);
-    kitHeight += hem * 0.001;
+    kitHeight += hem * .00048;
 
     // Cap: stitching beside each seam of its six panels.
     float around = atan(p.x, p.z - 0.05);
@@ -250,14 +253,20 @@ const DETAIL = /* glsl */ `
     shade += .35 * skin * blob(p, vec3(.08, 1.285, .041), .013);
     shade += 0.1 * jacket * (1.0 - smoothstep(0.80, 0.86, p.y));
     c *= 1.0 - min(shade, 0.55);
-    // Nearby sailors have a frame on the head bone. Use a painted pair for the rest.
+    // The player's pair has its own geometry. The other boats get a
+    // single painted shield with the same tall nose notch and blue arms.
     #ifndef FITTED_SHADES
-    vec2 lens = vec2((ax - 0.032) / 0.0275, (p.y - 1.3085 + 0.06 * (ax - 0.03)) / 0.0135);
-    float glasses = step(0.1, p.z) * (1.0 - smoothstep(0.86, 1.06, dot(lens * lens, lens * lens)));
-    glasses = max(glasses, step(0.11, p.z) * step(ax, 0.012) * (1.0 - smoothstep(0.0022, 0.0034, abs(p.y - 1.3125))));
-    glasses = max(glasses, step(0.05, ax) * step(0.012, p.z) * (1.0 - step(0.12, p.z)) * (1.0 - smoothstep(0.0024, 0.0038, abs(p.y - 1.3105))));
-    glasses *= step(1.28, p.y) * (1.0 - cap);
-    c = mix(c, mix(vec3(0.012, 0.014, 0.018), vec3(0.05, 0.075, 0.10), smoothstep(1.30, 1.32, p.y)), glasses);
+    float temple = smoothstep(.044, .07, ax);
+    float bridge = 1. - smoothstep(.002, .017, ax);
+    float bottom = 1.28 + .024 * bridge + .012 * temple;
+    float pane = smoothstep(bottom, bottom + .0016, p.y) * (1. - smoothstep(1.318, 1.323, p.y + .005 * temple));
+    pane *= smoothstep(.087, .116, p.z);
+    float band = smoothstep(.056, .069, ax) * smoothstep(.014, .032, p.z)
+      * (1. - smoothstep(.002, .004, abs(p.y - (1.295 + .17 * p.z))));
+    float glasses = max(pane, band) * (1. - cap);
+    vec3 mirror = mix(vec3(.021, .245, .201), vec3(.103, .071, .27), smoothstep(.021, .058, ax));
+    mirror *= .54 + .46 * smoothstep(1.293, 1.309, p.y);
+    c = mix(c, mix(mirror, vec3(.015, .105, .24), band), glasses);
     #else
     float glasses = 0.;
     #endif
@@ -278,8 +287,10 @@ const BUMP = /* glsl */ `
     vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
     vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
     float det = dot(sx, r1);
-    vec3 slope = sign(det) * (dFdx(kitHeight) * r1 + dFdy(kitHeight) * r2);
-    normal = normalize(abs(det) * normal - slope);
+    vec3 slope = sign(det) * (dFdx(kitHeight) * r1 + dFdy(kitHeight) * r2) / max(abs(det), 1e-10);
+    // The seams are rounded tape. A whole change of panel across one
+    // pixel mustn't turn the normal edge-on and flash in the low sun.
+    normal = normalize(normal - slope * inversesqrt(1. + 6.25 * dot(slope, slope)));
   }
 `;
 

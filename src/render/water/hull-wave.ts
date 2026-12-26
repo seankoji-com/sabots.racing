@@ -206,4 +206,19 @@ export const hullWaveGLSL = /* glsl */ `
     return ${glsl(CREST)} * pow(hull.speed, ${glsl(GROWTH)}) * mix(1.0, ${glsl(HEELED)}, abs(hull.heel)) * (1.0 + ${glsl(LOW_SIDE)} * hullLow(at, hull)) * hullReach(at) * (shape + 0.55 * crests.x + 0.55 * crests.y);
   }
   float hullLift(vec2 at, Hull hull) { return hullLiftBy(at, hull, hullEdge(at, hull), hullCrests(at, hull)); }
+
+  // The grid and the breaking crest sit on the same pressure wave. Fade it
+  // out where the grid gets too coarse. The slope and foam carry on past it.
+  float pressureWave(vec2 p, float radius) {
+    float lift = 0.0;
+    float held = 1.0 - smoothstep(5.5, 10.0, radius);
+    if (held > 0.0) {
+      for (int i = 0; i < ${HULLS}; ++i) {
+        vec4 state = hullStates[i];
+        vec2 at = hullLocal(p, hulls[i]);
+        if (state.w > 0.0 && dot(at, at) < 25.0) lift += held * state.w * hullLift(at, Hull(hullPort[i], hullStarboard[i], state.y, state.z));
+      }
+    }
+    return lift;
+  }
 `;

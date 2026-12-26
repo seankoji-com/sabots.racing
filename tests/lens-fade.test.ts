@@ -1,8 +1,9 @@
 // A rival at the lens fades as one boat, and is left alone at any ordinary distance.
-import { BoxGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, ShaderChunk, Vector3 } from "three";
+import { BoxGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, ShaderChunk, Texture, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { hideInside, lensFade, rivalShare, SOLID_FAR, SOLID_NEAR } from "../src/render/sabot/lens-fade";
 import { WreckDebris } from "../src/render/wreck";
+import { sailMaterial } from "../src/render/sabot/sail";
 
 type Shader = Parameters<MeshStandardMaterial["onBeforeCompile"]>[0];
 
@@ -26,6 +27,28 @@ describe("a rival close to the lens", () => {
     expect(rivalShare(lens, at(2.5, 3.1), player)).toBe(1);
     expect(rivalShare(lens, at(0, 4), player)).toBeLessThan(0.3);
     expect(rivalShare(lens, at(0, 7), player)).toBe(1);
+  });
+
+  it("keeps a rival solid when the raised camera looks over her mast", () => {
+    const player = at(0, 9), rival = at(0, 4);
+    const view = (y: number) => rivalShare(new Vector3(0, y, 0), rival, player);
+    expect(view(2)).toBeLessThan(.3);
+    expect(view(6)).toBeGreaterThan(view(2));
+    expect(view(6)).toBeLessThan(1);
+    expect(view(9)).toBe(1);
+  });
+
+  it("keeps the sightline attached to the player's cockpit as a rival crosses it", () => {
+    const position = at(0, 5), texture = new Texture();
+    const rival = sailMaterial(texture, .13, false, undefined, false, position);
+    const own = sailMaterial(texture, .13, false, undefined, false);
+    expect(rival.customProgramCacheKey()).not.toBe(own.customProgramCacheKey());
+    expect(compiled(rival).uniforms.helmAt.value).toBe(position);
+    expect(compiled(own).uniforms.helmAt).toBeUndefined();
+    lensFade(rival, { value: 1 }, () => {});
+    const both = compiled(rival);
+    expect(both.uniforms.helmAt.value).toBe(position);
+    expect(both.uniforms.lensShare.value).toBe(1);
   });
 
   it("fades between the lens and the player's boat, not beside or beyond her", () => {

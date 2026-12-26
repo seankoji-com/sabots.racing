@@ -44,10 +44,15 @@ test("a missing cloud image leaves a playable, clear sky", async ({ page }, info
 
 test("river scenery from the chase and scenery cameras", async ({ page }, testInfo) => {
   const errors = watchErrors(page);
+  let cloudRequests = 0;
+  page.on("request", request => {
+    if (request.url().endsWith("/environment/river-clouds.webp")) cloudRequests++;
+  });
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
   const prefix = shots + "scenery-" + quality + "-";
 
   await open(page, `quality=${quality}`);
+  expect(cloudRequests).toBe(1);
   await page.screenshot({ path: prefix + "start.png" });
   const info = await page.evaluate(() => ({ environment: window.__tomtom.environment(), render: window.__tomtom.renderInfo() }));
   console.log(JSON.stringify({ quality, ...info }));

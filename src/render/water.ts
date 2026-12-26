@@ -11,7 +11,7 @@ import { GUST_RANGE, patchState, type GustField, type PatchState } from "../sim/
 import { COCKPIT_STENCIL, WATER_STENCIL, type Quality } from "./frame";
 import { createRippleTexture, RIPPLE_SPAN } from "./water/detail";
 import { createFoamTexture } from "./water/foam";
-import { FLOATS, waterFragment } from "./water/fragment";
+import { FLOATS, IMPACTS, waterFragment } from "./water/fragment";
 import { createBowCurls } from "./water/bow-curl";
 import { createGustMap } from "./water/gust-map";
 import { createLeeMap } from "./water/lee-map";
@@ -21,6 +21,15 @@ import { createChop, createWaterGrid, FOLD_GAIN, gridStep, RIVER_HORIZON, waveVe
 import { createSlaps, type Slap } from "./water/slap";
 import { createWakeMask } from "./water/wake";
 import { RIDGE } from "./water/wash";
+
+/** An oar or a fish breaking the surface, in sim metres. Spray is drops per second. */
+export interface SurfaceImpact {
+  x: number;
+  z: number;
+  radius: number;
+  strength: number;
+  spray: number;
+}
 
 export interface WaterFrame {
   waveScale?: number;
@@ -37,6 +46,7 @@ export interface WaterFrame {
   raceSeconds?: number;
   /** The rowing crews can be absent on the start screen and in lessons. */
   rowingTime?: number | null;
+  impacts?: readonly SurfaceImpact[];
   /** Whether the sails take the breeze from the water behind them (sim castsShadows). */
   lees?: boolean;
   pass?: Pass | null;
@@ -149,6 +159,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     hullStarboard: { value: [] as Vector4[] },
     slaps: { value: [] as Vector4[] },
     slapped: { value: false },
+    impacts: { value: Array.from({ length: IMPACTS }, () => new Vector4()) },
+    impactCount: { value: 0 },
     floats: { value: Array.from({ length: FLOATS }, () => new Vector4()) },
     floatSizes: { value: Array.from({ length: FLOATS }, () => new Vector2()) },
     floatSpan: { value: new Vector2() },
@@ -313,6 +325,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const curls = quality === "high"
     ? createBowCurls(scene, hulls, heightAt, { foam, sunDirection, sunLight: uniforms.sunLight.value, body: uniforms.subsurface.value }) : null;
   for (const mesh of sheets) {
+    // Draw after opaque scenery, sculls and crews. A water stencil written
+    // before a foreground arm would show a submerged blade through it.
+    mesh.renderOrder = 1;
     mesh.receiveShadow = quality === "high";
     mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
     scene.add(mesh);
@@ -349,6 +364,11 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       if (frame.gusts) gusts.update(patchState(frame.gusts, frame.raceSeconds ?? 0, patches));
       frame.slaps = slaps.update(frame.boats, camera.position.x, camera.position.z, time, frame.dt);
       uniforms.slapped.value = slaps.patches.some(patch => patch.z > 0);
+      uniforms.impactCount.value = Math.min(IMPACTS, frame.impacts?.length ?? 0);
+      for (let i = 0; i < uniforms.impactCount.value; i++) {
+        const { x, z, radius, strength } = frame.impacts![i];
+        uniforms.impacts.value[i].set(x, -z, radius, strength);
+      }
       hulls.update(frame.boats, camera, time);
       curls?.update(time);
       uniforms.leeing.value = !!frame.lees && lees.update(frame.boats, wind.from, camera.position.x, camera.position.z);
