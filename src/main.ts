@@ -1132,7 +1132,7 @@ function frame(now: number) {
   const showWind = !preview && !debugCam && !docked && heading === undefined && shown.mode === "sailing" && !shown.boat.finished && !shown.boat.recover;
   windArrows.update(waterFrame, showWind && !document.body.classList.contains("feel"), reducedMotion.matches);
   // Birds hanging still in the air would look wrong, so reduced motion goes without them; art-check views too.
-  gulls.update(sceneTime, sceneDt, shown.boat, !preview && !debugCam && !reducedMotion.matches);
+  gulls.update(sceneTime, sceneDt, shown.boat, !preview && !debugCam && !reducedMotion.matches, chase.camera.position);
   sailGuide(shown, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
   const { marks } = shown.boat.course, pin = finishPin(shown.boat.course);

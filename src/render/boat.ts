@@ -36,7 +36,7 @@ import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
 import { contactPoints, gelcoat } from "./sabot/hull-material";
 import { Strap } from "./sabot/strap";
-import { hideInside, lensFade, playerAt, rivalShare } from "./sabot/lens-fade";
+import { fadingLid, hideInside, lensFade, playerAt, rivalShare } from "./sabot/lens-fade";
 import { underwater } from "./sabot/underwater";
 import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
 
@@ -445,6 +445,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   lid.renderOrder = -1;
   rig.add(lid);
   owned.push(lid.geometry, lidMaterial);
+  const blendedLid = fading ? fadingLid() : null;
+  if (blendedLid) owned.push(blendedLid);
   if (sunk) rudder.add(sunk);
   if (fading) {
     group.traverse((child) => {
@@ -739,12 +741,17 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         playerAt.place.copy(group.position);
         playerAt.known = true;
       }
-      if (fading) {
+      if (blendedLid) {
         const was = lensShare.value;
         const want = frame.lens ? rivalShare(frame.lens, group.position, playerAt.known ? playerAt.place : null) : 1;
         lensShare.value = frame.jump ? want : ease(was, want, 9, dt);
         if (lensShare.value > .995) lensShare.value = 1;
-        if (was < 1 !== lensShare.value < 1) for (const solid of solids) solid.transparent = lensShare.value < 1;
+        if (was < 1 !== lensShare.value < 1) {
+          const blended = lensShare.value < 1;
+          for (const solid of solids) solid.transparent = blended;
+          lid.material = blended ? blendedLid : lidMaterial;
+          lid.renderOrder = blended ? 2 : -1;
+        }
         if (was < 1 || lensShare.value < 1) hideInside(group, lensShare.value < 1 && frame.lens ? frame.lens.distanceTo(group.position) : null, lid);
       }
       if (!wrecked) {
@@ -752,8 +759,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         extension.visible = showFine;
         centreboard.visible = showFine;
         boomSoft.visible = showFine;
-        // With the hull going, the water has to be let back in under it.
-        lid.visible = showMid && lensShare.value === 1;
+        lid.visible = showMid && lensShare.value > 0;
       }
       // Straps, bags and coils, and the small metal: a few pixels between them from here on.
       hullSoft.visible = dist <= 26;

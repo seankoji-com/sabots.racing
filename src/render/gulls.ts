@@ -1,6 +1,6 @@
-// Silver gulls wheeling over the river: the only living things on the water besides the sailors.
+// Silver gulls wheeling over the river.
 // All the birds are one mesh whose points are moved on the CPU each frame, so they cost a single draw call.
-import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, MeshLambertMaterial, Vector3, type Scene } from "three";
+import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, MathUtils, Mesh, MeshLambertMaterial, Vector3, type Scene } from "three";
 import { toWorld } from "./frame";
 
 /** One bird's place in the air at a moment, in sim coordinates: metres east, north and up, and its compass heading. */
@@ -46,14 +46,14 @@ export function gullPose(index: number, time: number, centre: { x: number; z: nu
 
 export function createGulls(scene: Scene) {
   const positions = new Float32Array(BIRDS * POINTS * 3);
-  const colours = new Float32Array(BIRDS * POINTS * 3);
+  const colours = new Float32Array(BIRDS * POINTS * 4).fill(1);
   const normals = new Float32Array(BIRDS * POINTS * 3);
   const index: number[] = [];
   const white = [0.97, 0.97, 0.95], grey = [0.62, 0.66, 0.71], tip = [0.09, 0.1, 0.12], bill = [0.78, 0.17, 0.1];
   for (let bird = 0; bird < BIRDS; bird++) {
     const first = bird * POINTS;
     for (let ring = 0; ring < RINGS; ring++) for (let k = 0; k < ROUND; k++) {
-      colours.set(ring < 2 ? bill : white, (first + ring * ROUND + k) * 3);
+      colours.set(ring < 2 ? bill : white, (first + ring * ROUND + k) * 4);
       if (ring + 1 === RINGS) continue;
       const a = first + ring * ROUND + k, b = first + ring * ROUND + (k + 1) % ROUND;
       index.push(a, a + ROUND, b, b, a + ROUND, b + ROUND);
@@ -61,7 +61,7 @@ export function createGulls(scene: Scene) {
     for (let wing = 0; wing < 2; wing++) for (let rib = 0; rib < RIBS; rib++) for (let k = 0; k < CHORD; k++) {
       const at = first + BODY + (wing * RIBS + rib) * CHORD + k;
       // Pale grey wings with a white leading edge out to black tips.
-      colours.set(rib >= RIBS - 1 ? tip : rib === RIBS - 2 && k > 0 ? tip : k === 0 && rib > 2 ? white : grey, at * 3);
+      colours.set(rib >= RIBS - 1 ? tip : rib === RIBS - 2 && k > 0 ? tip : k === 0 && rib > 2 ? white : grey, at * 4);
       if (rib + 1 < RIBS && k + 1 < CHORD) index.push(at, at + CHORD, at + 1, at + 1, at + CHORD, at + CHORD + 1);
     }
   }
@@ -71,9 +71,12 @@ export function createGulls(scene: Scene) {
   position.setUsage(DynamicDrawUsage);
   normal.setUsage(DynamicDrawUsage);
   geometry.setAttribute("position", position);
-  geometry.setAttribute("color", new BufferAttribute(colours, 3));
+  const colour = new BufferAttribute(colours, 4).setUsage(DynamicDrawUsage);
+  geometry.setAttribute("color", colour);
   geometry.setAttribute("normal", normal);
-  const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+  const mesh = new Mesh(geometry, new MeshLambertMaterial({
+    vertexColors: true, side: DoubleSide, transparent: true, forceSinglePass: true, alphaTest: .01,
+  }));
   mesh.name = "gulls";
   mesh.userData.noReflect = true;
   // The points move every frame, so the bounding sphere would be stale; the flock is always near the camera.
@@ -98,7 +101,7 @@ export function createGulls(scene: Scene) {
      * Moves the flock for `time`. The birds circle a point that follows the boat at a walking pace, so they keep
      * the sailor company round the course without ever seeming tied to the mast.
      */
-    update(time: number, dt: number, boat: { x: number; z: number }, visible: boolean) {
+    update(time: number, dt: number, boat: { x: number; z: number }, visible: boolean, lens: Vector3) {
       mesh.visible = visible;
       if (!visible) return;
       const dx = boat.x - centre.x, dz = boat.z - centre.z;
@@ -115,11 +118,19 @@ export function createGulls(scene: Scene) {
       for (let bird = 0; bird < BIRDS; bird++) {
         const pose = gullPose(bird, time, centre);
         toWorld(pose.x, pose.z, pose.y, at);
+        // The chase camera can rise right into the flock. Fade the whole
+        // bird before a wing crosses the lens, leaving its flight unchanged.
+        const alpha = Math.fround(MathUtils.smoothstep(at.distanceTo(lens), 3.4, 6.4));
+        const first = bird * POINTS;
+        if (colour.getW(first) !== alpha) {
+          for (let i = first; i < first + POINTS; i++) colour.setW(i, alpha);
+          colour.needsUpdate = true;
+        }
         const heading = pose.heading * Math.PI / 180;
         // Sim north is Three −Z.
         forward.set(Math.sin(heading), 0, -Math.cos(heading));
         right.set(-forward.z, 0, forward.x);
-        let slot = bird * POINTS;
+        let slot = first;
         PROFILE.forEach(([along, thick, ride], ring) => {
           // The tail is a flat fan.
           const flat = ring === RINGS - 1 ? 0.14 : 1;

@@ -1,0 +1,62 @@
+import { expect, test } from "@playwright/test";
+import { startRiver } from "./start";
+
+test("the sky and its reflection survive a graphics reset during a race", async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", entry => { if (entry.type() === "error") errors.push(entry.text()); });
+  let clouds = 0;
+  page.on("request", request => { if (request.url().endsWith("/river-clouds.webp")) clouds++; });
+  await page.goto("/?fixedDpr&quality=" + info.project.name);
+  await startRiver(page);
+  await page.evaluate(() => window.__tomtom.look("club"));
+  await page.waitForFunction(() => window.__tomtom.environment().ready && window.__tomtom.state().tick > 60);
+
+  const capture = await page.evaluate(async () => {
+    const game = window.__tomtom;
+    const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
+    const gl = canvas.getContext("webgl2")!;
+    const reset = gl.getExtension("WEBGL_lose_context")!;
+    // The club camera stays fixed as the race goes on. Sample the sky over the club
+    // and open water below it, in the same animation frame as the game draws them.
+    const sample = document.createElement("canvas");
+    sample.width = 96;
+    sample.height = 54;
+    const ctx = sample.getContext("2d")!;
+    function brightness(y: number) {
+      const { data } = ctx.getImageData(0, y, sample.width, 6);
+      let light = 0;
+      for (let i = 0; i < data.length; i += 4) light += data[i] + data[i + 1] + data[i + 2];
+      return light / (data.length * .75);
+    }
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    const result = [];
+    for (let i = 0; i < 3; i++) {
+      if (i > 0) {
+        const lost = new Promise<void>(resolve => canvas.addEventListener("webglcontextlost", () => resolve(), { once: true }));
+        const restored = new Promise<void>(resolve => canvas.addEventListener("webglcontextrestored", () => resolve(), { once: true }));
+        reset.loseContext();
+        await lost;
+        // Restore only once the browser has handled the loss event.
+        await new Promise(resolve => setTimeout(resolve, 100));
+        reset.restoreContext();
+        await restored;
+      }
+      for (let n = 0; n < 6; n++) await frame();
+      ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
+      result.push({ sky: brightness(0), water: brightness(47), tick: game.state().tick });
+    }
+    return result;
+  });
+
+  const [first, ...restored] = capture;
+  expect(first.sky).toBeGreaterThan(100);
+  expect(first.water).toBeGreaterThan(40);
+  for (const frame of restored) {
+    expect(Math.abs(frame.sky - first.sky)).toBeLessThan(6);
+    expect(Math.abs(frame.water - first.water)).toBeLessThan(15);
+    expect(frame.tick).toBeGreaterThan(first.tick);
+  }
+  expect(clouds).toBe(1);
+  expect(errors).toEqual([]);
+});

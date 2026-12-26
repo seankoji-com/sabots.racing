@@ -1,5 +1,6 @@
+import { Scene, Vector3 } from "three";
 import { expect, it } from "vitest";
-import { gullPose } from "../src/render/gulls";
+import { createGulls, gullPose } from "../src/render/gulls";
 
 const centre = { x: 40, z: -25 };
 
@@ -44,4 +45,26 @@ it("flaps for part of each cycle and glides for the rest, and no two birds fly a
 
 it("is the same bird at the same time, so a replay sees what the race saw", () => {
   expect(gullPose(3, 123.4, centre)).toEqual(gullPose(3, 123.4, centre));
+});
+
+it("fades the whole bird crossing the lens and brings it back without changing its flight", () => {
+  const { mesh, update } = createGulls(new Scene());
+  const bird = gullPose(0, 10, centre);
+  const colours = mesh.geometry.getAttribute("color");
+  const positions = mesh.geometry.getAttribute("position");
+  const lens = new Vector3(bird.x, bird.y, -bird.z);
+  const count = colours.count / 6;
+  update(10, 0, centre, true, lens);
+  const before = positions.array.slice();
+  // The body and both wingtips drop out together, leaving the other gulls alone.
+  for (let i = 0; i < count; i++) expect(colours.getW(i)).toBe(0);
+  expect(colours.getW(count)).toBe(1);
+  expect(mesh.material.alphaTest).toBeGreaterThan(0);
+  lens.y += 4.9;
+  update(10, 0, centre, true, lens);
+  expect(colours.getW(0)).toBeCloseTo(.5);
+  lens.y += 3;
+  update(10, 0, centre, true, lens);
+  expect(colours.getW(0)).toBe(1);
+  expect(positions.array).toEqual(before);
 });

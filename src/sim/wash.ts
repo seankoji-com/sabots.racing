@@ -129,11 +129,26 @@ function crossing(
   };
 }
 
-/** Signed turn needed to face the nearest arm of the V head-on. */
-export function washTurn(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
+const passDuration = (pass: Pass) => 5 + 76 / pass.speed;
+const CROSSING_STRENGTH = 0.5;
+
+/** Turn into the first wave we'll meet within the lookout time on this course.
+ * Move relative to the powerboat so the prediction uses the same finite, fading
+ * crests as the crossing score. The nearest arm now may not be the one we hit. */
+export function washTurn(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">, velocity: Point) {
   const f = unit(pass.heading);
-  const across = (boat.x - pass.x) * f.z - (boat.z - pass.z) * f.x;
-  return difference(pass.heading + Math.sign(across) * wingAngle + 180, boat.heading);
+  const dx = velocity.x - f.x * pass.speed, dz = velocity.z - f.z * pass.speed;
+  const until = Math.min(LOOKOUT_SECONDS, passDuration(pass) - pass.age);
+  const point = { x: boat.x, z: boat.z, heading: boat.heading };
+  // Sample several times over the width of each crest.
+  for (let t = 0; t <= until; t += 1 / 16) {
+    point.x = boat.x + dx * t;
+    point.z = boat.z + dz * t;
+    const hit = washAt(pass, point);
+    if (!hit || hit.strength <= CROSSING_STRENGTH) continue;
+    return difference(hit.normal + 180, boat.heading);
+  }
+  return null;
 }
 
 /** In the motorboat's frame the crests are straight lines spreading out from its stern. */
@@ -153,7 +168,7 @@ export function washAt(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
   // riding along its face gives roll and costs much more speed.
   const normal = pass.heading + Math.sign(across) * wingAngle;
   const angle = radians(normal - boat.heading);
-  return { strength, offset, beam: Math.sin(angle), bow: -Math.cos(angle) };
+  return { strength, offset, normal, beam: Math.sin(angle), bow: -Math.cos(angle) };
 }
 
 /** A randomised crossing of one kind, as new races draw them: which side, angle, distance and speed. */
@@ -352,7 +367,7 @@ export function stepTraffic(state: RaceState, dt: number) {
     b.trimPitch = 10 * bow * strength * pulse;
     b.heel += 100 * beam * pulse * strength * dt;
     b.speed -= Math.max(0, b.speed - 0.16) * strength * (0.07 + 0.83 * beam ** 2) * dt;
-    if (b === boat && strength > 0.5 && !pass.seen) {
+    if (b === boat && strength > CROSSING_STRENGTH && !pass.seen) {
       pass.seen = true;
       pass.clean = bow >= Math.cos(radians(CLEAN_ANGLE));
       // A slow crossing can hit the last crest just as the powerboat leaves.
@@ -360,7 +375,7 @@ export function stepTraffic(state: RaceState, dt: number) {
       if (pass.clean) state.cleanCrossings++;
     }
   }
-  if (pass.age > 5 + 76 / pass.speed) {
+  if (pass.age > passDuration(pass)) {
     state.pass = null;
     for (const b of [boat, ...state.rivals]) b.trimPitch = 0;
   }

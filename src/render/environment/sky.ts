@@ -60,19 +60,14 @@ export function riverSky(sky: Sky, time: TimeOfDay) {
   `;
   // Water keeps the very same cubemap. Fill it in once more when the optional texture is
   // decoded, without making the helm or the start screen wait for it.
-  return (draw: () => void, finish: () => void) => {
+  return (draw: () => void) => {
     new TextureLoader().load("environment/river-clouds.webp", map => {
       map.flipY = false;
       map.wrapS = RepeatWrapping;
       map.generateMipmaps = false;
       clouds.value = map;
       loaded.value = true;
-      try {
-        draw();
-      } finally {
-        map.dispose();
-        finish();
-      }
-    }, undefined, finish);
+      draw();
+    });
   };
 }

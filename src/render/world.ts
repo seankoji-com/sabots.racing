@@ -82,18 +82,22 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   }
 
   // Environment lighting from the sky so water and sail pick up real reflections.
-  const pmrem = new PMREMGenerator(renderer);
   const envScene = new Scene();
   envScene.add(riverStudy ? sky : sky.clone());
-  scene.environment = pmrem.fromScene(envScene, 0).texture;
-  pmrem.dispose();
+  function lightScene() {
+    const pmrem = new PMREMGenerator(renderer);
+    if (riverStudy) uniforms.indirect.value = true;
+    scene.environment = pmrem.fromScene(envScene, 0).texture;
+    if (riverStudy) uniforms.indirect.value = false;
+    pmrem.dispose();
+  }
+  lightScene();
   if (riverStudy) {
     scene.environmentIntensity = time === "evening" ? 1.65 : 2.4;
-    uniforms.indirect.value = false;
     // The sky and its reflection always use the same light, even before the cloud map arrives.
     const halfFloat = renderer.extensions.has("EXT_color_buffer_half_float")
       || (renderer.capabilities.isWebGL2 && renderer.extensions.has("EXT_color_buffer_float"));
-    // Baked once at startup (zero ongoing per-frame cost): 1024px per face gives crisp clouds & reflections.
+    // Baked at startup, never per frame. 1024px per face gives crisp clouds & reflections.
     const skyTarget = new WebGLCubeRenderTarget(quality === "high" ? 1024 : 256, {
       type: halfFloat ? HalfFloatType : UnsignedByteType,
       // Smaller copies for the water, whose ripples blur the sky they mirror.
@@ -104,10 +108,20 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
       stencilBuffer: false,
     });
     const cubeCam = new CubeCamera(1, 10000, skyTarget);
-    cubeCam.update(renderer, envScene);
-    fillClouds?.(() => cubeCam.update(renderer, envScene), () => {
+    const paintSky = () => {
+      if (!renderer.getContext().isContextLost()) cubeCam.update(renderer, envScene);
+      // Keep the image on the CPU. It can be uploaded again even when offline.
+      uniforms.clouds.value?.dispose();
       sky.geometry.dispose();
       sky.material.dispose();
+    };
+    paintSky();
+    fillClouds?.(paintSky);
+    // WebGL restores the renderer but the new render targets contain no pixels.
+    // Refill the same cube: the river and sunglasses both keep its texture.
+    renderer.domElement.addEventListener("webglcontextrestored", () => {
+      lightScene();
+      paintSky();
     });
     scene.background = skyTarget.texture;
     if (developed) {
@@ -119,6 +133,7 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     }
     scene.add(northSydney());
   } else {
+    renderer.domElement.addEventListener("webglcontextrestored", lightScene);
     scene.add(sky, northSydney());
   }
 

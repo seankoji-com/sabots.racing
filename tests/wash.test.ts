@@ -72,6 +72,25 @@ it("warns before the bow reaches the Sabot and gives one steering cue for the wa
   expect(coachingTip(race)).not.toContain("ride the waves");
 });
 
+it("keeps the course arrow when the wake will fade out before it reaches the boat", () => {
+  const race = createRace({ course: SPRINT });
+  race.countdown = 0;
+  Object.assign(race.boat, { x: 36, z: -34, speed: 2, heading: 135, leeway: 0, phase: 1, leg: 2 });
+  const pass: Pass = { x: 60, z: -23, heading: 0, stern: 4.5, age: 7, speed: 6.4,
+    seen: false, clean: false, kind: "Cruiser", leg: 2 };
+  race.pass = pass;
+  // Same cruiser and angle as above, but too far to port. She passes well clear.
+  expect(typeof raceAdvice(race)).toBe("string");
+  // The boat is now nearer the track but beyond the end of the trailing V.
+  race.boat.x = 53;
+  pass.z = 30;
+  expect(typeof raceAdvice(race)).toBe("string");
+  // A crossing that would be in range if the cruiser weren't about to leave.
+  pass.z = -23;
+  pass.age = 5 + 76 / pass.speed - 0.2;
+  expect(typeof raceAdvice(race)).toBe("string");
+});
+
 it("only the trailing V rocks a boat, and turning its bow into a crest keeps more speed", () => {
   function cross(heading: number) {
     const race = createRace();

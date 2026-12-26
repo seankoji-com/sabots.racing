@@ -211,16 +211,18 @@ export function raceAdvice(state: RaceState, coachLine = "") {
   if (!boat.recover && tacking(boat)) return "Keep turning until the sail fills.";
   if (!boat.recover && washFeedback && boat.time < washFeedback.until)
     return washFeedback.clean ? "Nice crossing! Bow first, less wobble." : "Next time, point your bow straight into the waves.";
-  if (pass && !pass.seen && !boat.recover && pass.age > 2.5 && pass.age < (pass.kind === "RiverCat" ? 14 : 12)) {
+  if (pass && !pass.seen && !boat.recover && pass.age > 2.5) {
     if (pass.kind === "RiverCat" && pass.age < 6) return "RiverCat ferry! Can you spot its two hulls?";
-    const turn = washTurn(pass, boat);
-    if (Math.abs(turn) <= CLEAN_ANGLE) return {
-      bearing: "Centre the rudder", line: "Bow lined up! Centre the rudder and ride the waves.",
-    };
-    if (Math.abs(turn) < 60) return {
-      bearing: turnLabel(turn), line: `${pass.kind} wash! Steer a little ${turn < 0 ? "left" : "right"} into the waves.`,
-    };
-    if (pass.age < 8) return `${pass.kind} ahead! Cross the white waves bow first.`;
+    const turn = washTurn(pass, boat, velocity(boat));
+    if (turn !== null) {
+      if (Math.abs(turn) <= CLEAN_ANGLE) return {
+        bearing: "Centre the rudder", line: "Bow lined up! Centre the rudder and ride the waves.",
+      };
+      if (Math.abs(turn) < 60) return {
+        bearing: turnLabel(turn), line: `${pass.kind} wash! Steer a little ${turn < 0 ? "left" : "right"} into the waves.`,
+      };
+      return `${pass.kind} wash! Cross the white waves bow first.`;
+    }
   }
   return markReminder(boat) || gybeWarning(state) || coachLine || dirtyAirLine(state);
 }

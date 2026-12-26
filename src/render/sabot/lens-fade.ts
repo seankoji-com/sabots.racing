@@ -1,6 +1,7 @@
 // Fade an intervening rival only while she could hide Tom Tom. Her sail
 // loses contrast fastest so its number can't read across the skipper.
-import { CustomBlending, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D } from "three";
+import { AlwaysDepth, CustomBlending, DoubleSide, EqualStencilFunc, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D } from "three";
+import { WATER_STENCIL } from "../frame";
 
 /** Metres from the lens to the middle of the boat where she is gone, and where she is whole. */
 export const SOLID_NEAR = 2.12;
@@ -45,6 +46,23 @@ const FADE = /* glsl */ `
 
 /** Draw order past every other blended thing, less two for each metre a fading boat is off. */
 const LAST = 100;
+
+/** A translucent boat needs the river colour behind her, but the water's
+ * depth would cut off the floor below the waterline. Draw her cockpit lid
+ * just after the river. Push only the river pixels back to the far plane,
+ * leaving any foreground hull, crew or fitting in the way. */
+export function fadingLid() {
+  const lid = new MeshBasicMaterial({
+    colorWrite: false, side: DoubleSide, depthFunc: AlwaysDepth,
+    stencilWrite: true, stencilRef: WATER_STENCIL, stencilFuncMask: WATER_STENCIL,
+    stencilFunc: EqualStencilFunc, stencilWriteMask: 0,
+  });
+  lid.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>",
+      "#include <project_vertex>\n  gl_Position.z = gl_Position.w;");
+  };
+  return lid;
+}
 
 /** Fills in how far off a boat is, and nothing else. A hair further than she is, so her own skin is never hidden by it. */
 const depthOnly = new MeshBasicMaterial({ colorWrite: false, transparent: true });
