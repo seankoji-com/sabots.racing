@@ -1,6 +1,6 @@
 import { difference, unit, wrap } from "../sim/math";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
-import { passBeam, washAt, type Pass } from "../sim/wash";
+import { passBeam, type Pass } from "../sim/wash";
 import {
   ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter,
   LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, ReplaceStencilOp, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Vector2, Group, type Camera,
@@ -20,7 +20,7 @@ import { featherShoreMask, OPEN_WATER, type ShoreMask } from "./water/shore";
 import { createChop, createWaterGrid, FOLD_GAIN, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
 import { createSlaps, type Slap } from "./water/slap";
 import { createWakeMask } from "./water/wake";
-import { RIDGE } from "./water/wash";
+import { washLift } from "./water/wash";
 
 /** An oar or a fish breaking the surface, in sim metres. Spray is drops per second. */
 export interface SurfaceImpact {
@@ -93,9 +93,8 @@ function shoreTexture(data: Uint8Array, width: number, height: number) {
 const WAVE_HOLD = 8;
 
 export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}): WaterView {
-  const study = !!look.reflections;
-  const geometry = createWaterGrid(quality, study);
-  const chop = createChop(quality, study);
+  const geometry = createWaterGrid(quality);
+  const chop = createChop(quality);
   // How many times its width the sampler follows a pixel along the water.
   // Even on the tablet, keep some detail across the short axis of a grazing pixel.
   const rippleReach = quality === "high" ? 4 : 2;
@@ -112,7 +111,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     WAVE_COUNT: chop.vectors.length,
     RIPPLE_SPAN: RIPPLE_SPAN.toFixed(3),
     RIPPLE_REACH: rippleReach.toFixed(1),
-    GRID_STEP: gridStep(quality, study).toFixed(6),
+    GRID_STEP: gridStep(quality).toFixed(6),
   };
   if (sky) defines.HAS_SKY = 1;
   if (quality === "high") defines.HIGH_QUALITY = 1;
@@ -291,12 +290,14 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       }
     }
   };
-  // As the shader rounds the ridges of a wash off (./water/wash.ts).
-  const rounded = (t: number) => t * t * (3 - 2 * t);
-  const heightAt = (x: number, z: number, time: number) => {
-    const wave = pass && washAt(pass, { x, z, heading: 0 });
-    return chop.heightAt(x, z, time) + RIDGE * rounded(wave?.strength ?? 0);
+  // Keep the hull and its slope on the same ridges as the displaced mesh.
+  // The grid uses scene z, which points south.
+  const washHeight = (x: number, z: number) => {
+    if (!pass) return 0;
+    const radius = Math.max(Math.abs(x - chop.centre.x), Math.abs(z + chop.centre.z));
+    return washLift(uniforms.motor.value, x, -z, radius);
   };
+  const heightAt = (x: number, z: number, time: number) => chop.heightAt(x, z, time) + washHeight(x, z);
   const slaps = createSlaps(heightAt);
   uniforms.slaps.value = slaps.patches;
   const hulls = createHullWater(heightAt, quality === "high");
@@ -378,7 +379,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       if (pass) {
         const { x: fx, z: fz } = unit(heading);
         const wash = (fore: number, side: number) =>
-          RIDGE * rounded(washAt(pass!, { x: x + fx * fore + fz * side, z: z + fz * fore - fx * side, heading: 0 })?.strength ?? 0);
+          washHeight(x + fx * fore + fz * side, z + fz * fore - fx * side);
         slope.fore += (wash(0.9, 0) - wash(-0.9, 0)) / 1.8;
         slope.side += wash(0, 0.5) - wash(0, -0.5);
       }
