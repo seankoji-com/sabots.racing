@@ -2,7 +2,7 @@
 // millimetres in the upright bind pose of public/sailor.glb.
 import {
   BufferGeometry, CatmullRomCurve3, CubeTexture, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Matrix4, Mesh,
-  MeshStandardMaterial, Path, Shape, TubeGeometry, Vector2, Vector3, type SkinnedMesh,
+  MeshStandardMaterial, Path, Shape, SphereGeometry, TubeGeometry, Vector2, Vector3, type SkinnedMesh,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -86,20 +86,24 @@ function temple(side: number) {
   return arm;
 }
 
-// One curved rubber saddle. Its front lip fits inside the blue trim. The
-// contact face sits 20 mm farther back and opens out to follow the nose.
+// The lip clips into the blue trim. The back is relieved at the centre
+// so the two softer ends of the saddle rest on the sides of the nose.
 function nosePad() {
-  const steps = 36, ring = 16;
+  const steps = 48, ring = 16;
   const xyz: number[] = [], uv: number[] = [], index: number[] = [];
   for (let i = 0; i <= steps; i++) {
     const u = i * 2 / steps - 1, t = u * u;
-    const front = 168 - 2.7 * t;
-    const back = 144.5 - 2.2 * t + 4.2 * t * t;
+    // Taper the oval section to a rounded tip. Leave a small face there
+    // so the last ring of triangles keeps its normals.
+    const bevel = Math.max(0, (Math.abs(u) - .7) / .3);
+    const round = Math.sqrt(1 - .999 * bevel * bevel);
+    const front = 168 - 12 * t * t;
+    const back = 151 - 21 * t + 16.4 * t * t;
     for (let j = 0; j < ring; j++) {
-      const a = Math.PI * 2 * j / ring, reach = .5 - .5 * Math.cos(a);
-      const span = 9.8 + 2.7 * reach, dip = 11.4 + 6.2 * reach;
+      const a = Math.PI * 2 * j / ring, reach = .5 - .5 * Math.cos(a) * round;
+      const span = 9.8 + 2.6 * reach, dip = 9 + 8.25 * reach;
       const slope = 2 * u * dip / span;
-      const edge = Math.sin(a) * (2.2 + .5 * t) / Math.hypot(1, slope);
+      const edge = Math.sin(a) * round * (1.85 + .25 * t) / Math.hypot(1, slope);
       xyz.push(u * span + slope * edge, 1304 - dip * t + edge, front + (back - front) * reach);
       uv.push(i / steps, j / ring);
       if (i === steps) continue;
@@ -137,7 +141,11 @@ function sportsFrame() {
     return p;
   });
   rail(edge(1, 1, .35), 52, 1.24);
-  rail(edge(.178, 0, -.65), 32, 2.05);
+  const bridge = edge(.17, 0, -.65);
+  rail(bridge, 32, 2.05);
+  for (const tip of [bridge[0], bridge[bridge.length - 1]]) {
+    add(new SphereGeometry(2.05, 12, 8).translate(tip.x, tip.y, tip.z), BLUE);
+  }
   add(nosePad(), RUBBER);
   for (const side of [-1, 1]) {
     const p = (x: number, y: number, z: number) => new Vector3(x * side, y, z);
@@ -179,7 +187,17 @@ function coating() {
       #include <color_fragment>
       if (vSurface < .5) diffuseColor.rgb = vec3(.014, .022, .031);
       else if (vSurface > 2.5) diffuseColor.rgb = vec3(.036, .128, .153);
-      else if (vSurface > 1.5) diffuseColor.rgb = vec3(.01, .012, .016);
+      else if (vSurface > 1.5) {
+        diffuseColor.rgb = vec3(.014, .025, .036);
+        // The nose grip has moulded ribs. Fade them out before they can
+        // alias at normal race distance. The ear grips stay smooth.
+        if (vVisor.z > 135.) {
+          float tread = vVisor.y + .24 * vVisor.z;
+          float cut = smoothstep(0., .63, cos(tread * 2.09));
+          cut *= (1. - smoothstep(.38, 1.58, fwidth(tread))) * smoothstep(3., 10., abs(vVisor.x));
+          diffuseColor.rgb = mix(vec3(.023, .052, .079), vec3(.007, .015, .022), cut);
+        }
+      }
       else {
         vec2 at = vec2(vVisor.x + sign(vVisor.x) * (168.7 - vVisor.z), vVisor.y + .43 * vVisor.z) / 4.8;
         vec2 cell = floor(at);

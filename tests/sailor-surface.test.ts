@@ -41,6 +41,24 @@ describe("the close view of the skipper", () => {
     expect(worst).toBeLessThan(.00001);
   });
 
+  it("joins the peak to the crown all the way across the cap", () => {
+    // Separate UV islands in art/sailor/layout.py. The first row of the peak
+    // meets the last row of the crown, even though the normals differ.
+    for (const mesh of [fittedSkin, fine]) {
+      const { uv, position } = mesh.attributes;
+      const rim = new Set<string>(), peak: string[] = [];
+      for (let i = 0; i < uv.count; i++) {
+        const u = uv.getX(i) * 1024, v = uv.getY(i) * 1024;
+        if (v !== 72.5 && v !== 275.5) continue;
+        const key = [position.getX(i), position.getY(i), position.getZ(i)].join(",");
+        if (v === 275.5 && u >= 812) rim.add(key);
+        if (v === 72.5 && u >= 916) peak.push(key);
+      }
+      expect(peak.length).toBeGreaterThan(2);
+      for (const point of peak) expect(rim.has(point)).toBe(true);
+    }
+  });
+
   it("rests the nosepiece on both sides of the nose and fits the arms below the peak", () => {
     const head = Object.assign(new Bone(), { name: "head" });
     const body = new SkinnedMesh();
@@ -81,7 +99,7 @@ describe("the close view of the skipper", () => {
       expect(clearance).toBeLessThan(.01);
       for (const gap of contact) {
         expect(gap).toBeLessThan(.0005);
-        expect(gap).toBeGreaterThan(-.003);
+        expect(gap).toBeGreaterThan(-.0006);
       }
     }
   });

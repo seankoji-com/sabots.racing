@@ -351,6 +351,9 @@ const DETAIL = /* glsl */ `
     // Shade from the shield, including its cups over the inner eye.
     shade += .37 * face * smoothstep(1.263,1.29,p.y) * smoothstep(.071,.123,p.z);
     shade += .24 * skin * blob(p, vec3(.072,1.309,.088),.017);
+    #ifdef FITTED_SHADES
+    shade += close * face * .39 * blob(p, vec3(.009,1.293,.145),.008);
+    #endif
     c = mix(c,vec3(.21,.084,.05),eye * (1. - smoothstep(.018,.03,ax)));
     shade += 0.1 * jacket * (1.0 - smoothstep(0.80, 0.86, p.y));
     c *= 1.0 - min(shade, 0.61);
