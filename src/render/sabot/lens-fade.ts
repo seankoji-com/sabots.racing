@@ -1,10 +1,11 @@
-// A rival close to the lens, or between it and Tom Tom, would hide the player's boat, so she fades: hull, sailor, spars and
-// sail together by one share, so no mast is left standing without its sail. She is blended only while she fades.
-import { CustomBlending, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D } from "three";
+// Fade an intervening rival only while she could hide Tom Tom. Her sail
+// loses contrast fastest so its number can't read across the skipper.
+import { AlwaysDepth, CustomBlending, DoubleSide, EqualStencilFunc, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D } from "three";
+import { WATER_STENCIL } from "../frame";
 
 /** Metres from the lens to the middle of the boat where she is gone, and where she is whole. */
-export const SOLID_NEAR = 3.3;
-export const SOLID_FAR = 5.9;
+export const SOLID_NEAR = 2.12;
+export const SOLID_FAR = 3.62;
 /** How much of her is left when she stands right between the lens and the player's boat. */
 const BETWEEN = 0.22;
 
@@ -25,8 +26,15 @@ export function rivalShare(lens: Vector3, at: Vector3, player: Vector3 | null) {
     const far = toPlayer.copy(player).sub(lens).setY(0).length();
     // Seen from above: how far she stands off the line from the lens to the player's boat, and how much nearer she is.
     const aside = Math.abs(toRival.x * toPlayer.z - toRival.z * toPlayer.x) / Math.max(far, 1e-3);
-    const ahead = toRival.dot(toPlayer) > 0;
-    if (ahead) share = Math.min(share, 1 - (1 - BETWEEN) * smooth(1, 2.6, far - near) * (1 - smooth(0.7, 1.9, aside)));
+    const along = toRival.dot(toPlayer) / Math.max(far * far, 1e-6);
+    if (along > 0 && along < 1) {
+      // A high camera can see over a rival. At masthead height there's
+      // only a sliver of sail left to cross the line to the helmsman.
+      const height = lens.y + (.78 - lens.y) * along;
+      const span = 1 - .52 * smooth(1.4, 4.1, height);
+      const cover = (1 - smooth(3.22, 4.48, height)) * (1 - smooth(.72, 1.87, aside / span));
+      share = Math.min(share, 1 - (1 - BETWEEN) * smooth(.45, 2.15, far - near) * cover);
+    }
   }
   return share;
 }
@@ -38,6 +46,23 @@ const FADE = /* glsl */ `
 
 /** Draw order past every other blended thing, less two for each metre a fading boat is off. */
 const LAST = 100;
+
+/** A translucent boat needs the river colour behind her, but the water's
+ * depth would cut off the floor below the waterline. Draw her cockpit lid
+ * just after the river. Push only the river pixels back to the far plane,
+ * leaving any foreground hull, crew or fitting in the way. */
+export function fadingLid() {
+  const lid = new MeshBasicMaterial({
+    colorWrite: false, side: DoubleSide, depthFunc: AlwaysDepth,
+    stencilWrite: true, stencilRef: WATER_STENCIL, stencilFuncMask: WATER_STENCIL,
+    stencilFunc: EqualStencilFunc, stencilWriteMask: 0,
+  });
+  lid.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>",
+      "#include <project_vertex>\n  gl_Position.z = gl_Position.w;");
+  };
+  return lid;
+}
 
 /** Fills in how far off a boat is, and nothing else. A hair further than she is, so her own skin is never hidden by it. */
 const depthOnly = new MeshBasicMaterial({ colorWrite: false, transparent: true });

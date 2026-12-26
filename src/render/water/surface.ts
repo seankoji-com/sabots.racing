@@ -1,5 +1,5 @@
-import { hullWaveGLSL, HULLS } from "./hull-wave";
-import { RIDGE, washGLSL } from "./wash";
+import { hullWaveGLSL } from "./hull-wave";
+import { washGLSL } from "./wash";
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3, Vector4 } from "three";
 import { radians, unit } from "../../sim/math";
 import { windToward, type Quality } from "../frame";
@@ -23,32 +23,32 @@ const HORIZONTAL = 0.68;
  * quality adds up only the four longest waves, whose crests bunch up less.
  */
 export const FOLD_GAIN: Record<Quality, number> = { high: 1.7, low: 2.03 };
-const NEAR_SPAN = 15;
+const NEAR_SPAN = 20;
 const LOD = { start: 10, end: 18, startByWavelength: 4, endByWavelength: 15 };
 
 export const RIVER_HORIZON = 0x8ca6ad;
 
 // A single mesh with closely spaced quads under the chase camera. The quads
 // widen continuously out to the photographic bank, with no joins between LODs.
-const gridHalf = (quality: Quality, study = false) => (quality === "high" ? (study ? 72 : 104) : 56);
-/** Vertex spacing at the grid centre. The grid follows the camera in steps of this size so waves don't swim. */
-export const gridStep = (quality: Quality, study = false) => NEAR_SPAN / gridHalf(quality, study);
+// 16 cm on desktop, 25 cm on the tablet. The larger mesh, including its
+// border, still fits in a 16-bit index buffer (253 by 253 vertices).
+const gridHalf = (quality: Quality) => quality === "high" ? 125 : 80;
+/** Spacing of the uniform lattice, before the shader spreads out the distant samples. */
+export const gridStep = (quality: Quality) => NEAR_SPAN / gridHalf(quality);
 
-export function createWaterGrid(quality: Quality, study = false) {
-  const half = gridHalf(quality, study);
+export function createWaterGrid(quality: Quality) {
+  // One spare row keeps even the shorter edge beyond the 1150 m fade when
+  // the camera is halfway between two rows.
+  const half = gridHalf(quality) + 1;
   const width = 2 * half + 1;
   const positions = new Float32Array(width * width * 3);
   const indices = new Uint16Array((width - 1) ** 2 * 6);
-  function coordinate(index: number) {
-    const u = (index - half) / half;
-    return NEAR_SPAN * u + Math.sign(u) * 1185 * Math.abs(u) ** 9;
-  }
   let triangle = 0;
   for (let z = 0; z < width; z++) {
     for (let x = 0; x < width; x++) {
       const vertex = z * width + x;
-      positions[vertex * 3] = coordinate(x);
-      positions[vertex * 3 + 2] = coordinate(z);
+      positions[vertex * 3] = x - half;
+      positions[vertex * 3 + 2] = z - half;
       if (z === width - 1 || x === width - 1) continue;
       indices.set([vertex, vertex + width, vertex + 1, vertex + 1, vertex + width, vertex + width + 1], triangle);
       triangle += 6;
@@ -65,7 +65,7 @@ const HULL_HALF_BEAM = 0.5;
 /** A wave's slope along a hull from one end to the other: `k` waves per metre that way, over 2π. */
 const across = (k: number, half: number) => Math.sin(k * half) / half;
 
-export function createChop(quality: Quality, _study = false) {
+export function createChop(quality: Quality) {
   const waves = CHOP.slice(0, quality === "high" ? 8 : 4);
   const vectors = waves.map(() => new Vector4());
   const phases = waves.map(([, , , phase]) => phase);
@@ -148,8 +148,28 @@ export function createChop(quality: Quality, _study = false) {
   return { vectors, phases, wind, centre, setWind, heightAt, slopeAt };
 }
 
+// Slide the indices over a fixed lattice. Stretching before snapping would
+// shift the widely spaced vertices by the wrong amount on every cell crossing,
+// making reflections pulse in a slow pan. Here a shared vertex has the same
+// world coordinate on either side of the handover.
+export const waterGridGLSL = /* glsl */ `
+  vec2 waterGridPoint(vec2 cell, vec2 eye) {
+    vec2 base = (floor(eye / GRID_STEP + 0.5) + cell) * GRID_STEP;
+    // Ease out through the last metres of chop before stretching the
+    // outer rows across the flat water. Clamp the spare row at the horizon.
+    vec2 u = clamp((base - eye) / ${NEAR_SPAN}.0, -1.0, 1.0);
+    vec2 u2 = u * u;
+    vec2 u4 = u2 * u2;
+    vec2 u8 = u4 * u4;
+    vec2 u16 = u8 * u8;
+    vec2 u32 = u16 * u16;
+    return base + u * (7.0 * u8 + 1173.0 * (u32 * u32));
+  }
+`;
+
 export const waveVertex = /* glsl */ `
   #include <common>
+  ${waterGridGLSL}
   ${washGLSL}
   ${hullWaveGLSL}
   #include <shadowmap_pars_vertex>
@@ -163,12 +183,13 @@ export const waveVertex = /* glsl */ `
   varying float vHullLift;
 
   void main() {
-    vec2 point = position.xz + floor(cameraPosition.xz / GRID_STEP + 0.5) * GRID_STEP;
+    vec2 point = waterGridPoint(position.xz, cameraPosition.xz);
     vec2 displacement = vec2(0.0);
     vec2 slope = vec2(0.0);
     mat2 tangent = mat2(1.0);
     float height = 0.0;
-    float radius = max(abs(position.x), abs(position.z));
+    vec2 away = abs(point - cameraPosition.xz);
+    float radius = max(away.x, away.y);
     for (int i = 0; i < WAVE_COUNT; ++i) {
       vec4 wave = waves[i];
       float k = length(wave.xy);
@@ -194,20 +215,10 @@ export const waveVertex = /* glsl */ `
     vWaterNormal = cross(along, across);
     vWaterPosition = vec3(point.x + displacement.x, height, point.y + displacement.y);
     #ifdef MOTOR
-      vWaterPosition.y += ${RIDGE} * motorWash(vWaterPosition.xz).x;
+      vWaterPosition.y += ridgeScale(radius) * motorWash(vWaterPosition.xz).x;
     #endif
-    // Like the waves, a hull's own fade out before the mesh is too coarse to hold their shape. Their slope and foam,
-    // drawn by the fragment shader, carry on without them.
-    vHullLift = 0.0;
-    float held = 1.0 - smoothstep(5.5, 10.0, radius);
-    if (held > 0.0) {
-      for (int i = 0; i < ${HULLS}; ++i) {
-        vec4 state = hullStates[i];
-        vec2 at = hullLocal(vWaterPosition.xz, hulls[i]);
-        if (state.w > 0.0 && dot(at, at) < 25.0) vHullLift += held * state.w * hullLift(at, Hull(hullPort[i], hullStarboard[i], state.y, state.z));
-      }
-      vWaterPosition.y += vHullLift;
-    }
+    vHullLift = pressureWave(vWaterPosition.xz, radius);
+    vWaterPosition.y += vHullLift;
     vec4 worldPosition = vec4(vWaterPosition, 1.0);
     vec4 mvPosition = viewMatrix * worldPosition;
     gl_Position = projectionMatrix * mvPosition;

@@ -3,12 +3,13 @@
 // baked shoreline, over the terrain, which dips beneath it.
 import {
   BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion,
-  Vector3, type DataTexture,
+  Vector3,
 } from "three";
 import type { Quality } from "../frame";
 import { lump, sceneryMaterial } from "./build";
+import { clubLayout } from "./club-layout";
 import { hash, type EnvironmentData } from "./data";
-import { GROUND_ORDER, surfaceMaterial } from "./surface";
+import { GROUND_ORDER, type GroundShade, surfaceMaterial } from "./surface";
 import { grainTexture } from "./terrain";
 
 /**
@@ -74,13 +75,14 @@ const GROUND = 0x566b3e;
 
 interface Boulder { x: number; y: number; z: number; size: number; seed: number; yaw?: number; high?: number; deep?: number }
 
-export function createShore(data: EnvironmentData, quality: Quality, study = false, shade?: DataTexture) {
+export function createShore(data: EnvironmentData, quality: Quality, study = false, shade?: GroundShade) {
   const fine = study && quality === "high" && !!shade;
   const surf: number[] = [];
   const ledges: Boulder[] = [];
   const group = new Group();
   group.name = "shore";
   const view = data.shoreline;
+  const { onSlip } = clubLayout(data);
   const { chains } = data.manifest.sections.shoreline;
   const positions: number[] = [];
   const shoreUV: number[] = [];
@@ -222,7 +224,9 @@ export function createShore(data: EnvironmentData, quality: Quality, study = fal
   const matrix = new Matrix4();
   const turn = new Quaternion();
   const axis = new Vector3(0, 1, 0);
-  const rockGroups = fine ? [ledges.filter(r => r.x < 0), ledges.filter(r => r.x >= 0)] : [boulders];
+  // Keep the sandstone clear of the concrete slip and the foot of its stairs.
+  const clear = (r: Boulder) => !onSlip(r.x, r.z, r.size * .58);
+  const rockGroups = fine ? [ledges.filter(r => r.x < 0 && clear(r)), ledges.filter(r => r.x >= 0)] : [boulders.filter(clear)];
   const rockContainer = new Group();
   rockContainer.name = "shore-boulders";
   rockGroups.forEach((sector, sIdx) => {

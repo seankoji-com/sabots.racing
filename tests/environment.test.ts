@@ -1,7 +1,7 @@
 // Checks on the baked Lane Cove River assets and the sun model: the course must sit in clear
 // water off the club with the sim's axes left true to the compass, and the assets must stay small.
 import { readFileSync, statSync } from "node:fs";
-import { InstancedMesh, KeepStencilOp, NotEqualStencilFunc, PerspectiveCamera, Texture, type BufferGeometry, type Mesh, type MeshBasicMaterial } from "three";
+import { InstancedMesh, KeepStencilOp, Matrix4, NotEqualStencilFunc, PerspectiveCamera, Texture, type BufferGeometry, type Mesh, type MeshBasicMaterial } from "three";
 import { createTrees } from "../src/render/environment/trees";
 import { createHouses } from "../src/render/environment/houses";
 import { createYachts } from "../src/render/environment/yachts";
@@ -54,6 +54,31 @@ describe("baked river", () => {
     expect(sloopsFar.count).toBeGreaterThan(0);
   });
 
+  it("moves the masthead every frame without letting the yacht drift off its mooring", () => {
+    const fleet = createYachts(data, "high", true);
+    const mooring = data.manifest.yachts.find(yacht => !yacht.motor && Math.hypot(yacht.x, yacht.z) < 300)!;
+    const camera = new PerspectiveCamera(55, 16 / 9, .5, 2500);
+    camera.position.set(mooring.x, 5, 45 - mooring.z);
+    camera.lookAt(mooring.x, 0, -mooring.z);
+    const sloop = fleet.group.getObjectByName("yachts-sloops") as InstancedMesh;
+    const draw = (time: number) => {
+      fleet.update(time, 30, camera);
+      expect(sloop.count).toBeGreaterThan(0);
+      return sloop.instanceMatrix.array.slice(0, 16);
+    };
+    const first = draw(1);
+    let previous = first;
+    for (let frame = 1; frame < 13; frame++) {
+      const now = draw(1 + frame / 60);
+      // Transform (0, 1, 0), a point one hull length above the centre.
+      const distance = Math.hypot(...[0, 1, 2].map(i => now[4 + i] + now[12 + i] - previous[4 + i] - previous[12 + i]));
+      expect(distance).toBeGreaterThan(.00001);
+      expect(distance).toBeLessThan(.025);
+      previous = now;
+    }
+    expect(draw(1)).toEqual(first);
+  });
+
   it("keeps the same houses and roof positions when the facade texture fails", () => {
     const light = lightingFor("afternoon");
     const textured = createHouses(data, "low", light, true, new Texture());
@@ -66,6 +91,46 @@ describe("baked river", () => {
       if (!(original instanceof InstancedMesh && replacement instanceof InstancedMesh)) throw Error(name);
       expect(replacement.instanceMatrix.array).toEqual(original.instanceMatrix.array);
     }
+  });
+
+  it("beds the cut-out shrubs in the sloping bank even where their lowest leaves are sparse", () => {
+    const slope = (x: number, z: number) => 4 + Math.sin(x * .5) + Math.cos(z * .4);
+    const trees = createTrees(data, "high", true, new Texture(), new Texture(), slope);
+    const at = new Matrix4();
+    let shrubs = 0, clearance = -Infinity;
+    for (const mesh of trees.children) {
+      if (!(mesh instanceof InstancedMesh) || !/^riverside-scrub(?:$|-\d)/.test(mesh.name)) continue;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, at);
+        const e = at.elements;
+        // The shader cuts back the lower fifth of the crown at the centre.
+        clearance = Math.max(clearance, e[13] + .22 * e[5] - slope(e[12], -e[14]));
+        shrubs++;
+      }
+    }
+    expect(shrubs).toBeGreaterThan(0);
+    expect(clearance).toBeLessThan(0);
+  });
+
+  it("keeps the hillside canopy over dry gardens and bush, away from the sailing course", () => {
+    const broad = new Texture();
+    const name = "riverside-scrub-hills";
+    const trees = createTrees(data, "high", true, broad, new Texture());
+    const hills = trees.getObjectByName(name);
+    if (!(hills instanceof InstancedMesh)) throw Error(name);
+    const { west, south, cell, nx } = data.near.section;
+    const at = new Matrix4();
+    let misplaced = 0;
+    for (let i = 0; i < hills.count; i++) {
+      hills.getMatrixAt(i, at);
+      const x = at.elements[12], z = -at.elements[14];
+      const index = Math.round((z - south) / cell) * nx + Math.round((x - west) / cell);
+      const kind = data.cover[index] & 15;
+      if (Math.hypot(x, z) < 350 || data.ground(x, z) < 3 || (kind !== 1 && kind !== 2)) misplaced++;
+    }
+    expect(hills.count).toBeGreaterThan(1000);
+    expect(misplaced).toBe(0);
+    expect(createTrees(data, "low", true, broad).getObjectByName(name)).toBeUndefined();
   });
 
   it("retains the mapped trees if either river study texture is unavailable", () => {

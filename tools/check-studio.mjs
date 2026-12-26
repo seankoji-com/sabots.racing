@@ -12,12 +12,13 @@ try {
     if (m.type() === "error") { errors.push(m.text()); console.error(m.text()); }
   });
   const base = server.resolvedUrls.local[0];
+  const quality = process.argv[2] ?? "low";
   await page.goto(base);
   await page.keyboard.press("Backquote");
   await page.waitForLoadState("networkidle");
   await expect(page.getByText("Tom Tom Studio", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => performance.getEntriesByType("resource").some(r => r.name.includes("/studio-")))).toBe(false);
-  await page.goto(base + "?studio&quality=" + (process.argv[2] ?? "low"));
+  await page.goto(base + "?studio&quality=" + quality);
   const river = page.getByLabel("Ripples", { exact: true });
   await expect(river).toBeVisible({ timeout: 20000 });
   const click = name => page.getByRole("button", { name, exact: true }).click();
@@ -53,11 +54,23 @@ try {
   await page.keyboard.press("Backquote");
   await expect(river).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(base + "?studio&touch=1&quality=low&debugCam=abeam");
+  await page.goto(base + `?studio&touch=1&quality=${quality}&debugCam=abeam`);
   await click("Hide studio");
-  const reopen = await page.getByRole("button", { name: "Open Studio" }).boundingBox();
-  const helm = await page.locator("#pads-helm").boundingBox();
-  expect(reopen.y + reopen.height).toBeLessThan(helm.y);
+  const reopen = page.getByRole("button", { name: "Open Studio" });
+  for (const [width, height] of [[390, 844], [1024, 768], [568, 320], [480, 320]]) {
+    await page.setViewportSize({ width, height });
+    const button = await reopen.boundingBox();
+    for (const selector of ["#tiller", "#rope", "#rope .helm-label", "#windclock", ".windclock-name"]) {
+      const control = page.locator(selector);
+      await expect(control).toBeVisible();
+      const box = await control.boundingBox();
+      const clear = button.x + button.width <= box.x || box.x + box.width <= button.x
+        || button.y + button.height <= box.y || box.y + box.height <= button.y;
+      expect(clear, `Open Studio covers ${selector} at ${width} × ${height}`).toBe(true);
+    }
+  }
+  await reopen.click();
+  await expect(river).toBeVisible();
   expect(errors).toEqual([]);
 } finally {
   await browser?.close();

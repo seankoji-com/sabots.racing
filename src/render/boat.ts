@@ -36,7 +36,7 @@ import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
 import { contactPoints, gelcoat } from "./sabot/hull-material";
 import { Strap } from "./sabot/strap";
-import { hideInside, lensFade, playerAt, rivalShare } from "./sabot/lens-fade";
+import { fadingLid, hideInside, lensFade, playerAt, rivalShare } from "./sabot/lens-fade";
 import { underwater } from "./sabot/underwater";
 import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
 
@@ -57,6 +57,8 @@ export interface BoatFrame {
   dt: number;
   /** Water height under the boat, metres, if the water module provides one. */
   waterHeight?: number;
+  /** Sample the waterline at the rudder when its submerged half is visible. */
+  surfaceAt?: (x: number, z: number, time: number) => number;
   /** Slope of the water under the hull, up toward the bow and up toward starboard, for boats near enough to see it. */
   waterSlope?: { fore: number; side: number };
   /** Distance from camera in metres, used for rival detail LOD (omitted in art-check views). */
@@ -284,7 +286,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       if (!options.player) for (const material of [painted, hullPaint]) Object.assign(material, { clearcoat: 0, roughness: .3 });
     }
   }
-  const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+  const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88, map: study ? atlas : null });
   const metal = new MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.85 });
   owned.push(painted, soft, metal);
   const add = (parent: Group, geometry: BufferGeometry, material: MeshStandardMaterial, shadows = true) => {
@@ -317,8 +319,9 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const helmParts = buildRudder(tomtom);
   add(rudder, helmParts.painted, painted);
   // The player sees the blade carry on under the water; added after the draw order below is set.
+  let sternLevel = 0;
   const sunk = high && options.player && !options.seeThrough
-    ? underwater(helmParts.painted, atlas, rig, RUDDER_Z - 0.03, () => group.position.y) : null;
+    ? underwater(helmParts.painted, atlas, rig, RUDDER_Z - 0.03, () => sternLevel) : null;
   if (sunk) owned.push(sunk.material);
   const rudderHardware = helmParts.hardware ? add(rudder, helmParts.hardware, metal) : null;
   const extension = tomtom ? add(rig, buildExtension(), soft, false)
@@ -343,8 +346,9 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     study: options.riverStudy,
     texture: sailArt,
     opaqueNumbers: fleet?.livery.rig?.cloth === "black",
-    columns: high ? (detailed ? 14 : 10) : 6,
-    rows: high ? (detailed ? 26 : 18) : 10,
+    sightline: options.player || options.seeThrough ? undefined : playerAt.place,
+    columns: high ? (detailed ? 24 : 18) : 10,
+    rows: high ? (detailed ? 46 : 34) : 20,
     telltales: detailed ? "sim" : "none",
     creases: high,
   });
@@ -383,8 +387,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // The rigged sailor loads after the boat is built, so it is given the boat's draw settings, and any look
   // asked for through style(), when it arrives.
   const styles: ((mesh: Mesh) => void)[] = [];
-  // A rival near the lens thins out, so it never hides Tom Tom (./sabot/lens-fade.ts). Not on low quality,
-  // whose tablets draw dearer when a shader may throw pixels away.
+  // On low, the cloth still clears the helm. Skip the much dearer
+  // depth pass and discard on each of the hull and rig shaders.
   const fading = high && !options.player && !options.seeThrough;
   const lensShare = { value: 1 };
   const solids: Material[] = [];
@@ -395,14 +399,20 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     if (fading) fade(mesh.material as Material);
     for (const apply of styles) apply(mesh);
   };
+  // Keep the binding, embroidered cap and fitted shield together even on
+  // the light setting. Only the boat we sail needs that close-up there.
+  const fitted = options.player && !options.seeThrough;
+  const clothing = { seeThrough: options.seeThrough, dress, detail: high || fitted, shades: fitted, close: high && fitted };
   const sailor = new Sailor(kit, {
-    phase: serial * 2.3, seeThrough: options.seeThrough, dress, detail: high,
+    ...clothing, phase: serial * 2.3,
     seat: twoUp ? "helm-two-up" : "helm", kitKey: fleet ? key + ":helm" : undefined,
   });
   rig.add(sailor.group);
   // A two-up boat carries a second child forward, who hikes and ducks with the helm.
   const crew = twoUp
-    ? new Sailor(fleet ? kitFor(fleet, 1) : { ...kit, jacket: 0xe63239 }, { phase: serial * 2.3 + 4.1, seeThrough: options.seeThrough, dress, detail: high, seat: "crew", kitKey: fleet ? key + ":crew" : undefined })
+    ? new Sailor(fleet ? kitFor(fleet, 1) : { ...kit, jacket: 0xe63239 }, {
+      ...clothing, phase: serial * 2.3 + 4.1, seat: "crew", kitKey: fleet ? key + ":crew" : undefined,
+    })
     : null;
   if (crew) rig.add(crew.group);
 
@@ -418,7 +428,6 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // show through the laminate, but never through a hull or a nearer sail.
   if (ribbon && sail.telltaleMesh) {
     const clothBit = 2;
-    sail.mesh.renderOrder = 5.5;
     Object.assign(sail.mesh.material, {
       stencilWrite: true, stencilRef: clothBit, stencilWriteMask: clothBit, stencilZPass: ReplaceStencilOp,
     });
@@ -436,6 +445,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   lid.renderOrder = -1;
   rig.add(lid);
   owned.push(lid.geometry, lidMaterial);
+  const blendedLid = fading ? fadingLid() : null;
+  if (blendedLid) owned.push(blendedLid);
   if (sunk) rudder.add(sunk);
   if (fading) {
     group.traverse((child) => {
@@ -616,6 +627,11 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       toWorld(boat.x, boat.z, frame.waterHeight ?? 0, group.position);
       group.rotation.y = yawFor(boat.heading);
       group.rotation.z = heelFor(boat.heel);
+      if (sunk) {
+        const aft = RUDDER_Z + .09;
+        sternLevel = frame.surfaceAt?.(boat.x + Math.sin(group.rotation.y) * aft,
+          boat.z - Math.cos(group.rotation.y) * aft, time) ?? group.position.y;
+      }
 
       // Trim: bow down with the weight forward, bow lifting as she gets going, plus a bob on the waves.
       const going = Math.min(1, boat.speed / 2.6);
@@ -725,21 +741,25 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         playerAt.place.copy(group.position);
         playerAt.known = true;
       }
-      if (fading) {
+      if (blendedLid) {
         const was = lensShare.value;
         const want = frame.lens ? rivalShare(frame.lens, group.position, playerAt.known ? playerAt.place : null) : 1;
         lensShare.value = frame.jump ? want : ease(was, want, 9, dt);
         if (lensShare.value > .995) lensShare.value = 1;
-        if (was < 1 !== lensShare.value < 1) for (const solid of solids) solid.transparent = lensShare.value < 1;
-        if (was < 1 || lensShare.value < 1) hideInside(group, lensShare.value < 1 ? frame.lens!.distanceTo(group.position) : null, lid);
+        if (was < 1 !== lensShare.value < 1) {
+          const blended = lensShare.value < 1;
+          for (const solid of solids) solid.transparent = blended;
+          lid.material = blended ? blendedLid : lidMaterial;
+          lid.renderOrder = blended ? 2 : -1;
+        }
+        if (was < 1 || lensShare.value < 1) hideInside(group, lensShare.value < 1 && frame.lens ? frame.lens.distanceTo(group.position) : null, lid);
       }
       if (!wrecked) {
         ropes.mesh.visible = showFine;
         extension.visible = showFine;
         centreboard.visible = showFine;
         boomSoft.visible = showFine;
-        // With the hull going, the water has to be let back in under it.
-        lid.visible = showMid && lensShare.value === 1;
+        lid.visible = showMid && lensShare.value > 0;
       }
       // Straps, bags and coils, and the small metal: a few pixels between them from here on.
       hullSoft.visible = dist <= 26;

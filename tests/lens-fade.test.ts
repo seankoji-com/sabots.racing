@@ -1,13 +1,15 @@
 // A rival at the lens fades as one boat, and is left alone at any ordinary distance.
-import { BoxGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, ShaderChunk, Vector3 } from "three";
+import { AlwaysDepth, BoxGeometry, Color, EqualStencilFunc, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, ShaderChunk, Texture, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { hideInside, lensFade, rivalShare, SOLID_FAR, SOLID_NEAR } from "../src/render/sabot/lens-fade";
+import { WATER_STENCIL } from "../src/render/frame";
+import { fadingLid, hideInside, lensFade, rivalShare, SOLID_FAR, SOLID_NEAR } from "../src/render/sabot/lens-fade";
 import { WreckDebris } from "../src/render/wreck";
+import { sailMaterial } from "../src/render/sabot/sail";
 
 type Shader = Parameters<MeshStandardMaterial["onBeforeCompile"]>[0];
 
 function compiled(material: MeshStandardMaterial | MeshBasicMaterial) {
-  const shader = { uniforms: {}, vertexShader: "", fragmentShader: "#include <clipping_planes_fragment>\n#include <opaque_fragment>" } as unknown as Shader;
+  const shader = { uniforms: {}, vertexShader: "#include <project_vertex>", fragmentShader: "#include <clipping_planes_fragment>\n#include <opaque_fragment>" } as unknown as Shader;
   material.onBeforeCompile(shader, null as never);
   return shader;
 }
@@ -15,10 +17,52 @@ function compiled(material: MeshStandardMaterial | MeshBasicMaterial) {
 describe("a rival close to the lens", () => {
   const lens = new Vector3(0, 0, 0), at = (x: number, z: number) => new Vector3(x, 0, z);
 
-  it("is whole from two boats' lengths off and gone when the lens is on board", () => {
+  it("is whole clear of the lens and gone when the lens is on board", () => {
     expect(rivalShare(lens, at(0, SOLID_FAR), null)).toBe(1);
     expect(rivalShare(lens, at(0, 40), null)).toBe(1);
     expect(rivalShare(lens, at(0, SOLID_NEAR), null)).toBe(0);
+  });
+
+  it("lets the floor of a fading cockpit cover the river without erasing a foreground boat", () => {
+    const lid = fadingLid();
+    expect(lid.colorWrite).toBe(false);
+    expect(lid.depthWrite).toBe(true);
+    expect(lid.depthFunc).toBe(AlwaysDepth);
+    expect(compiled(lid).vertexShader).toContain("gl_Position.z = gl_Position.w");
+    expect(lid.stencilWrite).toBe(true);
+    expect(lid.stencilRef).toBe(WATER_STENCIL);
+    expect(lid.stencilFuncMask).toBe(WATER_STENCIL);
+    expect(lid.stencilFunc).toBe(EqualStencilFunc);
+    expect(lid.stencilWriteMask).toBe(0);
+  });
+
+  it("keeps a boat on the quarter solid, but clears a sail in the same line of sight", () => {
+    const player = at(0, 7);
+    expect(rivalShare(lens, at(2.5, 3.1), player)).toBe(1);
+    expect(rivalShare(lens, at(0, 4), player)).toBeLessThan(0.3);
+    expect(rivalShare(lens, at(0, 7), player)).toBe(1);
+  });
+
+  it("keeps a rival solid when the raised camera looks over her mast", () => {
+    const player = at(0, 9), rival = at(0, 4);
+    const view = (y: number) => rivalShare(new Vector3(0, y, 0), rival, player);
+    expect(view(2)).toBeLessThan(.3);
+    expect(view(6)).toBeGreaterThan(view(2));
+    expect(view(6)).toBeLessThan(1);
+    expect(view(9)).toBe(1);
+  });
+
+  it("keeps the sightline attached to the player's cockpit as a rival crosses it", () => {
+    const position = at(0, 5), texture = new Texture();
+    const rival = sailMaterial(texture, .13, false, undefined, false, position);
+    const own = sailMaterial(texture, .13, false, undefined, false);
+    expect(rival.customProgramCacheKey()).not.toBe(own.customProgramCacheKey());
+    expect(compiled(rival).uniforms.helmAt.value).toBe(position);
+    expect(compiled(own).uniforms.helmAt).toBeUndefined();
+    lensFade(rival, { value: 1 }, () => {});
+    const both = compiled(rival);
+    expect(both.uniforms.helmAt.value).toBe(position);
+    expect(both.uniforms.lensShare.value).toBe(1);
   });
 
   it("fades between the lens and the player's boat, not beside or beyond her", () => {

@@ -8,7 +8,7 @@ the motion in play.
 
 ## What ships
 
-`public/sailor.glb` (542 KB) holds one skinned mesh of 14,064 triangles, a 27-joint rig and one embedded
+`public/sailor.glb` (556 KB) holds one skinned mesh of 14,428 triangles, a 27-joint rig and one embedded
 1024 × 1024 PNG. It has no animations and uses no glTF extension. The game poses the rig from the sailing
 state on every sim tick, so nothing is baked.
 

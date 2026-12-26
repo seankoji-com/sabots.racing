@@ -1,11 +1,11 @@
 {
  "output": {
   "file": "sailor.glb",
-  "bytes": 542452,
-  "sha256": "d7398a50b45de9c0fbf09d30f72a6d20566556dd68c61f595e7f2c1375bfeea2",
-  "triangles": 14064,
-  "runtimeVertices": 7646,
-  "sourceVertices": 7142,
+  "bytes": 555972,
+  "sha256": "4f87e7913c677f4c69860a88288060356194d48fa70bef18bb71d08c0c6ad55d",
+  "triangles": 14428,
+  "runtimeVertices": 7864,
+  "sourceVertices": 7320,
   "joints": 27,
   "textureBytes": 53230,
   "textureSha256": "283b831e710744ae6ee57fca4990a39bb5d55131a349507ada3a1ca82e98000e"
@@ -41,8 +41,8 @@
     0.5
    ]
   ],
-  "triangles": 14064,
-  "vertices": 7142,
+  "triangles": 14428,
+  "vertices": 7320,
   "regions": {
    "head": 3492,
    "torso": 2434,
@@ -50,7 +50,7 @@
    "leg": 2428,
    "eye": 280,
    "boot": 624,
-   "cap": 564
+   "cap": 928
   },
   "maxDroppedWeight": 0.07892108022362787,
   "statureWithCapM": 1.4332339521634494,

@@ -354,9 +354,13 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 /* Beside the race strip the flags ran into the cue or the slab, so they hang under the chart. */
 @media(min-width:951px) and (min-height:540px){#top #start-flags{left:0;top:calc(26px + 222 * var(--u))}}
 @media(min-width:951px) and (min-height:540px) and (max-width:1199px){#top #start-flags{top:calc(26px + 62 * var(--u) + 12.8vw)}}
-/* Between the race strip and the wind clock there is no room for the longest club cue: it goes under them. */
-@media(min-width:951px) and (max-width:1399px){
-  #bearing{top:calc(32px + 100 * var(--u))}
+/* On a laptop the cue fits below the race strip in the gap between the
+   chart and the instruments. Keep the middle of the screen clear for sails. */
+@media(min-width:951px) and (max-width:1399px) and (min-height:551px){
+  #bearing{--chart-end:min(224px,calc(16vw + 28px));--instruments:calc(var(--dial) + 326px);
+    left:calc((100% + var(--chart-end) - var(--instruments)) / 2);top:88px;
+    max-width:calc(100% - var(--chart-end) - var(--instruments));text-wrap:balance;padding:7px 13px}
+  #message{font-size:17px;bottom:121px;padding:9px 17px}
 }
 @media(min-width:951px) and (max-width:1199px){#minimap{width:16vw}}
 @media(min-width:951px) and (min-height:540px) and (max-width:1399px){#countdown{top:190px}}
@@ -369,7 +373,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .round{width:41px;height:41px;font-size:17px}
 
   #skills{padding:7px 9px;font-size:12px}
-  #bearing{top:72px}
+  #bearing{top:80px}
   #message,.touch #message{font-size:15px;padding:7px 14px}
   #bearing{font-size:15px}
 }
@@ -427,13 +431,14 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .pads,.touch{--pad:44px}
   .touch{--tiller-h:72px;--rope-h:clamp(110px,calc(100vh - var(--edge) - var(--dial) - 106px),330px)}
   .touch #rope{bottom:12px}
-  .touch #tiller{bottom:8px}
+  .touch{--helm-bottom:8px}
+  .touch #tiller{bottom:var(--helm-bottom)}
   /* The map credit is one slim line along the top edge, between the race strip and the dial: no thumb goes there. */
   .touch #credit{left:calc(50% + 24px);top:1px;bottom:auto;transform:translateX(-50%);font-size:9px;line-height:13px;padding:0 6px;background:none;opacity:.8}
   /* The terrain's credit is on the Credits page this line links to. */
   .touch #credit span{display:none}
   #message{bottom:25px;max-width:calc(100% - 315px);font-size:15px}
-  .touch #message{bottom:calc(var(--tiller-h) + 22px);max-width:calc(100% - 315px);font-size:15px}
+  .touch #message{bottom:calc(var(--tiller-h) + var(--helm-bottom) + 14px);max-width:calc(100% - 315px);font-size:15px}
   body:not(.touch) #message{bottom:83px}
   #controls{bottom:19px;padding:5px}
   #controls .card{min-width:0}
@@ -442,8 +447,10 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 }
 /* Too narrow for that gap: it runs along the bottom edge, under the tiller. */
 @media(max-height:550px) and (max-width:759px) and (orientation:landscape){
+  .touch{--helm-bottom:23px}
   .touch #credit{left:50%;top:auto;bottom:0}
-  .touch #tiller,.touch #rope{bottom:15px}
+  .touch #rope{bottom:var(--helm-bottom)}
+  .touch #message{max-width:calc(100% - 204px);padding:7px 12px;font-size:14px}
 }
 @media(max-height:420px) and (max-width:660px){
   .touch #message{top:101px;bottom:auto;max-width:60%}
@@ -528,7 +535,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #balance{grid-template-columns:120px 1fr}
   /* The coach line sits low between the pads, just above the tiller, and a prediction low between the pads, clear of
      the boat in both views. One vertical anchor, so the line keeps its own height at every landscape width. */
-  .touch.coached #message{top:auto;bottom:calc(var(--tiller-h) + 18px)}
+  .touch.coached #message{top:auto;bottom:calc(var(--tiller-h) + var(--helm-bottom) + 10px)}
   .coached #predict{top:auto;bottom:8px;width:calc(100% - 300px);padding:5px 8px}
   .coached #predict p{font-size:13px;line-height:1.15;margin-bottom:4px}
   .coached .predict-row{gap:6px;margin-bottom:4px}
@@ -544,9 +551,12 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
    the rope so it stays two lines and clear of the boat. */
 @media(max-height:420px) and (orientation:landscape){
   .touch{--tiller-h:52px}
-  .touch #tiller{bottom:8px}
-  .touch.coached #message{left:calc(3 * var(--pad) + 22px);right:calc(var(--rope-w) + 22px);bottom:calc(var(--tiller-h) + 10px);
+  .touch.coached #message{left:calc(3 * var(--pad) + 22px);right:calc(var(--rope-w) + 22px);bottom:calc(var(--tiller-h) + var(--helm-bottom) + 3px);
     transform:none;width:auto;max-width:none;font-size:12px;line-height:1.15;padding:4px 10px}
+}
+@media(max-height:345px) and (orientation:landscape){
+  .touch.coached{--tiller-h:46px;--helm-bottom:21px}
+  .touch.coached #message{line-height:1.1;padding-block:3px}
 }
 
 /* Coached steps give their own instructions: keep the airflow arrows, hide the generic trim prompt. */
@@ -695,11 +705,54 @@ body.feel #tools,.feel #skills{top:var(--edge)}
 @media(max-width:950px),(max-height:539px){#wind-note{top:calc(var(--edge) + 38px);font-size:14px}}
 @media(max-width:560px){#wind-note{top:calc(var(--edge) + var(--dial) + 32px);right:var(--edge);font-size:12px}}
 
+/* Leave the flag clear on a short laptop. Only the balance lamp needs
+   space for a second line. Sheet advice already sits on the gauge. */
+@media(min-width:951px) and (min-height:540px) and (max-height:759px){
+  #windclock .instruments{grid-template-columns:100px 134px;grid-template-rows:auto 36px 21px;gap:2px 10px;padding:6px 12px}
+  .auto-balance #windclock .instruments{grid-template-rows:auto repeat(2,23px)}
+  #windclock .windclock-name{font-size:17px;padding-bottom:3px}
+  #wind-note{top:122px}
+}
+/* Use the free space beneath the chart when the crew handles balance.
+   In portrait, keep the tip beside the rope, including the reward animation. */
+@media(min-width:500px) and (orientation:landscape){
+  .touch.auto-balance:not(.lesson,.coached) #message{
+    left:var(--edge);top:auto;bottom:calc(var(--tiller-h) + var(--helm-bottom,26px) + 10px);
+    transform:none;transform-origin:left;text-align:left;text-wrap:balance;max-width:min(41vw,440px)}
+}
+@media(max-width:560px) and (orientation:portrait){
+  body:not(.coached,.prestart) #bearing{top:80px;left:8px;transform:none;max-width:calc(100% - 132px);
+    padding:4px 8px;font-size:14px;text-wrap:balance}
+  .touch.auto-balance:not(.lesson,.coached) #message{left:10px;transform:none;transform-origin:left;
+    bottom:calc(var(--tiller-h) + 36px);max-width:calc((100% - var(--rope-w) - 26px) / 1.09)}
+}
+@media(min-width:500px) and (max-height:550px) and (orientation:landscape){
+  body:not(.coached,.prestart) #bearing{left:calc(25% + 12px);max-width:calc(50% - 40px)}
+}
+@media(min-width:500px) and (max-width:660px) and (max-height:420px){
+  body:not(.coached,.prestart) #bearing{font-size:14px;padding:4px 7px;left:25%;max-width:calc(50% - 12px)}
+  #wind-note{max-width:calc(50% - 112px);white-space:normal;top:56px;font-size:12px;text-align:center}
+  .touch.auto-balance:not(.lesson,.coached) #minimap{top:91px}
+  .touch.auto-balance:not(.lesson,.coached) #message{padding:4px 9px;line-height:1.16;bottom:calc(var(--tiller-h) + var(--helm-bottom) + 8px)}
+  #countdown{top:55px}
+}
+
 /* The key hints show to a new sailor, then get out of the way. A lit key or the pause card brings them back. */
 body.simple:is(.underway,.keys-known) #controls{opacity:0}
 body.simple:is(.underway,.keys-known) .sheet-end .word{display:none}
 body.simple #controls:has(.lit),body.simple:has(#options[open]) #controls{opacity:1}
 body.simple:has(#options[open]) .sheet-end .word{display:inline}
+
+/* Keep the middle clear at a crowded mark. Lit keys sit under the chart,
+   leaving the lower left for the turn instruction. */
+@media(min-width:951px) and (min-height:551px){
+  body.simple.keys-known.prestart:not(.touch,.coached) #controls:has(.lit){
+    left:16px;transform:none;flex-direction:column;gap:8px;bottom:calc(137 * var(--u))}
+  body.simple.keys-known.prestart:not(.touch,.coached) #controls:has(.lit) .card+.card{border:0}
+  body.simple:is(.underway,.keys-known):not(.touch,.coached) #message{
+    left:16px;transform:none;text-align:left;bottom:calc(28 * var(--u));max-width:min(33vw,calc(440 * var(--u)));
+    text-wrap:balance;padding:calc(9 * var(--u)) calc(15 * var(--u))}
+}
 
 /* The replay's panels are instruments too. */
 body #review :is(button,select){background:#ffffff17;color:var(--text);border-color:var(--line)}

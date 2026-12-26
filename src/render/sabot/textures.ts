@@ -22,7 +22,7 @@ export function finish(canvas: HTMLCanvasElement): Texture {
 }
 
 // ── Hull atlas ───────────────────────────────────────────────────────────────
-// 2048 × 1024. Rows from the top: starboard topsides, port topsides, timber grain, plain white.
+// 2048 × 1024. The bottom quarter holds grain, the sponge and the transom.
 export const ATLAS_W = 2048;
 export const ATLAS_H = 1024;
 export const STRIP_H = 384;
@@ -46,9 +46,9 @@ const rect = (y: number, height: number, margin: number): UvRect => ({
 export const ATLAS = {
   starboard: rect(0, STRIP_H, 2),
   port: rect(STRIP_H, STRIP_H, 2),
-  timber: rect(TIMBER_Y, TIMBER_H, 8),
-  // The registration occupies the otherwise unused right end of the white strip.
-  stern: { u0: 1600 / ATLAS_W, u1: 1780 / ATLAS_W, v0: 2 / ATLAS_H, v1: 62 / ATLAS_H },
+  timber: { ...rect(TIMBER_Y, TIMBER_H, 8), u1: .5 },
+  sponge: { ...rect(800, 160, 5), u0: 1072 / ATLAS_W, u1: 1222 / ATLAS_W },
+  stern: { ...rect(776, 240, 0), u0: 1280 / ATLAS_W, u1: 2000 / ATLAS_W },
   white: { u0: 0.02, u1: 0.03, v0: 0.01, v1: 0.02 } as UvRect,
 };
 
@@ -230,7 +230,21 @@ export function hullAtlas(tomtom: boolean, study = false): Texture {
     drawLiveryStrip(ctx, 0, true, study);
     drawLiveryStrip(ctx, STRIP_H, false, study);
     if (study) {
-      ctx.translate(1600, 962);
+      // The helm can see these marks from a metre away. Leave a gutter so
+      // the transom stays white when the atlas is sampled at a distance.
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(1040, TIMBER_Y, ATLAS_W - 1040, ATLAS_H - TIMBER_Y);
+      const pore = seeded(88);
+      for (let i = 0; i < 1850; i++) {
+        const x = 1066 + 162 * pore(), y = 800 + 160 * pore();
+        const size = .46 + 1.7 * pore() ** 4;
+        ctx.fillStyle = "rgba(106,63,16,.44)";
+        ctx.beginPath();
+        ctx.ellipse(x, y, size, size * .84, pore() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.translate(1280, 776);
+      ctx.scale(4, 4);
       ctx.fillStyle = "#10233f";
       ctx.beginPath();
       ctx.moveTo(104, 9);
@@ -558,7 +572,7 @@ export function sailTexture(art: SailArt): Texture {
       }
     }
 
-    // Sailmaker's badge by the tack.
+    // The stitched border passes through both faces. Each side gets its own print.
     place(0.19, 0.2, 0, () => {
       ctx.fillStyle = "#f7f8f9";
       ctx.strokeStyle = "#27427e";
@@ -567,14 +581,20 @@ export function sailTexture(art: SailArt): Texture {
       ctx.arc(0, 0, 30, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = "#27427e";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.font = '900 24px "Helvetica Neue", Arial, sans-serif';
-      ctx.fillText("MC", 0, -6);
-      ctx.font = '700 11px "Helvetica Neue", Arial, sans-serif';
-      ctx.fillText("SAILS", 0, 13);
     });
+    for (const [port, { context }] of faces.entries()) {
+      context.save();
+      context.translate(X(.19) / 2, Y(.2) / 2);
+      context.scale((port ? -1 : 1) * ppmX / 1000, ppmY / 1000);
+      context.fillStyle = "#27427e";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.font = '900 27px "Helvetica Neue", Arial, sans-serif';
+      context.fillText("MC", 0, -6);
+      context.font = '800 12px "Helvetica Neue", Arial, sans-serif';
+      context.fillText("SAILS", 0, 13);
+      context.restore();
+    }
   }
   return done();
 }

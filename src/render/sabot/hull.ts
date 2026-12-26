@@ -6,6 +6,7 @@ import {
 } from "three";
 import type { ClubRig } from "../../sim/fleet";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
   BOARD_Z, BOOM_LEN, BOOM_RADIUS, BOOM_Y, BOW_Z, EXTENSION_LEN, LOA, MAST_FOOT,
   MAST_TOP, MAST_Z, RUDDER_Z, SAIL, TILLER_LEN, TILLER_Y, lerp, smoothstep,
@@ -72,7 +73,7 @@ function halfWidthAt(points: [number, number][], y: number) {
 // ── Geometry helpers ─────────────────────────────────────────────────────────
 
 /** Indexed grid surface; fn returns [x, y, z, u, v] for each vertex. */
-function grid(rows: number, cols: number, fn: (r: number, c: number) => number[]) {
+function grid(rows: number, cols: number, fn: (r: number, c: number) => number[], reverse = false) {
   const position: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
@@ -86,7 +87,17 @@ function grid(rows: number, cols: number, fn: (r: number, c: number) => number[]
   for (let r = 0; r < rows - 1; r++) {
     for (let c = 0; c < cols - 1; c++) {
       const a = r * cols + c;
-      index.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
+      // A closing board starts at a point on the keel. Only the second triangle
+      // has area there. The first would contribute a zero normal to the atlas.
+      if (cols === 2 && r === 0 && position[0] === position[3] && position[1] === position[4] && position[2] === position[5]) {
+        if (reverse) index.push(a + 1, a + cols + 1, a + cols);
+        else index.push(a + 1, a + cols, a + cols + 1);
+        continue;
+      }
+      // The shadow map offsets along the vertex normals even on double-sided
+      // paint. Keep them pointing out of the moulding on both halves of a pair.
+      if (reverse) index.push(a, a + 1, a + cols, a + 1, a + cols + 1, a + cols);
+      else index.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
     }
   }
   const geometry = new BufferGeometry();
@@ -284,7 +295,7 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
         const v = c / strips;
         const [x, y] = curved ? topside(t, v) : section(t)[3 + c];
         return [side * x, y, zAt(t, y), side > 0 ? 1 - t : t, v];
-      }),
+      }, side > 0),
       hullColour, undefined, side > 0 ? ATLAS.starboard : ATLAS.port,
     );
   }
@@ -295,7 +306,7 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
       const t = r / stations;
       const [x, y] = section(t)[across[c]];
       return [(c < 3 ? -1 : 1) * x, y, zAt(t, y)];
-    }),
+    }, true),
     hullColour,
   );
   // Bow board and transom close the ends.
@@ -306,7 +317,7 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
         const across = (c ? 1 : -1) * x;
         if (!study || t === 0) return [across, y, zAt(t, y)];
         return [across, y, zAt(t, y), .5 + across / (2 * beam(t)), (y - keel(t)) / (sheer(t) - keel(t))];
-      }),
+      }, t === 1),
       hullColour, undefined, study && t === 1 ? ATLAS.stern : ATLAS.white,
     );
   }
@@ -337,7 +348,7 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
     const rows: [number, number][] = points.filter(([, y]) => y < top);
     rows.push([halfWidthAt(points, top), top]);
     painted.add(
-      grid(rows.length, 2, (r, c) => [(c ? 1 : -1) * rows[r][0], rows[r][1], zAt(t, rows[r][1])]),
+      grid(rows.length, 2, (r, c) => [(c ? 1 : -1) * rows[r][0], rows[r][1], zAt(t, rows[r][1])], t === DECK_T),
       colour,
     );
   };
@@ -353,7 +364,7 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
         const t = TANK_T + (1 - TANK_T) * r / 8;
         const y = tankTop + (sheer(t) - tankTop) * c / 2;
         return [side * halfWidthAt(section(t, SHELL), y), y, zAt(t, y)];
-      }), GRP_INSIDE);
+      }, side < 0), GRP_INSIDE);
     }
     painted.add(grid(3, 2, (r, c) => {
       const y = tankTop + (sheer(1) - tankTop) * r / 2;
@@ -387,7 +398,7 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
         const t = r / stations;
         const S = sheer(t);
         return [side * (beam(t) + rail[c][0]), S + rail[c][1], zAt(t, S), t * 6, c / (rail.length - 1)];
-      }),
+      }, side < 0),
       railColour, undefined, railMap,
     );
   }
@@ -398,7 +409,7 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
         const t = r / stations;
         const [x, y] = [[.02, -.003], [.027, -.006], [.027, -.013], [.019, -.017]][c];
         return [side * (beam(t) + x), sheer(t) + y, zAt(t, sheer(t))];
-      }),
+      }, side < 0),
       0x4b5058,
     );
   }
@@ -455,10 +466,15 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
 
   // Yellow sponge on the foredeck and the yellow bow line draped along the port bow.
   const deckY = (z: number) => sheer(stationAt(z)) + 0.008;
-  soft.add(
-    new BoxGeometry(0.17, 0.075, 0.12, 2, 2, 2), 0xf4d23a,
-    at(-0.13, deckY(-1.03) + 0.036, -1.03).multiply(new Matrix4().makeRotationY(0.4)),
-  );
+  const sponge = new RoundedBoxGeometry(.17, .069, .12, study ? 3 : 1, .018);
+  const foam = sponge.attributes.position;
+  for (let i = 0; i < foam.count; i++) {
+    const x = foam.getX(i), y = foam.getY(i), z = foam.getZ(i);
+    // Slightly compressed at one end, following the slope of the deck.
+    foam.setY(i, y - .08 * z - .007 * (y + .035) / .07 * Math.sin(x * 34 + z * 17));
+  }
+  soft.add(sponge, 0xf0b431, at(-.13, deckY(-1.03) + .033, -1.03)
+    .multiply(new Matrix4().makeRotationY(.4)), study ? ATLAS.sponge : ATLAS.white);
   const outside = (z: number, drop: number): [number, number, number] => {
     const t = stationAt(z);
     return [-(beam(t) + 0.03), sheer(t) - drop, z];
@@ -481,9 +497,16 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
     ),
     YELLOW,
   );
-  // A coil of the same line stowed by the mast.
-  soft.add(new TorusGeometry(0.07, 0.009, 6, 20).rotateX(Math.PI / 2), YELLOW, at(0.14, deckY(-0.82) + 0.006, -0.82));
-  soft.add(new TorusGeometry(0.058, 0.009, 6, 20).rotateX(Math.PI / 2), YELLOW, at(0.146, deckY(-0.82) + 0.02, -0.815));
+  // The painter runs from the bow eye to a loose coil beside the mast.
+  const line: [number, number, number][] = [[0, sheer(0) + .02, BOW_Z - .01],
+    [.072, deckY(-1.08) + .012, -1.08], [.165, deckY(-1.005) + .008, -1.005]];
+  for (let i = 0; i <= 28; i++) {
+    const a = .38 + i * Math.PI / 4, r = .082 - .00155 * i;
+    const z = -.85 - r * (1.29 + .08 * Math.sin(a * 2)) * Math.cos(a);
+    line.push([.15 + r * Math.sin(a), deckY(z) + .007 + i * .0011, z]);
+  }
+  line.push([.099, deckY(-.797) + .036, -.797], [.071, deckY(-.75) + .013, -.75]);
+  soft.add(tube(line, .0075, study ? 100 : 46, study ? 7 : 5), 0xf3bd21);
   // Hiking strap: webbing along the centreline from under the thwart to the stern tank, clear of the floor
   // so the sailor's feet hook under it.
   const strapStart = soft.vertices;

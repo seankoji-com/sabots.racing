@@ -1,6 +1,6 @@
 // The home screen's boat sailing down the river, sailors who move with the boat under them, and waves breaking on hulls.
 import { readFileSync } from "node:fs";
-import { Vector3 } from "three";
+import { Vector3, Vector4 } from "three";
 import { describe, expect, it } from "vitest";
 import { createCruise, CRUISE_REACH, CRUISE_SPEED } from "../src/cruise";
 import { parseEnvironment, type Manifest } from "../src/render/environment/data";
@@ -11,6 +11,7 @@ import { SailorRig } from "../src/render/sabot/sailor-rig";
 import { Sway, SWAY_LIMIT, type DeckMotion } from "../src/render/sabot/sailor-sway";
 import { createSlaps } from "../src/render/water/slap";
 import { createChop, FOLD_GAIN } from "../src/render/water/surface";
+import { RIDGE, ridgeHeight, washLift } from "../src/render/water/wash";
 import { createRace, stepRace, TICK } from "../src/sim/race";
 import { gearPoints, measures, sheetFor, skeleton } from "./helpers/sailor-harness";
 
@@ -179,6 +180,34 @@ describe("the slope a hull rides", () => {
 });
 
 describe("waves breaking on a hull", () => {
+  it("carries the boat smoothly across the centre of the propeller wash", () => {
+    const motor = new Vector4(0, 0, 0, 1);
+    let peak = 0, step = 0;
+    for (let back = 0; back < 20; back += 0.05) {
+      const port = washLift(motor, -0.001, -back, 4);
+      const starboard = washLift(motor, 0.001, -back, 4);
+      peak = Math.max(peak, port, starboard);
+      step = Math.max(step, Math.abs(port - starboard));
+    }
+    expect(peak).toBeGreaterThan(0.15);
+    expect(step).toBeLessThan(0.001);
+  });
+
+  it("rides the full wash nearby and leaves distant crests to the light on their faces", () => {
+    expect(ridgeHeight(0, 0)).toBe(0);
+    expect(ridgeHeight(16, 1)).toBe(RIDGE);
+    expect(ridgeHeight(16, 0.25)).toBeCloseTo(RIDGE * 0.15625);
+    let last = RIDGE;
+    for (let r = 16; r <= 25; r += 0.125) {
+      const lift = ridgeHeight(r, 1);
+      expect(lift).toBeLessThanOrEqual(last);
+      expect(last - lift).toBeLessThan(0.01);
+      last = lift;
+    }
+    expect(last).toBe(0);
+    expect(ridgeHeight(100, 1)).toBe(0);
+  });
+
   const watch = (wind: number, seconds: number, from = 30) => {
     const chop = createChop("high");
     chop.setWind(from, wind);

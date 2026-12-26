@@ -4,7 +4,7 @@ import { createRace, stepRace, TICK } from "../src/sim/race";
 import { fleetInput } from "../src/sim/pilot";
 import { SLOPE, stepTraffic, washAt, type Pass } from "../src/sim/wash";
 import { MomentLog } from "../src/replay/moments";
-import { coachingTip } from "../src/hud";
+import { coachingTip, raceAdvice } from "../src/hud";
 
 it("teaches a small left turn to earn the first star instead of giving it for drifting straight", () => {
   for (const steer of [false, true]) {
@@ -47,6 +47,48 @@ it("sails the sprint on keyboard inputs, crosses two wakes and finishes without 
   expect(moments.list().map(m => m.label).filter(label => /mark|wash/.test(label))).toEqual([
     "Speedboat wash", "Top mark", "Reach mark", "Cruiser wash", "Bottom mark",
   ]);
+});
+
+it("warns before the bow reaches the Sabot and gives one steering cue for the wake", () => {
+  const race = createRace({ course: SPRINT, wrecks: true });
+  race.countdown = 0;
+  race.boat.phase = 1;
+  race.boat.leg = 2;
+  const pass: Pass = { x: 60, z: -60, heading: 0, stern: 4.5, age: 3, speed: 6.4,
+    seen: false, clean: false, kind: "Cruiser", leg: 2 };
+  race.pass = pass;
+  // Still well outside the cruiser's track, but about to sail across it.
+  Object.assign(race.boat, { x: 53, z: -34, speed: 2, heading: 125, leeway: 0 });
+  expect(raceAdvice(race)).toMatchObject({ bearing: "Cruiser crossing!", line: expect.stringContaining("bow") });
+  // Turn away, or let the cruiser go by. The danger must clear immediately.
+  race.boat.heading = 235;
+  expect(coachingTip(race)).not.toContain("its bow");
+  race.boat.heading = 135;
+  pass.z = -23;
+  expect(raceAdvice(race)).toMatchObject({ bearing: "← Left · port", line: expect.stringContaining("little left") });
+  race.boat.heading = 110;
+  expect(raceAdvice(race)).toMatchObject({ bearing: "Centre the rudder" });
+  race.boat.recover = 3;
+  expect(coachingTip(race)).not.toContain("ride the waves");
+});
+
+it("keeps the course arrow when the wake will fade out before it reaches the boat", () => {
+  const race = createRace({ course: SPRINT });
+  race.countdown = 0;
+  Object.assign(race.boat, { x: 36, z: -34, speed: 2, heading: 135, leeway: 0, phase: 1, leg: 2 });
+  const pass: Pass = { x: 60, z: -23, heading: 0, stern: 4.5, age: 7, speed: 6.4,
+    seen: false, clean: false, kind: "Cruiser", leg: 2 };
+  race.pass = pass;
+  // Same cruiser and angle as above, but too far to port. She passes well clear.
+  expect(typeof raceAdvice(race)).toBe("string");
+  // The boat is now nearer the track but beyond the end of the trailing V.
+  race.boat.x = 53;
+  pass.z = 30;
+  expect(typeof raceAdvice(race)).toBe("string");
+  // A crossing that would be in range if the cruiser weren't about to leave.
+  pass.z = -23;
+  pass.age = 5 + 76 / pass.speed - 0.2;
+  expect(typeof raceAdvice(race)).toBe("string");
 });
 
 it("only the trailing V rocks a boat, and turning its bow into a crest keeps more speed", () => {

@@ -1,56 +1,15 @@
-import { InstancedMesh, MeshBasicMaterial, Object3D, SphereGeometry, Vector3, type Camera, type Group, type Scene } from "three";
+import type { Camera, Group, Scene } from "three";
 import { ROWING_LANES, rowingPose } from "../sim/rowers";
 import { type Pass } from "../sim/wash";
 import { cruiser } from "./craft/cruiser";
 import { riverCat } from "./craft/rivercat";
 import { createSculls } from "./craft/sculls";
+import type { SurfaceImpact } from "./water";
 import { speedboat } from "./craft/speedboat";
-import { MeshBuilder, sceneryMaterial } from "./environment/build";
+import { jellyfish } from "./jellyfish";
 import { toWorld, yawFor } from "./frame";
 
 export { ROWING_LANES, rowingPose };
-
-// Translucent bells with four pale rings, seen through the top of the water.
-function jellyfish(scene: Scene) {
-  const bells = new InstancedMesh(new SphereGeometry(1,12,6), new MeshBasicMaterial({
-    color: 0x64807c, transparent: true, opacity: .22, depthWrite: false,
-  }), 96);
-  const rings = new MeshBuilder();
-  for (let lobe = 0; lobe < 4; lobe++) {
-    const a = lobe * Math.PI / 2;
-    const point = (i: number, r: number) => new Vector3(.32*Math.cos(a)+r*Math.cos(i*Math.PI/5),.93,.32*Math.sin(a)+r*Math.sin(i*Math.PI/5));
-    for (let i = 0; i < 10; i++) rings.quad(point(i,.15),point(i,.25),point(i+1,.25),point(i+1,.15),0x9db8ae);
-  }
-  const rim = sceneryMaterial({ doubleSided: true });
-  rim.transparent = true;
-  rim.opacity = .2;
-  rim.depthWrite = false;
-  rim.forceSinglePass = true;
-  const petals = new InstancedMesh(rings.build(), rim, bells.count);
-  bells.userData.noReflect = true;
-  petals.userData.noReflect = true;
-  scene.add(bells, petals);
-  const pose = new Object3D();
-  return (time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }) => {
-    bells.visible = petals.visible = visible;
-    if (!visible) return;
-    let count = 0;
-    for (let i=0; i<96; i++) {
-      const x = (i*47 % 138)-35 + 1.3*Math.sin(time*.16+i);
-      const z = (i*71 % 103)-74 + Math.cos(time*.19+i);
-      if ((x-boat.x)**2 + (z-boat.z)**2 > 32**2) continue;
-      const r = .19 + .055*Math.sin(i*13) + .022*Math.sin(time*3+i);
-      toWorld(x,z,height(x,z,time)-.024,pose.position);
-      pose.scale.set(r,.1,r);
-      pose.updateMatrix();
-      bells.setMatrixAt(count,pose.matrix);
-      petals.setMatrixAt(count++,pose.matrix);
-    }
-    bells.count = petals.count = count;
-    bells.frustumCulled = petals.frustumCulled = false;
-    bells.instanceMatrix.needsUpdate = petals.instanceMatrix.needsUpdate = true;
-  };
-}
 
 const YARD = { Speedboat: speedboat, Cruiser: cruiser, RiverCat: riverCat };
 const KINDS = Object.keys(YARD) as Pass["kind"][];
@@ -75,8 +34,8 @@ export function createTraffic(scene: Scene, added: (boat: Group) => void = () =>
         if (!boats[kind]) launch(kind);
       }
     },
-    update(pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }, rowerTime = time, camera?: Camera) {
-      row(rowerTime, visible, camera);
+    update(pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }, rowerTime = time, camera?: Camera, impacts?: SurfaceImpact[]) {
+      row(rowerTime, visible, camera, height, time, impacts);
       drift(time,height,visible,boat);
       const hull = pass && (boats[pass.kind] ?? launch(pass.kind));
       for (const kind of KINDS) {

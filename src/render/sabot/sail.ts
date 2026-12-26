@@ -17,7 +17,7 @@ export interface SailOptions {
   texture: Texture;
   opaqueNumbers?: boolean;
   /** A rival's sail: thinned where it stands between the camera and the player's boat. */
-  rival?: boolean;
+  sightline?: Vector3;
   /** Creases, weave and the far side's ink showing through; left out on low quality. */
   creases?: boolean;
   /** Columns along the chord and rows up the luff. */
@@ -29,7 +29,7 @@ export interface SailOptions {
 
 /** Sailcloth: nearly opaque, glowing where the sun is behind it, creased along the lines its load runs. */
 export function sailMaterial(
-  texture: Texture, showThrough = 0.13, study = false, load = { value: 0.6 }, creases = true,
+  texture: Texture, showThrough = 0.13, study = false, load = { value: 0.6 }, creases = true, sightline?: Vector3,
 ) {
   const material = new MeshStandardMaterial({
     map: texture,
@@ -52,6 +52,18 @@ export function sailMaterial(
     shader.uniforms.sailLoad = load;
     shader.fragmentShader = "uniform sampler2D sailInk;\nuniform float showThrough;\nuniform float sailLoad;\n"
       + shader.fragmentShader;
+    if (sightline) {
+      // Project each bit of cloth onto the plane through the player's
+      // cockpit. Only thin the part between the lens and the skipper.
+      shader.uniforms.helmAt = { value: sightline };
+      shader.fragmentShader = "uniform vec3 helmAt;\n" + shader.fragmentShader.replace("#include <opaque_fragment>", `
+        vec3 helm = (viewMatrix * vec4(helmAt + vec3(0., .58, 0.), 1.)).xyz;
+        float ahead = smoothstep(.08, .89, -helm.z - vViewPosition.z);
+        vec2 gap = helm.xy - vViewPosition.xy * (helm.z / max(.01, vViewPosition.z));
+        float across = length(gap * vec2(1., .89));
+        diffuseColor.a *= 1. - .953 * ahead * (1. - smoothstep(1.12, 2.42, across));
+        #include <opaque_fragment>`);
+    }
     if (ink) {
       // The front face of the mesh is the one seen from port, whose ink is on the right half of the sheet.
       shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
@@ -104,7 +116,7 @@ export function sailMaterial(
       #endif`,
     );
   };
-  material.customProgramCacheKey = () => "sabot-sail" + (ink ? "-ink" : "") + (creases ? "" : "-plain");
+  material.customProgramCacheKey = () => "sabot-sail" + (ink ? "-ink" : "") + (creases ? "" : "-plain") + (sightline ? "-rival" : "");
   return material;
 }
 
@@ -144,6 +156,7 @@ export class Sail {
   private readonly flogEnvelope: Float32Array;
   private readonly chords: Float32Array;
   private readonly depth: Float32Array;
+  private readonly slack: Float32Array;
   // Smoothed state.
   private side = 0;
   private fill = 0.5;
@@ -174,17 +187,21 @@ export class Sail {
     this.flogEnvelope = new Float32Array(columns + 1);
     this.chords = new Float32Array(rows + 1);
     this.depth = new Float32Array(rows + 1);
+    this.slack = new Float32Array(rows + 1);
     for (let i = 0; i <= columns; i++) {
       // Slightly closer spacing near the luff, where the cloth curves and luffs most.
       const u = (i / columns) ** 1.15;
       this.us[i] = u;
       this.camber[i] = Math.sin(Math.PI * u ** 0.72); // deepest about 40% back from the luff
-      this.luffEnvelope[i] = Math.sin(Math.PI * Math.min(1, u / 0.6)) * (1 - 0.5 * u);
+      this.luffEnvelope[i] = Math.sin(Math.PI * Math.min(1, u / 0.64)) ** 1.55 * (1 - 0.5 * u);
       this.flogEnvelope[i] = u ** 1.2;
     }
     for (let j = 0; j <= rows; j++) {
       const v = j / rows;
       this.chords[j] = sailChord(v);
+      // The boom holds the foot. The narrowing cloth and top batten leave little
+      // play at the head. Ease into both restraints without a crease at either end.
+      this.slack[j] = (1 - Math.exp(-78 * v * v)) * (1 - Math.exp(-23 * (1 - v) ** 2));
       // The foot's bolt rope is held straight in the boom's groove, but the soft panel above it is free to
       // belly out: the cloth leaves the boom on the centreline and is already near full depth a hand's width up.
       const shelf = Math.min(1, v / FOOT_SHELF);
@@ -214,8 +231,10 @@ export class Sail {
     // Fixed, generous bounds: cheaper than recomputing them every frame.
     this.geometry.boundingSphere = new Sphere(new Vector3(0, SAIL.tackY + SAIL.luff / 2, SAIL.foot / 2), 2.4);
     this.mesh = new Mesh(this.geometry,
-      sailMaterial(options.texture, options.opaqueNumbers ? 0 : 0.13, options.study, this.load, options.creases));
+      sailMaterial(options.texture, options.opaqueNumbers ? 0 : 0.13, options.study, this.load, options.creases, options.sightline));
     this.mesh.castShadow = true;
+    // Keep every sail in one depth-sorted group. A fixed order between
+    // boats would erase distant cloth behind a nearer transparent window.
     this.mesh.renderOrder = 5;
 
     if (this.mode !== "none") {
@@ -232,7 +251,11 @@ export class Sail {
       const tellIndex: number[] = [];
       this.telltales.forEach((tell, t) => {
         const rgb = tell.face < 0 ? [1, 0.012, 0.03] : [0, 0.56, 0.22];
-        for (let n = 0; n < TELL_NODES * 2; n++) colour.set(rgb, (t * TELL_NODES * 2 + n) * 3);
+        for (let n = 0; n < TELL_NODES * 2; n++) {
+          // The glued end is darker. Catch a little light along one edge.
+          const light = n < 2 ? .56 : n % 2 ? .79 : 1;
+          colour.set(rgb.map(c => c * light), (t * TELL_NODES * 2 + n) * 3);
+        }
         for (let n = 0; n < TELL_NODES - 1; n++) {
           const a = t * TELL_NODES * 2 + n * 2;
           tellIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
@@ -310,8 +333,7 @@ export class Sail {
       const angle = twist * v ** 1.3;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
-      // The foot is held in the boom's groove, so the flutter builds from nothing there.
-      const free = Math.min(1, v / 0.15);
+      const free = this.slack[j];
       const luffRow = luffAmp * free * (0.7 + 0.3 * Math.sin(t2 + 11 * v));
       const flogRow = flogAmp * free;
       const y = SAIL.tackY + v * SAIL.luff;
@@ -319,9 +341,11 @@ export class Sail {
         const along = us[i] * chord;
         // Confine travelling folds to the panel, leaving the foot and mast fixed.
         let x = camber[i] * (belly + ripple * depth[j] * us[i] * Math.sin(t3 - 10 * us[i] - 4 * v));
-        if (luffRow > 1e-4) x += luffRow * luffEnvelope[i] * Math.sin(t1 - 9 * along + 5.3 * v);
+        if (luffRow > 1e-4) x += 0.76 * luffRow * luffEnvelope[i] * Math.sin(t1 - 7 * along + 3.5 * v);
         if (flogRow > 1e-4) {
-          x += flogRow * flogEnvelope[i] * (Math.sin(t3 - 6.5 * along + 3.1 * v) + 0.45 * Math.sin(t4 - 13 * along - 4 * v));
+          // A broad travelling fold followed by a much shallower ripple. Both
+          // have to read as cloth even when the viewer looks edge-on up the boom.
+          x += flogRow * flogEnvelope[i] * (0.83 * Math.sin(t3 - 5.3 * along + 2 * v) + 0.2 * Math.sin(t4 - 9.4 * along - 2.8 * v));
         }
         position[k] = x * cos + along * sin;
         position[k + 1] = y;
@@ -375,7 +399,9 @@ export class Sail {
       let pz = position[a + 2] + nz * 0.012;
       let o = t * TELL_NODES * 6;
       for (let n = 0; n < TELL_NODES; n++) {
-        const wave = tell.flutter * Math.sin(time * 17 + tell.phase - n * 1.15) * (n / (TELL_NODES - 1));
+        const u = n / (TELL_NODES - 1);
+        const phi = time * (15.2 + 1.7 * tell.face) + tell.phase - n * 1.52;
+        const wave = tell.flutter * u * (Math.sin(phi) + .41 * Math.sin(1.53 * phi - .96 * n));
         const angle = tell.droop + wave;
         const cos = Math.cos(angle);
         const sin = Math.sin(angle);
@@ -384,10 +410,12 @@ export class Sail {
         const dy = ty * cos - sin;
         const dz = tz * cos;
         // Ribbon width lies in the sail's surface, square to the yarn.
-        const width = TELL_HALF_WIDTH * this.yarnScale;
-        const wx = -sin * tx * width;
+        const taper = 1 - .48 * u * u;
+        const twist = 1 - .21 * u * Math.sin(phi + .46) * Math.min(1, 5 * tell.flutter);
+        const width = TELL_HALF_WIDTH * this.yarnScale * taper * twist;
+        const wx = sin * tx * width;
         const wy = cos * width;
-        const wz = -sin * tz * width;
+        const wz = sin * tz * width;
         const sway = wave * 0.012 * n;
         out[o] = px + wx + nx * sway;
         out[o + 1] = py + wy;

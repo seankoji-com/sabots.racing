@@ -164,7 +164,10 @@ export function createTerrain(data: EnvironmentData, quality: Quality, lighting:
     const kind = packed & 15;
     if (kind === 1 || kind === 8 || kind === 6) base.lerp(BUILT, built * 0.55);
     // Past the range where every tree is drawn, wooded ground takes the colour of its canopy.
-    if (kind === 1 || kind === 2) base.lerp(CANOPY, 0.75 * Math.min(1, Math.max(0, (range - 900) / 900)));
+    if (kind === 1 || kind === 2) {
+      const cover = fine ? (range - 356) / 440 : (range - 900) / 900;
+      base.lerp(CANOPY, .75 * Math.min(1, Math.max(0, cover)));
+    }
     const shade = 0.95 + 0.08 * hash(i, j) + Math.min(0.1, height / 600);
     out.copy(base).multiplyScalar(shade * (1 - (shadows?.[j * nx + i] ?? 0)));
   };

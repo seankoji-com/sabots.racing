@@ -473,9 +473,9 @@ def add_booties(out, src, lay):
 def add_cap(out, lay):
     """Baseball cap, rigid to the head: a six-panel crown, a curved peak and a button."""
     head = {'head': 1.0}
-    n_az = 24
+    n_az = 36
     step = 360.0 / n_az
-    rows = 7
+    rows = 8
     grid = {}
 
     def crown_vertex(i, row):
@@ -507,20 +507,22 @@ def add_cap(out, lay):
         out.poly([crown_vertex(i, rows), inner[i], inner[j], crown_vertex(j, rows)], [layout.swatch_uv('cap_under')] * 4, 'cap')
 
     # Peak: a curved sheet from the front rim, with a top and an underside.
-    span, columns, depth_rows = 62.0, 10, 4
+    # Run the inside edge through the same rim positions, on separate
+    # vertices to keep the sharp fold and the two UV islands.
+    span, columns, depth_rows = 60.0, n_az // 3, 5
     top, under = [], []
     for r in range(depth_rows + 1):
         t = r / depth_rows
         row_top, row_under = [], []
         for c in range(columns + 1):
             az = -span + 2 * span * c / columns
-            base = layout.cap_point(az, layout.cap_rim_el(az, lay), lay)
+            base = out.points[crown_vertex(c - columns // 2, rows)]
             shape = math.cos(math.radians(az) * 90 / span) ** 0.75
             reach = lay['cap_peak'] * shape * t
-            point = base + np.array([math.sin(math.radians(az)) * reach * 0.55, -0.004 - 0.018 * t * t * shape
+            point = base + np.array([math.sin(math.radians(az)) * reach * 0.55, -0.0195 * t * t * shape
                                      - 0.012 * (1 - shape) * t, math.cos(math.radians(az)) * reach + 0.004 * t])
-            row_top.append(out.vertex(point + np.array([0, 0.0025, 0]), head))
-            row_under.append(out.vertex(point - np.array([0, 0.0025, 0]), head))
+            row_top.append(out.vertex(point, head))
+            row_under.append(out.vertex(point - np.array([0, 0.005, 0]), head))
         top.append(row_top)
         under.append(row_under)
     for r in range(depth_rows):
@@ -533,6 +535,9 @@ def add_cap(out, lay):
     edge = [(top[r][0], under[r][0]) for r in range(depth_rows)] + edge + [(top[r][columns], under[r][columns]) for r in range(depth_rows - 1, -1, -1)]
     for (a_top, a_under), (b_top, b_under) in zip(edge[:-1], edge[1:]):
         out.poly([a_top, a_under, b_under, b_top], [layout.swatch_uv('cap_under')] * 4, 'cap')
+
+    for c in range(columns):
+        out.poly([top[0][c], top[0][c + 1], under[0][c + 1], under[0][c]], [layout.swatch_uv('cap_under')] * 4, 'cap')
 
     # Button on top.
     c = layout.cap_point(0, 90, lay)

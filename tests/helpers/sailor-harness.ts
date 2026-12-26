@@ -2,7 +2,8 @@
 // the joints as plain bones, the skin worked out on the CPU, and a race sailed tick by tick with the same
 // tiller and boom points src/render/boat.ts hands the rig.
 import { readFileSync } from "node:fs";
-import { Bone, Matrix4, Object3D, Quaternion, Vector3 } from "three";
+import { Bone, BufferAttribute, Matrix4, Object3D, Quaternion, Skeleton as Skin, SkinnedMesh, Vector3 } from "three";
+import { closeHands } from "../../src/render/sabot/grip";
 import { MAST_FOOT, MAST_Z, RUDDER_MAX, RUDDER_Z, TILLER_LEN, TILLER_Y } from "../../src/render/sabot/dims";
 import {
   beam, BULKHEAD_Z, CENTRE_SHEET, COCKPIT_SOLIDS, foredeckTop, MAST_RADIUS, stationAt, STERN_SHEET, type SheetLayout,
@@ -48,6 +49,36 @@ const skinWeights = new Float32Array(accessorBytes(primitive.attributes.WEIGHTS_
 const inverseBind = new Float32Array(accessorBytes(skin.inverseBindMatrices));
 /** Vertices in the shipped skin. */
 export const VERTICES = bindPositions.length / 3;
+
+// Fit the same surface the loader gives the renderer, before CPU skinning.
+// A joint centre alone can't tell us whether the fingers go through the tiller.
+export const fittedSkin = (() => {
+  const body = new SkinnedMesh();
+  body.geometry
+    .setIndex(new BufferAttribute(new Uint16Array(accessorBytes(primitive.indices)), 1))
+    .setAttribute("position", new BufferAttribute(bindPositions, 3))
+    .setAttribute("uv", new BufferAttribute(new Float32Array(accessorBytes(primitive.attributes.TEXCOORD_0)), 2))
+    .setAttribute("normal", new BufferAttribute(new Float32Array(accessorBytes(primitive.attributes.NORMAL)), 3))
+    .setAttribute("skinIndex", new BufferAttribute(skinJoints, 4))
+    .setAttribute("skinWeight", new BufferAttribute(skinWeights, 4));
+  const bones = skin.joints.map((i) => Object.assign(new Bone(), { name: glb.json.nodes[i].name }));
+  body.skeleton = new Skin(bones, bones.map((_, i) => new Matrix4().fromArray(inverseBind, i * 16)));
+  closeHands(body, measures.hands);
+  return body.geometry;
+})();
+
+/** Surface points from the knuckles out, including all four fingertips. */
+export function fingers(side: "l" | "r") {
+  const joints = new Set(["fingers_", "fingers2_"].map((part) =>
+    skin.joints.findIndex((i) => glb.json.nodes[i].name === part + side)));
+  const result: number[] = [];
+  for (let i = 0; i < VERTICES; i++) {
+    let weight = 0;
+    for (let j = 4 * i; j < 4 * i + 4; j++) if (joints.has(skinJoints[j])) weight += skinWeights[j];
+    if (weight > .5) result.push(i);
+  }
+  return result;
+}
 
 export interface Skeleton {
   root: Object3D;

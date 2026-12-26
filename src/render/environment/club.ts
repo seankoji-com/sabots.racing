@@ -5,6 +5,7 @@
 import { type BufferGeometry, Matrix4, ShapeUtils, TorusGeometry, Vector2, Vector3 } from "three";
 import { cabinLaunch, dinghy, rigPlan, supportRib } from "../craft/club-fleet";
 import type { MeshBuilder } from "./build";
+import { clubLayout } from "./club-layout";
 import {
   boards, bollard, brickwork, concrete, type Face, glazing, ledge, Paint, panel, roundPile, sail, sign, tiles, tone, weatherboards,
 } from "./club-fittings";
@@ -46,27 +47,11 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   const paint = new Paint();
   const { club, wharf } = data.manifest;
 
-  // Local frame: u runs along the long side of the footprint (north/inland is +u, river is -u),
-  // f runs perpendicular toward the shoreline cove (+f is left/west when looking inland from the river).
-  const along = new Vector2(Math.cos(club.angle), Math.sin(club.angle));
-  let front = new Vector2(-along.y, along.x);
-  const reach = club.d / 2 + 7;
-  if (data.ground(club.x + front.x * reach, club.z + front.y * reach) > data.ground(club.x - front.x * reach, club.z - front.y * reach)) {
-    front = front.negate();
-  }
-  // The rigging deck goes at whichever end of the building is over the water (-u in Lane Cove).
-  const end = club.w / 2 + 6;
-  const deckSide = data.ground(club.x + along.x * end, club.z + along.y * end) < data.ground(club.x - along.x * end, club.z - along.y * end) ? 1 : -1;
+  const { along, front, deckSide, deckFront, joinF1, p2F0, p2F1, slipF0, slipF1, stairF } = clubLayout(data);
   const yaw = club.angle;
   const up = new Vector3(0, 1, 0);
   // At the shed the bank swings north-west. Use a second rigid frame so
   // roofs, rails, boats and foundations all follow the same shoreline.
-  const deckFront = club.d / 2 + .9 - .08;
-  const joinF1 = deckFront + 3.2;
-  const p2F0 = joinF1 - .2;
-  const p2F1 = p2F0 + 7.8;
-  const slipF0 = p2F1 + 1.2;
-  const slipF1 = slipF0 + 6.4;
   const p1F0 = slipF1 + .2;
   const p1F1 = p1F0 + 11.4;
   const angleF0 = p1F1 - .3;
@@ -155,7 +140,9 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   glazing(paint, facade, extFrom + 0.45, extFrom + extLen - 0.45, FLOOR + 1.12, FLOOR + 2.5, 4, { seed: 11, fine });
   const porch = -deckSide * (w / 2 - 1.1);
   glazing(paint, facade, porch - 0.7, porch + 0.7, FLOOR + 1.05, FLOOR + 2.35, 2, { seed: 23, fine });
-  sign(paint, facade, "SAILING CLUB", extCentre, FLOOR + 0.24, 0.68, 0.07);
+  // Centre it between the end of the walkway rail and the corner of the building.
+  const railEnd = deckSide * (w * 0.18);
+  sign(paint, facade, "SAILING CLUB", (railEnd + deckSide * w / 2) / 2, FLOOR + 0.24, 0.68, 0.095);
 
   // Orange life ring mounted on the front wall.
   const ringPoint = (k: number, r: number) => {
@@ -173,7 +160,7 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   box(deckSide * (w / 2 + walkW / 2), FLOOR - 0.06, 0, walkW, 0.16, d + walkW * 2, SAFETY_EDGE, SAFETY_YELLOW);
   // White water-side railing along the front walkway where it borders water (leaving launch gap near rigging deck).
   const walkRailU0 = -deckSide * (w / 2);
-  const walkRailU1 = deckSide * (w * 0.18);
+  const walkRailU1 = railEnd;
   const walkRailLen = Math.abs(walkRailU1 - walkRailU0);
   const walkRailMid = (walkRailU0 + walkRailU1) / 2;
   for (const h of [0.5, 1.0]) box(walkRailMid, FLOOR + h, frontFace + walkW + 0.02, walkRailLen, 0.065, 0.065, WHITE);
@@ -286,13 +273,39 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   // ============================================================================
   // 2. CLUBHOUSE RIGGING APRON (elevated deck beside the clubhouse over water)
   // ============================================================================
+  type SailKind = "white" | "red" | "blue" | "green" | "striped" | "skiff";
+  // Cloth and head panel: mostly white dacron, as a club's boats are, each with her own colour aloft.
+  const cloths: Record<SailKind, [number, number]> = {
+    white: [0xecece4, 0xecece4], red: [0xecece4, 0xc8372d], blue: [0xecece4, 0x265c99], green: [0xecece4, 0x2d7a4f],
+    skiff: [0x8d979f, 0x333c46], striped: [0xf0c63a, 0x245aa6],
+  };
+  let racked = 0;
+  /** Puts a boat down with her bow along +u, turned by `deltaYaw`. */
+  const moor = (model: BufferGeometry, u: number, y: number, f: number, deltaYaw: number) => {
+    const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2);
+    builder.graft(model, place.setPosition(at(u, y, f)));
+  };
+  const addDinghy = (u: number, f: number, y: number, deltaYaw: number, kind: SailKind) => {
+    const skiff = kind === "skiff";
+    const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2).setPosition(at(u, y, f));
+    builder.graft(dinghy([], skiff, fine), place);
+    const number = String(1000 + Math.floor(8000 * hash(++racked, 29)));
+    sail(paint, place, rigPlan(skiff), ...cloths[kind], number, u + f, fine);
+    return place;
+  };
+
   const deckLength = 9.2;
   const deckFrom = deckSide * (w / 2 + 0.1);
   const deckCentre = deckFrom + (deckSide * deckLength) / 2;
   const deckDepth = d * 0.8;
   const deckF = frontFace + 0.9 - deckDepth / 2;
+  const deckBoats = [
+    addDinghy(deckFrom + deckSide * 2.2, deckF - 1.6, FLOOR, 0.18, "skiff"),
+    addDinghy(deckFrom + deckSide * 5.6, deckF - 1.2, FLOOR, -0.12, "white"),
+    addDinghy(deckFrom + deckSide * 7.2, deckF + 2.2, FLOOR, 0.35, "striped"),
+  ];
   box(deckCentre, FLOOR - 0.17, deckF, deckLength, 0.24, deckDepth, DARK_TIMBER);
-  boards(paint, (across, along) => at(deckFrom + deckSide * deckLength * along, FLOOR, deckF + deckDepth * (across - 0.5)), Math.round(deckLength / (fine ? 0.3 : 0.6)), 71);
+  boards(paint, (across, along) => at(deckFrom + deckSide * deckLength * along, FLOOR, deckF + deckDepth * (across - 0.5)), Math.round(deckLength / (fine ? 0.3 : 0.6)), 71, deckBoats);
   for (let u = 1.2; u < deckLength; u += 3.2) {
     for (let f = deckF + deckDepth / 2 - 0.5; f > deckF - deckDepth / 2; f -= 3.2) {
       pile(deckFrom + deckSide * u, f, FLOOR - 0.22, 0.3, DARK_TIMBER);
@@ -326,14 +339,14 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   //    Looking inland from river (left -> right):
   //    boatshed -> angled launch area -> long rigging platform -> shallow slip -> second platform -> clubhouse
   // ============================================================================
-  const addPlankedPlatform = (fFrom: number, fTo: number, uFrom: number, uTo: number, y: number) => {
+  const addPlankedPlatform = (fFrom: number, fTo: number, uFrom: number, uTo: number, y: number, boats?: Matrix4[]) => {
     const fMid = (fFrom + fTo) / 2;
     const uMid = (uFrom + uTo) / 2;
     const sf = Math.abs(fTo - fFrom);
     const su = Math.abs(uTo - uFrom);
     // Low timber substructure under weathered boards laid across it.
     box(uMid, y - 0.19, fMid, su - 0.04, 0.28, sf - 0.04, DARK_TIMBER);
-    boards(paint, (across, along) => at(uFrom + (uTo - uFrom) * across, y, fFrom + (fTo - fFrom) * along), Math.round(sf / (fine ? 0.3 : 0.6)), Math.round(sf * 10));
+    boards(paint, (across, along) => at(uFrom + (uTo - uFrom) * across, y, fFrom + (fTo - fFrom) * along), Math.round(sf / (fine ? 0.3 : 0.6)), Math.round(sf * 10), boats);
     // Corner and mid-span timber fender piles (keep water edge open for launching).
     for (const f of [fFrom + 0.5, fMid, fTo - 0.5]) {
       pile(uFrom + 0.35, f, y - 0.05, 0.26, DARK_TIMBER);
@@ -363,7 +376,12 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   // Long low rigging platform running along the shoreline to the left of the slip.
   const p1U0 = deckSide * 10.2;
   const p1U1 = deckSide * 4.2;
-  addPlankedPlatform(p1F0, p1F1, p1U0, p1U1, PLATFORM_Y + 0.02);
+  const readyToLaunch = [
+    addDinghy(p1U1 + deckSide * 2.2, p1F0 + 2.4, PLATFORM_Y + 0.02, -1.42, "blue"),
+    addDinghy(p1U1 + deckSide * 2.6, p1F0 + 5.8, PLATFORM_Y + 0.02, -1.62, "red"),
+    addDinghy(p1U1 + deckSide * 2.1, p1F0 + 9.0, PLATFORM_Y + 0.02, -1.35, "green"),
+  ];
+  addPlankedPlatform(p1F0, p1F1, p1U0, p1U1, PLATFORM_Y + 0.02, readyToLaunch);
   // Step-up join from the shoreline edge behind the long platform to the bank.
   box(p1U1 - deckSide * 1.1, PLATFORM_Y + 0.21, (p1F0 + p1F1) / 2, 2.2, 0.42, p1F1 - p1F0, 0x6e5c46);
   boards(paint, (across, along) => at(p1U1 - deckSide * 2.2 * (1 - across), PLATFORM_Y + 0.48, p1F0 + (p1F1 - p1F0) * along), Math.round((p1F1 - p1F0) / (fine ? 0.3 : 0.6)), 97);
@@ -511,43 +529,41 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
         [0x74593e, 0x94744e, 0xa88a63][(seed * 5) % 3], [0x8d7552, 0xa58c66, 0x6f6a45][(seed * 3) % 3]);
     }
   }
-  // Narrow sandstone/timber stairs climbing the bank behind the launch slip.
-  const stairF = (slipF0 + slipF1) / 2;
-  for (let s = 0; s < 10; s++) {
-    box(slipUTop - deckSide * (0.8 + s * 0.55), 0.55 + s * 0.28, stairF, 0.52, 0.24, 1.35, SANDSTONE, BOARD_SILVER);
+  // The slip meets a ledge just under two metres high. The bank climbs again beyond
+  // it. Bed both flights into that profile, with a level paved landing across the dip.
+  const landing = 1.96;
+  const flight = (start: number, base: number, run: number, rise: number, count: number) => {
+    for (let i = 0; i < count; i++) {
+      const u = -deckSide * (start + run * (i + .5)), top = base + (i + 1) * rise;
+      const sandstone = [SANDSTONE, 0xa99473, 0xb59972, 0xb19b7b][i % 4];
+      box(u, top - .36, stairF, run, .72, 1.4, sandstone, CREAM);
+      if (fine) {
+        // Worn projecting lip with a narrow shadow beneath it.
+        box(u + deckSide * run / 2, top - .046, stairF, .045, .022, 1.41, 0x6c5339);
+        box(u + deckSide * run / 2, top - .018, stairF, .063, .036, 1.42, sandstone, CREAM);
+      }
+    }
+    for (const side of [-1, 1]) {
+      const point = (i: number, h: number) => at(-deckSide * (start + (i + .5) * run), base + (i + 1) * rise + h, stairF + side * .63);
+      for (const i of [0, Math.floor(count / 2), count - 1]) {
+        builder.cylinder(point(i, -.02), .031, .94, STEEL);
+        if (fine) builder.cylinder(point(i, 0), .068, .032, DARK_RAIL);
+      }
+      paint.line(0x939fa1, .034, [point(-.5, .92), point(count - .5, .92)], 2);
+    }
+  };
+  const foot = slipTopY + (slipBotY - slipTopY) * ((2.7 - Math.abs(slipUTop)) / Math.abs(slipUBot - slipUTop));
+  flight(-2.7, foot, .28, (landing - foot) / 9, 9);
+  const start = -2.7 + .28 * 9, end = 6.36, slab = (end - start) / 10;
+  box(-deckSide * (start + end) / 2, landing - .385, stairF, end - start, .73, 1.37, 0x847257);
+  for (let i = 0; i < 10; i++) {
+    box(-deckSide * (start + slab * (i + .5)), landing - .049, stairF, slab - .012, .098, 1.4, 0xa89072, i % 3 ? SANDSTONE : 0xc9b38e);
   }
+  flight(end, landing, .31, .165, 12);
 
   // ============================================================================
-  // 6. STAGED DINGHIES & SKIFFS (8 boats, ../craft/club-fleet.ts)
+  // 6. BOATSHED DINGHIES
   // ============================================================================
-  type SailKind = "white" | "red" | "blue" | "green" | "striped" | "skiff";
-  // Cloth and head panel: mostly white dacron, as a club's boats are, each with her own colour aloft.
-  const cloths: Record<SailKind, [number, number]> = {
-    white: [0xecece4, 0xecece4], red: [0xecece4, 0xc8372d], blue: [0xecece4, 0x265c99], green: [0xecece4, 0x2d7a4f],
-    skiff: [0x8d979f, 0x333c46], striped: [0xf0c63a, 0x245aa6],
-  };
-  let racked = 0;
-  /** Puts a boat down with her bow along +u, turned by `deltaYaw`. */
-  const moor = (model: BufferGeometry, u: number, y: number, f: number, deltaYaw: number) => {
-    const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2);
-    builder.graft(model, place.setPosition(at(u, y, f)));
-  };
-  const addDinghy = (u: number, f: number, y: number, deltaYaw: number, kind: SailKind) => {
-    const skiff = kind === "skiff";
-    moor(dinghy([], skiff, fine), u, y, f, deltaYaw);
-    const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2).setPosition(at(u, y, f));
-    const number = String(1000 + Math.floor(8000 * hash(++racked, 29)));
-    sail(paint, place, rigPlan(skiff), ...cloths[kind], number, u + f, fine);
-  };
-
-  // 3 dinghies/skiffs on the clubhouse rigging deck
-  addDinghy(deckFrom + deckSide * 2.2, deckF - 1.6, FLOOR, 0.18, "skiff");
-  addDinghy(deckFrom + deckSide * 5.6, deckF - 1.2, FLOOR, -0.12, "white");
-  addDinghy(deckFrom + deckSide * 7.2, deckF + 2.2, FLOOR, 0.35, "striped");
-  // 3 dinghies on the long shoreline rigging platform
-  addDinghy(p1U1 + deckSide * 2.2, p1F0 + 2.4, PLATFORM_Y + 0.02, -1.42, "blue");
-  addDinghy(p1U1 + deckSide * 2.6, p1F0 + 5.8, PLATFORM_Y + 0.02, -1.62, "red");
-  addDinghy(p1U1 + deckSide * 2.1, p1F0 + 9.0, PLATFORM_Y + 0.02, -1.35, "green");
   // 2 dinghies/skiffs on the boatshed charcoal grating staging apron
   addDinghy(shedRiverU + deckSide * 2.4, shedF0 + 3.2, SHED_FLOOR, 1.48, "skiff");
   addDinghy(shedRiverU + deckSide * 2.5, shedF0 + 8.6, SHED_FLOOR, 1.66, "white");

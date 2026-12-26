@@ -1,23 +1,14 @@
-// Silver gulls wheeling over the river: the only living things on the water besides the sailors.
+// Silver gulls wheeling over the river.
 // All the birds are one mesh whose points are moved on the CPU each frame, so they cost a single draw call.
-import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, MeshLambertMaterial, Vector3, type Scene } from "three";
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Euler, MathUtils, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Scene } from "three";
 import { toWorld } from "./frame";
+import { SHOULDER, silverGull, WING } from "./silver-gull";
+import { dimSkyLight } from "./sabot/skylight";
 
 /** One bird's place in the air at a moment, in sim coordinates: metres east, north and up, and its compass heading. */
-export interface GullPose { x: number; z: number; y: number; heading: number; bank: number; flap: number }
+export interface GullPose { x: number; z: number; y: number; heading: number; bank: number; flap: number; recovery: number }
 
 const BIRDS = 6;
-/** Half the wingspan in metres. A silver gull spans about 0.95 m; drawn half as big again, it reads from a dinghy. */
-const WING = 0.74;
-/** Rings along the body and points round each; ribs along each wing and points across each. */
-const RINGS = 9, ROUND = 8, RIBS = 7, CHORD = 3;
-const BODY = RINGS * ROUND, POINTS = BODY + 2 * RIBS * CHORD;
-/** The body from the tip of the bill to the end of the tail: how far along, how thick, and how high it rides. */
-const PROFILE = [
-  [0.33, 0.004, -0.006], [0.27, 0.014, 0], [0.24, 0.034, 0.008], [0.19, 0.042, 0.012], [0.12, 0.056, 0.004],
-  [0, 0.07, -0.008], [-0.14, 0.05, -0.004], [-0.24, 0.026, 0.004], [-0.36, 0.05, 0.008],
-] as const;
-
 /**
  * Where gull `index` is at `time` seconds, circling `centre`. Pure, and a function of time alone: a replay sees
  * the same birds at the same tick, and a paused game holds them still.
@@ -34,36 +25,30 @@ export function gullPose(index: number, time: number, centre: { x: number; z: nu
   const x = centre.x + Math.sin(time * 0.031 + seed) * drift + Math.sin(angle) * radius;
   const z = centre.z + Math.cos(time * 0.027 + seed * 1.7) * drift + Math.cos(angle) * radius;
   // Low enough to cross the chase camera's view of the far bank, and clear of a Sabot's 3.4 m mast.
-  const y = 5.2 + 2.4 * ((index * 0.71) % 1) + 0.8 * Math.sin(time * 0.23 + seed * 3);
+  const glide = 5.2 + 2.4 * ((index * 0.71) % 1) + 0.8 * Math.sin(time * 0.23 + seed * 3);
   // Flying round a circle clockwise from above, the tangent is the angle plus a quarter turn.
   const heading = ((angle + turn * Math.PI / 2) * 180 / Math.PI % 360 + 360) % 360;
   // A gull flaps a few beats, then glides on set wings.
   const cycle = (time * 0.19 + index * 0.37) % 1;
-  const beating = cycle < 0.42 ? Math.sin(Math.PI * cycle / 0.42) : 0;
-  const flap = beating * Math.sin(time * 15 + seed) * 0.62 + (1 - beating) * 0.16;
-  return { x, z, y, heading, bank: turn * 0.38, flap };
+  const beating = cycle < 0.42 ? Math.sin(Math.PI * cycle / 0.42) ** 2 : 0;
+  const phase = time * (15 + .65 * Math.sin(seed)) + seed;
+  const flap = beating * Math.sin(phase) * .72 + (1 - beating) * .16;
+  const recovery = beating * Math.cos(phase);
+  const y = glide - .023 * beating * Math.sin(phase);
+  const bank = turn * Math.atan(radius * pace * pace / 9.81) * 1.45 + .039 * Math.sin(angle * 1.7);
+  return { x, z, y, heading, bank, flap, recovery };
 }
 
 export function createGulls(scene: Scene) {
-  const positions = new Float32Array(BIRDS * POINTS * 3);
-  const colours = new Float32Array(BIRDS * POINTS * 3);
-  const normals = new Float32Array(BIRDS * POINTS * 3);
+  const model = silverGull();
+  const size = model.points.length;
+  const positions = new Float32Array(BIRDS * size * 3);
+  const colours = new Float32Array(BIRDS * size * 4);
+  const normals = new Float32Array(BIRDS * size * 3);
   const index: number[] = [];
-  const white = [0.97, 0.97, 0.95], grey = [0.62, 0.66, 0.71], tip = [0.09, 0.1, 0.12], bill = [0.78, 0.17, 0.1];
   for (let bird = 0; bird < BIRDS; bird++) {
-    const first = bird * POINTS;
-    for (let ring = 0; ring < RINGS; ring++) for (let k = 0; k < ROUND; k++) {
-      colours.set(ring < 2 ? bill : white, (first + ring * ROUND + k) * 3);
-      if (ring + 1 === RINGS) continue;
-      const a = first + ring * ROUND + k, b = first + ring * ROUND + (k + 1) % ROUND;
-      index.push(a, a + ROUND, b, b, a + ROUND, b + ROUND);
-    }
-    for (let wing = 0; wing < 2; wing++) for (let rib = 0; rib < RIBS; rib++) for (let k = 0; k < CHORD; k++) {
-      const at = first + BODY + (wing * RIBS + rib) * CHORD + k;
-      // Pale grey wings with a white leading edge out to black tips.
-      colours.set(rib >= RIBS - 1 ? tip : rib === RIBS - 2 && k > 0 ? tip : k === 0 && rib > 2 ? white : grey, at * 3);
-      if (rib + 1 < RIBS && k + 1 < CHORD) index.push(at, at + CHORD, at + 1, at + 1, at + CHORD, at + CHORD + 1);
-    }
+    colours.set(model.colours, bird * size * 4);
+    for (const vertex of model.index) index.push(bird * size + vertex);
   }
   const geometry = new BufferGeometry();
   geometry.setIndex(index);
@@ -71,25 +56,42 @@ export function createGulls(scene: Scene) {
   position.setUsage(DynamicDrawUsage);
   normal.setUsage(DynamicDrawUsage);
   geometry.setAttribute("position", position);
-  geometry.setAttribute("color", new BufferAttribute(colours, 3));
+  const colour = new BufferAttribute(colours, 4).setUsage(DynamicDrawUsage);
+  geometry.setAttribute("color", colour);
   geometry.setAttribute("normal", normal);
-  const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+  const mesh = new Mesh(geometry, new MeshStandardMaterial({
+    vertexColors: true, roughness: .93, transparent: true, alphaTest: .01,
+  }));
+  dimSkyLight(mesh);
   mesh.name = "gulls";
   mesh.userData.noReflect = true;
   // The points move every frame, so the bounding sphere would be stale; the flock is always near the camera.
   mesh.frustumCulled = false;
   scene.add(mesh);
 
-  const at = new Vector3(), forward = new Vector3(), right = new Vector3(), up = new Vector3(0, 1, 0);
-  const p = new Vector3();
+  const at = new Vector3();
   const centre = { x: 0, z: 0 };
   let placed = false;
 
-  /** Writes a point given along the bird (forward), across it (out along a wing) and up, in metres, and which way it faces. */
-  function put(slot: number, along: number, across: number, lift: number, outX: number, outY: number) {
-    p.copy(at).addScaledVector(forward, along).addScaledVector(right, across).addScaledVector(up, lift).toArray(positions, slot * 3);
-    // Lit mostly from above whichever way a wing faces, so the flock never flickers dark as it banks.
-    p.copy(right).multiplyScalar(outX).addScaledVector(up, outY).normalize().toArray(normals, slot * 3);
+  // Apply the same rigid rotation to the skin and its normals. No triangles or normals to rebuild per frame.
+  const rotation = new Matrix3(), transform = new Matrix4(), angles = new Euler(0, 0, 0, "YZX");
+  const body = new Matrix3(), base = new Vector3(), p = new Vector3();
+  function turn(pitch: number, yaw: number, roll: number) {
+    rotation.setFromMatrix4(transform.makeRotationFromEuler(angles.set(pitch, yaw, roll)));
+  }
+  function move(first: number, start: number, end: number) {
+    const m = rotation.elements;
+    for (let i = start; i < end; i++) {
+      const point = model.points[i], n = model.normals[i];
+      position.setXYZ(first + i,
+        m[0] * point.x + m[3] * point.y + m[6] * point.z + base.x,
+        m[1] * point.x + m[4] * point.y + m[7] * point.z + base.y,
+        m[2] * point.x + m[5] * point.y + m[8] * point.z + base.z);
+      normal.setXYZ(first + i,
+        m[0] * n.x + m[3] * n.y + m[6] * n.z,
+        m[1] * n.x + m[4] * n.y + m[7] * n.z,
+        m[2] * n.x + m[5] * n.y + m[8] * n.z);
+    }
   }
 
   return {
@@ -98,7 +100,7 @@ export function createGulls(scene: Scene) {
      * Moves the flock for `time`. The birds circle a point that follows the boat at a walking pace, so they keep
      * the sailor company round the course without ever seeming tied to the mast.
      */
-    update(time: number, dt: number, boat: { x: number; z: number }, visible: boolean) {
+    update(time: number, dt: number, boat: { x: number; z: number }, visible: boolean, lens: Vector3) {
       mesh.visible = visible;
       if (!visible) return;
       const dx = boat.x - centre.x, dz = boat.z - centre.z;
@@ -115,34 +117,37 @@ export function createGulls(scene: Scene) {
       for (let bird = 0; bird < BIRDS; bird++) {
         const pose = gullPose(bird, time, centre);
         toWorld(pose.x, pose.z, pose.y, at);
-        const heading = pose.heading * Math.PI / 180;
-        // Sim north is Three −Z.
-        forward.set(Math.sin(heading), 0, -Math.cos(heading));
-        right.set(-forward.z, 0, forward.x);
-        let slot = bird * POINTS;
-        PROFILE.forEach(([along, thick, ride], ring) => {
-          // The tail is a flat fan.
-          const flat = ring === RINGS - 1 ? 0.14 : 1;
-          for (let k = 0; k < ROUND; k++) {
-            const a = k / ROUND * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
-            put(slot++, along, x * thick, ride + y * thick * flat, x * 0.8, 0.45 + y);
-          }
-        });
-        for (const side of [1, -1]) {
-          // The inner wing lifts with the beat and the outer panel lifts further, so the wing bends at the wrist.
-          // Banking raises the outside wing and drops the inside one.
-          const lean = pose.bank * side;
-          const wrist = (pose.flap - lean) * WING * 0.45, end = (pose.flap * 1.9 - lean) * WING * 0.8;
-          for (let rib = 0; rib < RIBS; rib++) {
-            const out = rib / (RIBS - 1), hand = Math.max(0, out * 2 - 1), arm = Math.min(1, out * 2);
-            const lift = 0.02 + wrist * arm ** 1.2 + (end - wrist) * hand;
-            // Forward to the wrist, then swept back to a point.
-            const lead = 0.1 + 0.07 * Math.sin(arm * Math.PI / 2) - 0.2 * hand ** 1.4;
-            const chord = (0.2 - 0.03 * arm) * (1 - hand ** 2.2) + 0.012;
-            for (let k = 0; k < CHORD; k++) {
-              const back = k / (CHORD - 1);
-              put(slot++, lead - chord * back, side * (0.03 + (WING - 0.03) * out), lift + 0.09 * chord * Math.sin(Math.PI * back * 0.8), 0, 1);
-            }
+        // The chase camera can rise right into the flock. Fade the whole
+        // bird before a wing crosses the lens, leaving its flight unchanged.
+        const alpha = Math.fround(MathUtils.smoothstep(at.distanceTo(lens), 3.4, 6.4));
+        const first = bird * size;
+        if (colour.getW(first) !== alpha) {
+          for (let i = first; i < first + size; i++) colour.setW(i, alpha);
+          colour.needsUpdate = true;
+        }
+        const yaw = -pose.heading * Math.PI / 180, roll = -pose.bank;
+        turn(0, yaw, roll);
+        body.copy(rotation);
+        base.copy(at);
+        move(first, 0, model.body);
+
+        // The wrist leads on recovery and the hand opens for the downstroke. March along
+        // the spar in fixed lengths so neither wing stretches, even at the top of the beat.
+        for (const { side, ribs } of model.wings) {
+          let reach = SHOULDER, lift = .023, last = 0;
+          for (const { out, start, end, pivot } of ribs) {
+            const hand = MathUtils.smoothstep(out, .44, .64);
+            const angle = pose.flap + .092 * Math.sin(out * 8.8) +
+              hand * (.34 * pose.flap - .31 - .61 * pose.recovery);
+            const span = (out - last) * (WING - SHOULDER);
+            reach += span * Math.cos(angle);
+            lift += span * Math.sin(angle);
+            last = out;
+
+            base.set(side * reach, lift, pivot.z).applyMatrix3(body).add(at);
+            turn(.31 * pose.recovery * out, yaw, roll + side * angle);
+            base.sub(p.copy(pivot).applyMatrix3(rotation));
+            move(first, start, end);
           }
         }
       }

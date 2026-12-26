@@ -7,7 +7,8 @@ import type { MeshBuilder } from "./build";
 import { hash, type EnvironmentData } from "./data";
 
 const DECK = 0x8f887a;
-const DECK_EDGE = 0x6c655a;
+const DECK_EDGE = 0x554c42;
+const PLANKS = [0x998a76, 0x998e7f, 0x8f8576, 0x9b9183, 0x877c6e];
 const TIMBER_PILE = 0x54493c;
 const PONTOON = 0xc9ccc6;
 const PONTOON_TOP = 0x9a9d98;
@@ -44,7 +45,71 @@ function pile(builder: MeshBuilder, x: number, z: number, top: number, floating:
   }
 }
 
-export function addJetties(builder: MeshBuilder | ((x: number, z: number) => MeshBuilder), data: EnvironmentData, quality: Quality, study = false) {
+type Ground = (x: number, z: number) => number;
+const ACCESS_RANGE = 290;
+
+/** Keep vegetation off the walks between the pier ends and the gardens. */
+export function jettyAccess(data: EnvironmentData) {
+  const paths: { x: number; z: number; east: number; north: number }[] = [];
+  for (const { points, floating, area } of data.manifest.piers) {
+    if (floating || area || points.length < 4 || Math.hypot(points[0], points[1]) >= ACCESS_RANGE) continue;
+    for (const [i, j] of [[0, 2], [points.length - 2, points.length - 4]]) {
+      const x = points[i], z = points[i + 1], dx = x - points[j], dz = z - points[j + 1];
+      const length = Math.hypot(dx, dz);
+      if (length > .5 && data.ground(x + 7 * dx / length, z + 7 * dz / length) >= DECK_HEIGHT) {
+        paths.push({ x, z, east: dx / length, north: dz / length });
+      }
+    }
+  }
+  return (x: number, z: number, spread: number) => paths.some(path => {
+    const dx = x - path.x, dz = z - path.z;
+    const along = dx * path.east + dz * path.north;
+    return along > -1 && along < 12.3 && Math.abs(dx * path.north - dz * path.east) < .96 + spread;
+  });
+}
+
+/** Join a mapped jetty to the bank as drawn. The heights and the pier
+ * survey don't agree exactly about where the land starts. */
+function landing(b: MeshBuilder, ends: Vector2[], ground: Ground, index: number) {
+  const shore = (end: Vector2, next: Vector2) => {
+    const along = end.clone().sub(next).normalize();
+    const level = (run: number) => ground(end.x + run * along.x, end.y + run * along.y);
+    return { end, along, level };
+  };
+  const a = shore(ends[0], ends[1]), c = shore(ends[ends.length - 1], ends[ends.length - 2]);
+  const { end, along, level } = a.level(4) > c.level(4) ? a : c;
+  if (level(7) < DECK_HEIGHT || !along.lengthSq()) return;
+  const yaw = Math.atan2(along.y, along.x);
+  const at = (run: number, y: number, out = 0) =>
+    new Vector3(end.x + run * along.x - out * along.y, y, -end.y - run * along.y - out * along.x);
+  let run = 0;
+  while (run < 7 && level(run) < DECK_HEIGHT - .09) run += .25;
+  if (run > .15) {
+    b.box(at(run / 2, DECK_HEIGHT - .1), new Vector3(run, .2, 1.46), yaw, DECK_EDGE, DECK);
+    const supports = Math.ceil(run / 3);
+    for (let i = 1; i <= supports; i++) {
+      for (const side of [-.61, .61]) b.cylinder(at(i * run / supports, -.3, side), .095, DECK_HEIGHT + .31, TIMBER_PILE);
+    }
+  }
+  // Sandstone treads bedded into the slope, with low side walls.
+  const width = hash(index, 61) > .5 ? 1.38 : 1.67;
+  const stride = .30;
+  let last = Math.max(DECK_HEIGHT, level(run));
+  for (let i = 0; i < 17; i++) {
+    const x = run + i * stride;
+    const h = Math.max(last, level(x + stride) + .105);
+    if (h - last > .33 || level(x) < 0) break;
+    const bottom = Math.min(last - .19, level(x) - .24);
+    const tone = hash(i, index + 70) > .46 ? 0xb5a487 : 0xc5b498;
+    b.box(at(x + stride / 2, (h + bottom) / 2), new Vector3(stride, h - bottom, width), yaw, 0x836d50, tone);
+    if (i % 3 === 0) for (const side of [-1, 1]) {
+      b.box(at(x + .45, h, side * (width / 2 + .12)), new Vector3(.90, .73, .24), yaw, 0x877359, 0xc3b08d);
+    }
+    last = h;
+  }
+}
+
+export function addJetties(builder: MeshBuilder | ((x: number, z: number) => MeshBuilder), data: EnvironmentData, quality: Quality, study = false, ground: Ground = data.ground) {
   const reach = quality === "high" ? (study ? 900 : 1400) : 800;
   const pick = typeof builder === "function" ? builder : () => builder;
   const { piers, piles } = data.manifest;
@@ -62,11 +127,31 @@ export function addJetties(builder: MeshBuilder | ((x: number, z: number) => Mes
       const every = Math.max(1, Math.round(ring.length / 6));
       ring.forEach((p, k) => {
         if (k % every === 0 && data.ground(p.x, p.y) < 0.3) pile(b, p.x, p.y, pier.floating ? 2.4 : top + 0.1, pier.floating);
+        if (pier.floating || !study || p.length() > ACCESS_RANGE) return;
+        // A polygon can have only its corners surveyed, even on a jetty
+        // running 40 m out over the baths. Support both sides down its run.
+        const next = ring[(k + 1) % ring.length], length = p.distanceTo(next);
+        const count = Math.ceil(length / 4.6);
+        for (let i = 1; i < count; i++) {
+          const foot = p.clone().lerp(next, i / count);
+          if (ground(foot.x, foot.y) < top) pile(b, foot.x, foot.y, top + .12, false);
+        }
+        if (length < 5) return;
+        const yaw = Math.atan2(next.y - p.y, next.x - p.x);
+        const mid = p.clone().lerp(next, .5);
+        b.box(new Vector3(mid.x, top - .27, -mid.y), new Vector3(length, .19, .21), yaw, TIMBER_PILE);
+        if (next.y < p.y) return;
+        for (const h of [.43, .90]) b.box(new Vector3(mid.x, top + h, -mid.y), new Vector3(length, .043, .05), yaw, 0xb9c5bf);
+        for (let j = 0; j <= count * 2; j++) {
+          const post = p.clone().lerp(next, j / (count * 2));
+          b.cylinder(new Vector3(post.x, top, -post.y), .036, .916, 0x929f99, 6);
+        }
       });
       return;
     }
     // A centreline: lay a deck of typical width along it.
     const width = pier.floating ? 2.4 : 1.5;
+    if (study && quality === "high" && !pier.floating && points[0].length() < ACCESS_RANGE) landing(b, points, ground, index);
     for (let k = 1; k < points.length; k++) {
       const a = points[k - 1];
       const pt = points[k];
@@ -84,11 +169,17 @@ export function addJetties(builder: MeshBuilder | ((x: number, z: number) => Mes
       if (close) {
         const rail = mid.clone().add(new Vector3(across.x, 0, -across.y));
         for (const h of [.48,.93]) b.box(rail.setY(top + h), new Vector3(length,.05,.05), yaw, CAP);
-        const planks = Math.ceil(length / .48);
+        const planks = Math.ceil(length / (quality === "high" ? .159 : .32));
+        const board = length / planks;
+        const edge = across.clone().normalize().multiplyScalar(width / 2);
+        const up = new Vector3(0, 1, 0);
         for (let i = 0; i < planks; i++) {
-          const t = (i + .5) / planks;
-          const p = new Vector3(a.x + t * (pt.x - a.x), top + .005, -a.y - t * (pt.y - a.y));
-          b.box(p, new Vector3(length / planks - .016,.016,width), yaw, hash(i,index) > .5 ? DECK : 0x786e60);
+          const corner = (side: number, j: number) => {
+            const t = ((i + j) * board + (j ? -.005 : .005)) / length;
+            return new Vector3(a.x + t * (pt.x - a.x) + side * edge.x, top + .014, -a.y - t * (pt.y - a.y) - side * edge.y);
+          };
+          const colour = PLANKS[Math.floor(hash(i, index) * PLANKS.length)];
+          b.quad(corner(-1, 0), corner(1, 0), corner(1, 1), corner(-1, 1), colour, up);
         }
       }
       const count = Math.max(1, Math.round(length / (pier.floating ? 9 : 4.5)));
@@ -112,12 +203,31 @@ export function addJetties(builder: MeshBuilder | ((x: number, z: number) => Mes
     }
   });
   // Charted piles standing on their own (the Woolwich Baths enclosure, pile berths).
+  const baths: Vector2[] = [];
   for (let k = 0; k < piles.length; k += 2) {
     if (Math.hypot(piles[k], piles[k + 1]) > reach) continue;
     const b = pick(piles[k], piles[k + 1]);
     b.piles.push({ x: piles[k], z: -piles[k + 1], radius: 0.17 });
     b.cylinder(new Vector3(piles[k], -1.2, -piles[k + 1]), 0.17, 3.3, TIMBER_PILE, 6);
     b.cylinder(new Vector3(piles[k], 2.1, -piles[k + 1]), 0.19, 0.22, CAP, 6, 0.03);
+    if (study && Math.hypot(piles[k] + 48, piles[k + 1] + 205) < 26) {
+      baths.push(new Vector2(piles[k], piles[k + 1]));
+    }
+  }
+  // The head rope of the enclosure hangs between adjoining piles.
+  baths.sort((a, b) => a.x - b.x);
+  for (let k = 1; k < baths.length; k++) {
+    const a = baths[k - 1], end = baths[k], length = a.distanceTo(end);
+    if (length > 6) continue;
+    const b = pick(a.x, a.y), yaw = Math.atan2(end.y - a.y, end.x - a.x);
+    const edge = (i: number, dy: number) => {
+      const t = i / 8, p = a.clone().lerp(end, t);
+      return new Vector3(p.x, .79 - .24 * Math.sin(t * Math.PI) + dy, -p.y);
+    };
+    for (let i = 0; i < 8; i++) {
+      b.quad(edge(i, 0), edge(i + 1, 0), edge(i + 1, .041), edge(i, .041), 0x3c443b);
+      if (i % 2) b.box(edge(i, .018), new Vector3(.14, .095, .09), yaw, 0xc8b378);
+    }
   }
 }
 
@@ -127,8 +237,14 @@ const MIRRORED = 260;
 /** The near jetties as the river mirrors them: a deck, posts and a white rail, in a box apiece. */
 export function addMirroredJetties(builder: MeshBuilder, data: EnvironmentData) {
   for (const pier of data.manifest.piers) {
-    if (pier.area || Math.hypot(pier.points[0], pier.points[1]) > MIRRORED) continue;
+    if (Math.hypot(pier.points[0], pier.points[1]) > MIRRORED) continue;
     const top = pier.floating ? PONTOON_HEIGHT : DECK_HEIGHT, width = pier.floating ? 2.4 : 1.5;
+    if (pier.area) {
+      const ring: Vector2[] = [];
+      for (let k = 0; k < pier.points.length; k += 2) ring.push(new Vector2(pier.points[k], pier.points[k + 1]));
+      deckPolygon(builder, ring, top, .34, DECK, DECK_EDGE);
+      continue;
+    }
     for (let k = 2; k < pier.points.length; k += 2) {
       const [ax, an, bx, bn] = pier.points.slice(k - 2, k + 2), length = Math.hypot(bx - ax, bn - an);
       if (length < 0.5) continue;

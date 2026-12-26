@@ -1,6 +1,8 @@
 // The chase camera lifts to see over a rival sitting between it and Tom Tom.
 import { describe, expect, it } from "vitest";
 import { ChaseCamera, nearLift, sightLineLift } from "../src/render/camera";
+import { toWorld } from "../src/render/frame";
+import { MAST_TOP, MAST_Z } from "../src/render/sabot/dims";
 import { Spring } from "../src/render/spring";
 import { courseHeading, makeBoat, waitingHeading, type Boat } from "../src/sim/boat";
 import { unit } from "../src/sim/math";
@@ -41,6 +43,35 @@ describe("chase camera sight line", () => {
     }
     expect(halfway(30)).toBeCloseTo(halfway(120));
     expect(halfway(60)).toBeLessThan(50);
+  });
+
+  it("settles into Close before the horn without cutting away from the countdown", () => {
+    const boat = { ...makeBoat(), x: 0, z: 0, speed: 2.3, heading: courseHeading };
+    for (const fps of [30, 60, 120]) {
+      const view = new ChaseCamera(4 / 3);
+      const ride = { close: true, side: 1.1 };
+      for (let tick = fps * 6; tick > 0; tick--) view.update(boat, 1 / fps, [], tick / fps, ride);
+      const eye = view.camera.position.clone();
+      view.update(boat, 1 / fps, [], 0, ride);
+      expect(eye.distanceTo(view.camera.position)).toBeLessThan(.01);
+      expect(Math.hypot(eye.x, eye.z)).toBeLessThan(6.3);
+      // The last fifth of the screen at each end holds the instruments and the tiller.
+      view.camera.updateMatrixWorld();
+      const way = unit(boat.heading);
+      const tip = toWorld(-MAST_Z * way.x, -MAST_Z * way.z, MAST_TOP);
+      expect(tip.project(view.camera).y).toBeLessThan(.6);
+      expect(toWorld(-way.x, -way.z).project(view.camera).y).toBeGreaterThan(-.6);
+    }
+  });
+
+  it("eases into a change of camera while sailing", () => {
+    const boat = makeBoat(), view = new ChaseCamera(16 / 9);
+    view.reset(boat);
+    const start = view.camera.position.clone();
+    view.update(boat, 1 / 60, [], 0, { close: true });
+    expect(start.distanceTo(view.camera.position)).toBeLessThan(.05);
+    for (let i = 1; i < 60; i++) view.update(boat, 1 / 60, [], 0, { close: true });
+    expect(start.distanceTo(view.camera.position)).toBeGreaterThan(1);
   });
 
   it("lifts when a rival sits on the line between camera and Tom Tom", () => {

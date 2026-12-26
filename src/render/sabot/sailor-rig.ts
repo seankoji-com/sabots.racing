@@ -305,17 +305,6 @@ export class SailorRig {
     this.grip = hands.map((h) => new Vector3().fromArray(h.grip));
     this.handFinger = hands.map((h) => new Vector3().fromArray(h.finger));
     this.handAcross = hands.map((h) => new Vector3().fromArray(h.across));
-    // Hands closed round what they hold: the fingers curl toward the palm, the thumb closes across it.
-    SIDES.forEach((s, i) => {
-      const finger = this.handFinger[i];
-      const palm = v1.fromArray(hands[i].palm);
-      const curl = v2.crossVectors(finger, palm).normalize();
-      this.bones[j("fingers" + s)].quaternion.setFromAxisAngle(curl, 1.05);
-      this.bones[j("fingers2" + s)].quaternion.setFromAxisAngle(curl, 1.3);
-      const thumb = v3.copy(this.offset[j("thumb" + s)]);
-      const turn = Math.sign(thumb.cross(finger).dot(palm)) || 1;
-      this.bones[j("thumb" + s)].quaternion.setFromAxisAngle(finger, -0.55 * turn);
-    });
     // Top of the cap, relative to the head joint.
     let head = j("head");
     this.capTop.fromArray(measures.capTop);
@@ -1350,7 +1339,7 @@ export class SailorRig {
       const parent = this.parent[i];
       const bone = this.bones[i];
       const name = bone.name;
-      if (name.startsWith("fingers") || name.startsWith("thumb")) continue; // fixed curl, set once
+      if (name.startsWith("fingers") || name.startsWith("thumb")) continue; // grip formed on the shared mesh
       if (parent < 0) {
         bone.position.copy(this.p[i]);
         bone.quaternion.copy(this.q[i]);

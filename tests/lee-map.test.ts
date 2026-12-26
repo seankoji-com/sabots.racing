@@ -1,11 +1,38 @@
 // What the water shows behind a sail is the wind shadow the boats feel, and the crest at a bow stands clear of the hull.
-import { Vector4 } from "three";
+import { Color, Scene, Texture, Vector3, Vector4 } from "three";
 import { describe, expect, it } from "vitest";
 import { section, stationAt } from "../src/render/sabot/hull";
-import { curlHeight, curlLine } from "../src/render/water/bow-curl";
-import { waterline } from "../src/render/water/hull-wave";
+import { createBowCurls, curlHeight, curlLine } from "../src/render/water/bow-curl";
+import { createHullWater, waterline } from "../src/render/water/hull-wave";
+import type { Pass } from "../src/sim/wash";
 import { drawLees, LEE_SPAN } from "../src/render/water/lee-map";
 import { windShadowAt } from "../src/sim/wind-shadow";
+
+it("puts one crest against each side of both ferry bows, and clears them as she leaves", () => {
+  const water = () => 0.13, scene = new Scene(), foam = new Texture();
+  const curls = createBowCurls(scene, createHullWater(water), water, {
+    foam, sunDirection: new Vector3(0, 1, 0), sunLight: new Color(), body: new Color(),
+  });
+  const ferry: Pass = { x: -9, z: 7, heading: 90, speed: 8, age: 3, stern: 9.5, kind: "RiverCat", leg: 1, seen: true, clean: true };
+  const { geometry } = curls.mesh, { position, crest } = geometry.attributes;
+  curls.update(3, ferry, new Vector3());
+  expect(geometry.drawRange.count).toBeGreaterThan(0);
+  const peaks = new Set<number>();
+  for (let i = 0; i < position.count; i++) {
+    if (crest.getW(i) < 0.5 || position.getY(i) < water() + 0.13) continue;
+    const side = position.getZ(i) + ferry.z;
+    expect(position.getX(i)).toBeGreaterThan(ferry.x);
+    expect(Math.abs(side)).toBeGreaterThan(0.8);
+    peaks.add(Math.sign(side) * (Math.abs(side) < 2.2 ? 1 : 2));
+  }
+  expect(peaks).toEqual(new Set([-2, -1, 1, 2]));
+  curls.update(3, ferry, new Vector3(95, 0, 0));
+  expect(geometry.drawRange.count).toBe(0);
+  curls.update(4, null, new Vector3());
+  expect(geometry.drawRange.count).toBe(0);
+  curls.dispose();
+  foam.dispose();
+});
 
 describe("the lee drawn on the water", () => {
   const map = () => new Uint8Array(LEE_SPAN ** 2);

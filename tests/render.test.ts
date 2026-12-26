@@ -1,10 +1,13 @@
 // Shape checks for the parts of the boat model that move with the sim:
 // the sail fills to leeward, flattens when overtrimmed and flogs when eased,
 // and a slack rope hangs while a loaded one runs straight.
-import { Texture, Vector3 } from "three";
+import { Bone, Color, Skeleton, SkinnedMesh, Texture, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { Ropes } from "../src/render/sabot/rope";
 import { Sail } from "../src/render/sabot/sail";
+import { buildHull } from "../src/render/sabot/hull";
+import { ATLAS } from "../src/render/sabot/textures";
+import { fitShades } from "../src/render/sabot/shades";
 import { mastRibbon } from "../src/render/sabot/ribbon";
 import { createFastPace } from "../src/render/pace-guide";
 import { windToward } from "../src/render/frame";
@@ -12,6 +15,57 @@ import { makeBoat, type Boat } from "../src/sim/boat";
 
 const COLUMNS = 8;
 const ROWS = 12;
+
+describe("near boat", () => {
+  it("closes the transom with the registration facing aft above and below the chine", () => {
+    const { painted } = buildHull(new Color(0xffffff), 16, undefined, undefined, true, true);
+    const { position, uv, normal } = painted.attributes;
+    const { u0, u1, v0, v1 } = ATLAS.stern;
+    const heights: number[] = [];
+    for (let i = 0; i < position.count; i++) {
+      if (uv.getX(i) < u0 || uv.getX(i) > u1 || uv.getY(i) < v0 || uv.getY(i) > v1) continue;
+      expect(position.getZ(i)).toBeGreaterThan(1);
+      expect(normal.getZ(i)).toBeGreaterThan(.9);
+      heights.push(position.getY(i));
+    }
+    expect(Math.min(...heights)).toBeLessThan(0);
+    expect(Math.max(...heights)).toBeGreaterThan(.20);
+  });
+
+  it("fits the glasses in bind space and keeps them on the head through a turn", () => {
+    const mesh = new SkinnedMesh();
+    const head = new Bone();
+    head.name = "head";
+    head.position.set(0, 1.26, .04);
+    mesh.add(head);
+    mesh.updateMatrixWorld();
+    mesh.bind(new Skeleton([head]));
+    const glasses = fitShades(mesh)!;
+    const { position, surface } = glasses.geometry.attributes;
+    const shield: Vector3[] = [];
+    for (let i = 0; i < surface.count; i++) {
+      if (surface.getX(i) === 0) shield.push(new Vector3().fromBufferAttribute(position, i));
+    }
+    const middle = shield.filter(p => Math.abs(p.x) < .001).sort((a, b) => a.y - b.y);
+    // The continuous shield crosses the nose above the cutout and wraps
+    // both temples, ending behind the front of the nose.
+    expect(middle.at(-1)!.y - middle[0].y).toBeGreaterThan(.016);
+    const rim = middle[0], point = glasses.localToWorld(rim.clone());
+    expect(point.y).toBeCloseTo(1.306);
+    expect(point.z).toBeGreaterThan(.16);
+    for (const side of [-1, 1]) {
+      const temple = shield.filter(p => p.x * side > .067);
+      expect(Math.min(...temple.map(p => p.z))).toBeLessThan(.13);
+      expect(Math.min(...temple.map(p => p.y))).toBeLessThan(point.y - .018);
+    }
+    head.rotation.y = Math.PI / 2;
+    const after = glasses.localToWorld(rim.clone());
+    expect(after.x).toBeCloseTo(point.z - head.position.z);
+    expect(after.z).toBeCloseTo(head.position.z - point.x);
+    head.name = "unknown";
+    expect(fitShades(mesh)).toBeNull();
+  });
+});
 
 function settledSail(change: Partial<Boat>) {
   const sail = new Sail({ texture: new Texture(), columns: COLUMNS, rows: ROWS, telltales: "sim" });
@@ -136,9 +190,9 @@ describe("sail cloth", () => {
   });
 
   it("flogs when eased too far and keeps a steady leech when drawing", () => {
-    const travel = (change: Partial<Boat>) => {
+    const travel = (change: Partial<Boat>, row = ROWS / 2) => {
       const { sail, boat, time } = settledSail(change);
-      const leech = (ROWS / 2) * (COLUMNS + 1) + COLUMNS;
+      const leech = row * (COLUMNS + 1) + COLUMNS;
       const position = sail.mesh.geometry.attributes.position;
       let low = Infinity;
       let high = -Infinity;
@@ -149,7 +203,12 @@ describe("sail cloth", () => {
       }
       return high - low;
     };
-    expect(travel({ boom: 0.9, trimState: "flapping", drive: 0.05, sheetLoad: 0.02 })).toBeGreaterThan(0.08);
+    const loose: Partial<Boat> = { boom: 0.9, trimState: "flapping", drive: 0.05, sheetLoad: 0.02 };
+    const swing = travel(loose);
+    expect(swing).toBeGreaterThan(0.08);
+    expect(travel(loose, 0)).toBeLessThan(0.001);
+    expect(travel(loose, ROWS)).toBeLessThan(0.001);
+    expect(travel(loose, ROWS - 1)).toBeLessThan(swing * 0.25);
     expect(travel({ boom: 0.4, trimState: "drawing" })).toBeLessThan(0.02);
   });
 
