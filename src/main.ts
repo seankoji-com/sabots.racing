@@ -964,7 +964,7 @@ function frame(now: number) {
         gust: shown.boat.wind / shown.wind.speed,
         // A little space beside the mast keeps the next mark visible over the bow. Fixed views take none.
         side: debugCam || overhead ? 0 : Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7),
-        close: sailing.close && !ladder.run && !shown.countdown,
+        close: sailing.close && !ladder.run,
         calm: reducedMotion.matches || overhead || !!debugCam || wreckAt !== null,
       });
     if (overhead) {
@@ -977,7 +977,10 @@ function frame(now: number) {
       if (portrait > 0 && document.body.classList.contains("touch")) {
         const compact = Math.max(0, Math.min(1, (765 - innerHeight) / 200));
         chase.camera.translateZ(1.35 * compact);
-        chase.camera.translateY(-0.67 * compact);
+        // With automatic balance the tip sits lower, beside the sheet.
+        // Leave more headroom under the wind clock in that layout.
+        const offset = !ladder.run && shown.assistance ? .2 : .67;
+        chase.camera.translateY(-offset * compact);
       }
       // In a short landscape lesson the instruction spans the width of
       // the cockpit. Leave room for a third line above the tiller.

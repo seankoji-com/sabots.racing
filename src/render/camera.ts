@@ -62,6 +62,7 @@ export class ChaseCamera {
   private readonly lean = new Spring(3.2);
   private readonly bob = new Spring(3.5);
   private readonly beside = new Spring(2.8);
+  private readonly tight = new Spring(8);
   private readonly lifted = new Spring(4);
   private snapping = true;
   private readonly target = new Vector3();
@@ -129,9 +130,13 @@ export class ChaseCamera {
       this.camera.updateProjectionMatrix();
     }
 
+    // Finish the move into Close with the countdown. The spring also
+    // handles a change of camera in the pause menu while underway.
+    const preference = ride.close ? 1 : 0;
+    const close = (calm ? this.tight.snap(preference) : to(this.tight, preference)) * (1 - wide);
     // Bow is local −Z, so "behind" is +Z rotated by yaw; port is −X.
-    const distance = BACK - 1.1 * power - (ride.close && !countdown ? 2.3 : 0) + wide * 5 + extra * 10;
-    const height = UP - 0.5 * power - (ride.close && !countdown ? 0.75 : 0) + wide * 10 + extra * 10;
+    const distance = BACK - 1.1 * power - 1.5 * close + wide * 5 + extra * 10;
+    const height = UP - 0.5 * power - close + wide * 10 + extra * 10;
     const backX = Math.sin(yaw) * distance;
     const backZ = Math.cos(yaw) * distance;
     // The lens looks over the windward side, so the sail never stands between it and the way ahead.
@@ -155,7 +160,10 @@ export class ChaseCamera {
     // Breathe with the water under her, and with the pitch a wake gives her.
     const bob = calm ? this.bob.snap(0) : to(this.bob, clamp((ride.heave ?? 0) * 0.7 + (boat.trimPitch ?? 0) * 0.013, -0.2, 0.2));
     this.camera.position.set(this.target.x + backX + sideX, Math.max(1.2, height + this.lift + bob), this.target.z + backZ + sideZ);
-    this.look.set(this.target.x - Math.sin(yaw) * LOOK_AHEAD + sideX, LOOK_UP + bob * 0.5,
+    // Keep the ribbon below the speed panel. As we rise over another
+    // boat, look down a little more to hold the stern above the tiller.
+    const aim = LOOK_UP + close * (1.15 - 0.5 * this.lift);
+    this.look.set(this.target.x - Math.sin(yaw) * LOOK_AHEAD + sideX, aim + bob * 0.5,
       this.target.z - Math.cos(yaw) * LOOK_AHEAD + sideZ);
     // The overhead view turns the camera's up; the chase view keeps the sky up, then leans with her.
     this.camera.up.set(0, 1, 0);

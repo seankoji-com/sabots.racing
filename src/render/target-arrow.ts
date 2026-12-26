@@ -31,7 +31,7 @@ export function createTargetArrow(scene: Scene) {
   const at = new Vector3();
   // The instruments sit outside the dial's own box. Measure those too, or a
   // far mark near the horizon can put its metres on top of the boat speed.
-  const panels = [...document.querySelectorAll("#top, #minimap, #bearing, #windclock, #wind-note")];
+  const panels = [...document.querySelectorAll("#top, #minimap, #bearing, #windclock, #wind-note, #message")];
   let instruments: Element | null = null;
   let boxes: DOMRect[] = [];
   let width = 0, height = 0;

@@ -287,6 +287,35 @@ test("wind trails agree with the instruments on either tack", async ({ page }, i
   }
 });
 
+test("on a small phone the coach leaves room for the mark and the helm", async ({ page }, info) => {
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.clock.install({ time: new Date("2026-12-13T00:00:00Z") });
+  await page.goto("/?touch=1&quality=" + info.project.name);
+  await startRiver(page);
+  await page.locator("#pause").click();
+  await page.locator("#camera-choice").click();
+  await page.locator("#resume").click();
+  await page.clock.pauseAt(new Date("2026-12-13T01:00:00Z"));
+  await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    state.countdown = 0;
+    // The first approach of a sprint, with the buoy near the middle of the view.
+    Object.assign(state.boat, { x: 15.57, z: -.45, heading: 94.49, phase: 1, leg: 0, speed: 1.76, time: 5 });
+    state.announcementTime = 10;
+    state.announcement = "Sailing downwind with the sheet out. If you gybe, sheet in first so the boom can't slam across.";
+  });
+  await page.clock.runFor(1000);
+  await expect(page.locator("#message")).toContainText("Sailing downwind");
+  const [chart, tip, helm] = await Promise.all(["#minimap", "#message", "#tiller"].map(id => page.locator(id).boundingBox()));
+  expect(tip!.y).toBeGreaterThan(chart!.y + chart!.height);
+  expect(tip!.y + tip!.height).toBeLessThan(helm!.y);
+  expect(tip!.x + tip!.width).toBeLessThan(568 / 2);
+  await expect(page.locator("#bearing")).toBeVisible();
+  await expect(page.locator("#target-tag")).toBeVisible();
+  const tag = (await page.locator("#target-tag").boundingBox())!;
+  expect(tag.y + tag.height <= tip!.y || tag.x >= tip!.x + tip!.width).toBeTruthy();
+});
+
 test("a wrapped race warning leaves the speed readable", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?quality=" + info.project.name);
