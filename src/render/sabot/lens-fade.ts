@@ -3,8 +3,8 @@
 import { CustomBlending, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D } from "three";
 
 /** Metres from the lens to the middle of the boat where she is gone, and where she is whole. */
-export const SOLID_NEAR = 3.3;
-export const SOLID_FAR = 5.9;
+export const SOLID_NEAR = 2.12;
+export const SOLID_FAR = 3.62;
 /** How much of her is left when she stands right between the lens and the player's boat. */
 const BETWEEN = 0.22;
 
@@ -26,7 +26,7 @@ export function rivalShare(lens: Vector3, at: Vector3, player: Vector3 | null) {
     // Seen from above: how far she stands off the line from the lens to the player's boat, and how much nearer she is.
     const aside = Math.abs(toRival.x * toPlayer.z - toRival.z * toPlayer.x) / Math.max(far, 1e-3);
     const ahead = toRival.dot(toPlayer) > 0;
-    if (ahead) share = Math.min(share, 1 - (1 - BETWEEN) * smooth(1, 2.6, far - near) * (1 - smooth(0.7, 1.9, aside)));
+    if (ahead) share = Math.min(share, 1 - (1 - BETWEEN) * smooth(.45, 2.15, far - near) * (1 - smooth(.72, 1.87, aside)));
   }
   return share;
 }

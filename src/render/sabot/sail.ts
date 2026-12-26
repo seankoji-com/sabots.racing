@@ -232,7 +232,11 @@ export class Sail {
       const tellIndex: number[] = [];
       this.telltales.forEach((tell, t) => {
         const rgb = tell.face < 0 ? [1, 0.012, 0.03] : [0, 0.56, 0.22];
-        for (let n = 0; n < TELL_NODES * 2; n++) colour.set(rgb, (t * TELL_NODES * 2 + n) * 3);
+        for (let n = 0; n < TELL_NODES * 2; n++) {
+          // The glued end is darker. Catch a little light along one edge.
+          const light = n < 2 ? .56 : n % 2 ? .79 : 1;
+          colour.set(rgb.map(c => c * light), (t * TELL_NODES * 2 + n) * 3);
+        }
         for (let n = 0; n < TELL_NODES - 1; n++) {
           const a = t * TELL_NODES * 2 + n * 2;
           tellIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
@@ -375,7 +379,9 @@ export class Sail {
       let pz = position[a + 2] + nz * 0.012;
       let o = t * TELL_NODES * 6;
       for (let n = 0; n < TELL_NODES; n++) {
-        const wave = tell.flutter * Math.sin(time * 17 + tell.phase - n * 1.15) * (n / (TELL_NODES - 1));
+        const u = n / (TELL_NODES - 1);
+        const phi = time * (15.2 + 1.7 * tell.face) + tell.phase - n * 1.52;
+        const wave = tell.flutter * u * (Math.sin(phi) + .41 * Math.sin(1.53 * phi - .96 * n));
         const angle = tell.droop + wave;
         const cos = Math.cos(angle);
         const sin = Math.sin(angle);
@@ -384,10 +390,12 @@ export class Sail {
         const dy = ty * cos - sin;
         const dz = tz * cos;
         // Ribbon width lies in the sail's surface, square to the yarn.
-        const width = TELL_HALF_WIDTH * this.yarnScale;
-        const wx = -sin * tx * width;
+        const taper = 1 - .48 * u * u;
+        const twist = 1 - .21 * u * Math.sin(phi + .46) * Math.min(1, 5 * tell.flutter);
+        const width = TELL_HALF_WIDTH * this.yarnScale * taper * twist;
+        const wx = sin * tx * width;
         const wy = cos * width;
-        const wz = -sin * tz * width;
+        const wz = sin * tz * width;
         const sway = wave * 0.012 * n;
         out[o] = px + wx + nx * sway;
         out[o + 1] = py + wy;

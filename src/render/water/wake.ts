@@ -1,6 +1,8 @@
 import { CanvasTexture, LinearFilter, Vector2 } from "three";
 import type { Boat } from "../../sim/boat";
-import type { Quality } from "../frame";
+import { ROWING_LANES, rowingPose } from "../../sim/rowers";
+import { CREW, LOCK, seatAt, SPOON, strokeAt } from "../craft/stroke";
+import { yawFor, type Quality } from "../frame";
 
 export const WAKE_SPAN = 64;
 const WAKE_LIFE = 4;
@@ -9,7 +11,7 @@ const CHURN_LIFE = 2.6;
 
 export function createWakeMask(quality: Quality) {
   const canvas = document.createElement("canvas");
-  // Crisp Kelvin V-wake lace at 320px on high quality (repainted at 30 Hz).
+  // The map carries the spreading ridges. Finer bubbles are drawn on the water itself.
   const size = quality === "high" ? 320 : 192;
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d")!;
@@ -34,7 +36,40 @@ export function createWakeMask(quality: Quality) {
   let lastOriginZ = NaN;
   const WAKE_INTERVAL = 1 / 30;
 
-  function update(boats: readonly Boat[], cameraX: number, cameraZ: number, time: number) {
+  // Each spoon leaves a small patch of broken water where it pulled. Working
+  // backwards from race time keeps those puddles still when the camera pans
+  // and makes a seek in a replay land on exactly the same water.
+  function sculls(time: number, scale: number) {
+    for (const lane of ROWING_LANES) {
+      const now = rowingPose(time, lane);
+      if (Math.abs(now.x - origin.x - WAKE_SPAN / 2) > 50 || Math.abs(-now.z - origin.y - WAKE_SPAN / 2) > 50) continue;
+      const stamp = (x: number, z: number, w: number, d: number, strength: number) => {
+        ctx.globalAlpha = strength;
+        ctx.drawImage(brush, x - w / 2, z - d / 2, w, d);
+        painted = true;
+      };
+      for (let i = 0; i < 17; i++) {
+        const age = i * .11, pose = i ? rowingPose(time - age, lane) : now;
+        const yaw = yawFor(pose.heading), cos = Math.cos(yaw) * scale, sin = Math.sin(yaw) * scale;
+        ctx.setTransform(cos, -sin, sin, cos, (pose.x - origin.x) * scale, (-pose.z - origin.y) * scale);
+        const old = (1 - i / 17) ** 1.6;
+        stamp(0, 5.66, .45 + age * .68, 1.22, .32 * old);
+        for (const side of [-1, 1]) {
+          stamp(side * (.23 + age * .82), -4.52, .52 + .36 * age, 1.23, .21 * old);
+        }
+        for (let k = 0; k < CREW; k++) {
+          const { sweep, pressure } = strokeAt(time - age, lane, k);
+          if (pressure < .05) continue;
+          const z = seatAt(k) + LOCK.z - SPOON * Math.sin(sweep);
+          const width = .63 + .64 * age;
+          const port = LOCK.x + SPOON * Math.cos(sweep);
+          for (const side of [-1, 1]) stamp(side * port, z, width, width * .88, pressure * old * .38);
+        }
+      }
+    }
+  }
+
+  function update(boats: readonly Boat[], cameraX: number, cameraZ: number, time: number, rowingTime?: number | null) {
     const scale = size / WAKE_SPAN;
     const nextX = Math.round(cameraX * scale) / scale - WAKE_SPAN / 2;
     const nextZ = Math.round(cameraZ * scale) / scale - WAKE_SPAN / 2;
@@ -61,34 +96,39 @@ export function createWakeMask(quality: Quality) {
         const z = (-point.z - origin.y) * scale;
         if (x < -40 || x > size + 40 || z < -40 || z > size + 40) continue;
         const heading = Math.atan2(-point.direction.z, point.direction.x);
-        // Even a slow boat leaves a trail that shows.
-        const energy = Math.min(1, point.power / 2.6) ** 0.7;
-        const fade = (1 - age / WAKE_LIFE) ** 0.9 * energy;
+        const energy = Math.min(1, point.power / 2.65);
+        const fade = (1 - age / WAKE_LIFE) ** 1.3 * energy;
         // For each shed crest, spread the two arms at about 19° to the track.
-        const spread = 0.20 + age * point.power * 0.34;
-        const length = 0.26 + point.power * 0.23 + age * 0.06;
+        const spread = 0.31 + age * point.power * 0.34;
+        const length = 0.25 + point.power * 0.26 + age * 0.08;
+        // Keep the phase with each parcel of water after it leaves the boat. The
+        // outer crests curl away, breaking up earlier on one side than the other.
+        const phase = point.time * 8.1 + point.x * .9 - point.z * .47;
+        const eddy = Math.sin(phase - age * 1.4);
         for (const side of [-1, 1]) {
+          const roll = Math.sin(phase * .68 + side * 1.6 - age * .8);
+          const tear = Math.sin(phase * 1.32 + side * 2.1) * roll;
           ctx.setTransform(scale, 0, 0, scale, x, z);
           ctx.rotate(heading);
-          ctx.translate(-0.16 * age, side * spread);
-          ctx.rotate(-side * 0.33);
-          // An arm that runs across the texels has to cover two or three of them, or it breaks up into beads: paint it
-          // wider and thinner instead.
-          const arm = 0.14 + age * 0.037;
-          const width = Math.max(arm, (quality === "high" ? 2.6 : 1.8) / scale);
-          ctx.globalAlpha = Math.min(1, fade * Math.sqrt(arm / width));
+          ctx.translate(-0.16 * age, side * (spread + roll * (.04 + .055 * age)));
+          ctx.rotate(-side * (.33 + .17 * tear));
+          // Cover two or three texels on both qualities so a diagonal cannot turn into beads.
+          const width = Math.max(0.47 + .17 * age + .09 * roll, (quality === "high" ? 2.6 : 1.8) / scale);
+          ctx.globalAlpha = Math.min(1, fade * (.31 + .22 * tear));
           ctx.drawImage(brush, -length / 2, -width / 2, length, width);
         }
         if (age < CHURN_LIFE) {
           ctx.setTransform(scale, 0, 0, scale, x, z);
           ctx.rotate(heading);
-          ctx.globalAlpha = 0.6 * fade * (1 - age / CHURN_LIFE);
+          ctx.globalAlpha = (.55 + .20 * eddy) * fade * (1 - age / CHURN_LIFE);
           // The water her transom drags along, spreading as it settles.
-          ctx.drawImage(brush, -length * 0.55, -0.17 - 0.05 * age, length * 1.1, 0.34 + 0.10 * age);
+          const width = .72 + .28 * age;
+          ctx.drawImage(brush, -length * .57, (.13 * eddy - .5) * width, length * 1.14, width);
         }
         painted = true;
       }
     }
+    if (rowingTime != null) sculls(rowingTime, scale);
     ctx.resetTransform();
     if (painted || wasPainted) texture.needsUpdate = true;
   }

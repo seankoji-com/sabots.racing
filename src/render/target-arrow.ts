@@ -29,12 +29,23 @@ export function createTargetArrow(scene: Scene) {
   document.body.append(tag);
   const distance = tag.querySelector("span")!;
   const at = new Vector3();
-  // The boxes the tag must not slide under (the chart, then the steering cue below it on small screens) and the
-  // tag's size, read only when one of them changes, not every frame.
-  const panels = [...document.querySelectorAll("#minimap, #bearing")];
+  // The instruments sit outside the dial's own box. Measure those too, or a
+  // far mark near the horizon can put its metres on top of the boat speed.
+  const panels = [...document.querySelectorAll("#top, #minimap, #bearing, #windclock, #wind-note")];
+  let instruments: Element | null = null;
   let boxes: DOMRect[] = [];
   let width = 0, height = 0;
-  const measure = () => { boxes = panels.map(panel => panel.getBoundingClientRect()); };
+  const measure = () => {
+    // The first HUD update builds the dial's children, after the scene.
+    if (!instruments) {
+      instruments = document.querySelector("#windclock .instruments");
+      if (instruments) for (const panel of [instruments, instruments.querySelector(".windclock-name")!]) {
+        panels.push(panel);
+        resized.observe(panel);
+      }
+    }
+    boxes = panels.map(panel => panel.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+  };
   const resized = new ResizeObserver(measure);
   panels.forEach(panel => resized.observe(panel));
   addEventListener("resize", () => { measure(); width = 0; });
@@ -52,19 +63,35 @@ export function createTargetArrow(scene: Scene) {
       group.position.y = TIP + Math.min(6, camera.position.distanceTo(group.position) / 40) + 0.12 * Math.sin(time * 2.4);
       camera.updateMatrixWorld();
       at.copy(group.position).project(camera);
-      tag.hidden = !(at.z > 0 && at.z < 1 && Math.abs(at.x) < 0.94 && Math.abs(at.y) < 0.8);
-      if (tag.hidden) return;
+      if (!(at.z > 0 && at.z < 1 && Math.abs(at.x) < 0.94 && Math.abs(at.y) < 0.8)) {
+        tag.hidden = true;
+        return;
+      }
       const text = from ? Math.ceil(Math.hypot(target.x - from.x, target.z - from.z)) + " m" : "";
       if (distance.textContent !== text) {
         distance.textContent = text;
         width = 0;
       }
-      if (!width) ({ offsetWidth: width, offsetHeight: height } = tag);
+      if (!width) {
+        tag.hidden = false;
+        ({ offsetWidth: width, offsetHeight: height } = tag);
+      }
       const x = ((1 + at.x) * innerWidth) / 2;
       let y = ((1 - at.y) * innerHeight) / 2;
+      const wanted = y;
       for (const box of boxes)
-        if (box.width && x + width / 2 > box.left && x - width / 2 < box.right && y > box.top && y - height < box.bottom)
+        if (box.width && x + width / 2 + 3 > box.left && x - width / 2 - 3 < box.right && y > box.top && y - height < box.bottom + 4)
           y = box.bottom + height + 4;
+      // The tip may drop onto the flag, but never point at water below
+      // the buoy. The course cue can carry the distance when the tag is hidden.
+      if (y > wanted) {
+        at.copy(group.position).setY(.4).project(camera);
+        if (y > (1 - at.y) * innerHeight / 2) {
+          tag.hidden = true;
+          return;
+        }
+      }
+      if (tag.hidden) tag.hidden = false;
       tag.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     },
   };

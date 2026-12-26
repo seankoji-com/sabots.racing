@@ -37,6 +37,36 @@ test("racing shows downwind wisps, a live course and the sheet input in words", 
   await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(true);
 });
 
+test("on a short screen the next mark leaves the speed and steering cue clear", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1008, height: 567 });
+  await page.clock.install({ time: new Date("2026-12-13T00:00:00Z") });
+  await page.goto("/?quality=" + info.project.name);
+  await startRiver(page);
+  await page.waitForFunction(() => window.__tomtom.environment().ready);
+  await page.clock.pauseAt(new Date("2026-12-13T01:00:00Z"));
+  // The wing mark sits just behind the speedo here in the recorded sprint.
+  await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    state.countdown = 0;
+    Object.assign(state.boat, { x: -11.54, z: -32.74, phase: 1, leg: 3, heading: 319.6, speed: 2.14, time: 172 });
+  });
+  await page.clock.runFor(1100);
+  await expect(page.locator("#bearing")).toBeVisible();
+  const panel = await page.locator("#windclock .instruments").boundingBox();
+  const cue = await page.locator("#bearing").boundingBox();
+  expect(cue!.x + cue!.width).toBeLessThan(panel!.x);
+  for (let frame = 0; frame < 12; frame++) {
+    await page.clock.runFor(33);
+    const tag = await page.locator("#target-tag").boundingBox();
+    if (tag) {
+      expect(tag.x + tag.width <= panel!.x || tag.x >= panel!.x + panel!.width ||
+        tag.y >= panel!.y + panel!.height || tag.y + tag.height <= panel!.y).toBeTruthy();
+    } else {
+      expect(await page.locator("#bearing").textContent()).toMatch(/\d+ m/);
+    }
+  }
+});
+
 test("the map follows the leg and the other helm protests a collision", async ({ page }, info) => {
   await page.clock.install({ time: new Date("2026-12-13T00:00:00Z") });
   await page.goto("/?quality=" + info.project.name);

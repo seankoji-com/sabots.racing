@@ -9,7 +9,6 @@ import type { EnvironmentData, Mooring } from "./data";
 const HULLS = [0xf4f4ee, 0xf4f4ee, 0xe9e2cc, 0x27405f, 0xdfe9ee];
 const DECK = 0xe6e2d6;
 const CABIN = 0xf2f0e8;
-const GLASS = 0x2a3238;
 const SPAR = 0x8a99a5;
 const SMOKED = 0x244458;
 const COVER = 0x243e65;
@@ -23,68 +22,53 @@ function hull(builder: MeshBuilder, beam: number, freeboard: number, transom: nu
   const outline: [number, number][] = [[-0.5, 0.004], [-0.36, 0.3 * beam], [-0.16, 0.46 * beam], [0.1, 0.5 * beam], [0.36, 0.45 * beam], [0.5, transom * beam]];
   const stations = study ? new CatmullRomCurve3(outline.map(([z,x]) => new Vector3(x,0,z)))
     .getPoints(20).map(({z,x}): [number,number] => [z,x]) : outline;
-  const sheer = (z: number) => study
-    ? freeboard * (1 + .75 * (z - .14) ** 2)
-    : freeboard * (1 + 0.35 * Math.max(0, -z - 0.1));
+  const sheer = (z: number) => freeboard * (1 + .75 * (z - .14) ** 2);
   const deck = (k: number, side: number) => new Vector3(side * stations[k][1], sheer(stations[k][0]), stations[k][0]);
   const chine = (k: number, side: number) => new Vector3(side * stations[k][1] * 0.86, -0.02, stations[k][0] * 0.96);
-  if (study) {
-    // Three panels across the belly, then a narrow inset stripe and toe rail.
-    const colours = [0x182934, 0xe8e6dc, 0xffffff, 0xffffff, 0xffffff, 0x384b61, 0xffffff, 0xab9678];
-    const ends: Vector3[][] = [];
-    for (const side of [-1, 1]) {
-      const rows = stations.map(([, width], k) => {
-        const top = deck(k, side), low = chine(k, side);
-        return [-.02, .006, .013, top.y * .33, top.y * .59, top.y - .019, top.y - .015, top.y - .004, top.y]
-          .map(y => {
-            const f = (y - low.y) / (top.y - low.y);
-            const point = low.clone().lerp(top, f);
-            point.x += side * width * .075 * 4 * f * (1 - f);
-            return point;
-          });
-      });
-      rows.forEach((row, k) => row.forEach((point, i) => {
-        const along = (rows[k + 1] ?? row)[i].clone().sub((rows[k - 1] ?? row)[i]);
-        const up = (row[i + 1] ?? point).clone().sub(row[i - 1] ?? point);
-        builder.cornerNormals.set(point, up.cross(along).normalize().multiplyScalar(side));
-      }));
-      // Duplicate edge vertices for a crisp crease at the stem and transom.
-      for (const k of [0, rows.length - 1]) {
-        const edge = rows[k].map(p => p.clone());
-        if (side < 0) ends[k] = edge;
-        else {
-          const left = ends[k], outward = new Vector3(0, 0, k ? 1 : -1);
-          colours.forEach((colour, i) => {
-            builder.tint = (i >= 2 && i <= 4) || i === 6 ? 1 : 0;
-            builder.quad(left[i], edge[i], edge[i+1], left[i+1], colour, outward);
-          });
-        }
-      }
-      const out = new Vector3(side, 0, 0);
-      for (let k = 1; k < rows.length; k++) {
-        const a = rows[k - 1], b = rows[k];
+  // Three panels across the belly, then a narrow inset stripe and toe rail.
+  const colours = [0x182934, 0xe8e6dc, 0xffffff, 0xffffff, 0xffffff, 0x384b61, 0xffffff, 0xab9678];
+  const ends: Vector3[][] = [];
+  for (const side of [-1, 1]) {
+    const rows = stations.map(([, width], k) => {
+      const top = deck(k, side), low = chine(k, side);
+      return [-.02, .006, .013, top.y * .33, top.y * .59, top.y - .019, top.y - .015, top.y - .004, top.y]
+        .map(y => {
+          const f = (y - low.y) / (top.y - low.y);
+          const point = low.clone().lerp(top, f);
+          point.x += side * width * .075 * 4 * f * (1 - f);
+          return point;
+        });
+    });
+    rows.forEach((row, k) => row.forEach((point, i) => {
+      const along = (rows[k + 1] ?? row)[i].clone().sub((rows[k - 1] ?? row)[i]);
+      const up = (row[i + 1] ?? point).clone().sub(row[i - 1] ?? point);
+      builder.cornerNormals.set(point, up.cross(along).normalize().multiplyScalar(side));
+    }));
+    // Duplicate edge vertices for a crisp crease at the stem and transom.
+    for (const k of [0, rows.length - 1]) {
+      const edge = rows[k].map(p => p.clone());
+      if (side < 0) ends[k] = edge;
+      else {
+        const left = ends[k], outward = new Vector3(0, 0, k ? 1 : -1);
         colours.forEach((colour, i) => {
           builder.tint = (i >= 2 && i <= 4) || i === 6 ? 1 : 0;
-          builder.quad(a[i], b[i], b[i+1], a[i+1], colour, out);
+          builder.quad(left[i], edge[i], edge[i+1], left[i+1], colour, outward);
         });
       }
     }
-  }
-  for (let k = 0; k + 1 < stations.length; k++) {
-    if (!study) {
-      for (const side of [-1, 1]) {
-        builder.tint = 1;
-        const out = new Vector3(side, 0.2, 0);
-        builder.quad(chine(k, side), chine(k + 1, side), deck(k + 1, side), deck(k, side), 0xffffff, out);
-      }
+    const out = new Vector3(side, 0, 0);
+    for (let k = 1; k < rows.length; k++) {
+      const a = rows[k - 1], b = rows[k];
+      colours.forEach((colour, i) => {
+        builder.tint = (i >= 2 && i <= 4) || i === 6 ? 1 : 0;
+        builder.quad(a[i], b[i], b[i+1], a[i+1], colour, out);
+      });
     }
-    builder.tint = 0;
+  }
+  builder.tint = 0;
+  for (let k = 0; k + 1 < stations.length; k++) {
     builder.quad(deck(k, -1), deck(k + 1, -1), deck(k + 1, 1), deck(k, 1), DECK, new Vector3(0, 1, 0));
   }
-  const last = stations.length - 1;
-  builder.tint = 1;
-  if (!study) builder.quad(chine(last, -1), chine(last, 1), deck(last, 1), deck(last, -1), 0xffffff, new Vector3(0, 0, 1));
-  builder.tint = 0;
   // The buoy is fixed at the mooring centre as the hull swings around it.
   builder.cylinder(new Vector3(0, -0.008, -0.9), 0.026, 0.033, 0xfff5de, 6, 0.018);
   return sheer;
@@ -92,7 +76,7 @@ function hull(builder: MeshBuilder, beam: number, freeboard: number, transom: nu
 
 // Each chine of the cabin is a closed loop. Moving the front edge aft as
 // it rises gives the windscreen its rake. Dimensions are fractions of LOA.
-function deckhouse(b: MeshBuilder, motor: boolean, sheer: (z: number) => number) {
+function deckhouse(b: MeshBuilder, motor: boolean, sheer: (z: number) => number, detailed: boolean) {
   const steel = 0xb7c4cc, rubber = 0x17252e, teak = 0xa6774d;
   const box = (x: number, y: number, z: number, w: number, h: number, l: number, colour: number) =>
     b.box(new Vector3(x,y,z), new Vector3(w,h,l), 0, colour);
@@ -151,6 +135,17 @@ function deckhouse(b: MeshBuilder, motor: boolean, sheer: (z: number) => number)
   wrap(lip,rim,CABIN);
   wrap(rim,crown,0xe4e5df);
   b.fan(crown,CABIN,new Vector3(0,1,0));
+
+  // Hold the same silhouette and dark cockpit when we leave the hardware out.
+  if (!detailed) {
+    box(0, base + .017, .316, .187, .028, .234, 0x79604c);
+    for (const side of [-1, 1]) box(side * .094, base + .027, .315, .031, .036, .25, CABIN);
+    if (motor) {
+      raked(b, .249, .288, .103, -.084, .164, .042, CABIN);
+      raked(b, .288, .313, .092, -.044, .154, .024, SMOKED);
+    }
+    return;
+  }
 
   // Bow roller and two rails following the rising foredeck.
   box(0,sheer(-.48)+.005,-.477,.02,.012,.078,steel);
@@ -326,11 +321,8 @@ function cruiserDetail(b: MeshBuilder, sheer: (z: number) => number) {
 function sloop(study: boolean) {
   const builder = new MeshBuilder();
   const sheer = hull(builder, 0.31, 0.105, 0.34, study);
-  if (!study) {
-    builder.box(new Vector3(0, sheer(0) + 0.03, -0.02), new Vector3(0.2, 0.06, 0.34), 0, CABIN);
-    builder.box(new Vector3(0, sheer(0) + 0.035, -0.02), new Vector3(0.205, 0.022, 0.26), 0, GLASS);
-  } else {
-    deckhouse(builder, false, sheer);
+  deckhouse(builder, false, sheer, study);
+  if (study) {
     for (const side of [-1, 1]) {
       const out = new Vector3(side, 0, 0);
       // Shrouds from the chainplates, over the spreaders to the masthead.
@@ -428,26 +420,16 @@ function sloop(study: boolean) {
 
 function cruiser(study: boolean, fine: boolean) {
   const builder = new MeshBuilder();
-  const sheer = hull(builder, 0.34, 0.13, study ? .42 : .7, study);
-  if (!study) {
-    // Seen from far off: a saloon with its screen raked back, a band of windows, and the flybridge under its canopy.
-    const y = sheer(0);
-    raked(builder, y, y + .04, .128, -.25, .2, .025, CABIN);
-    raked(builder, y + .04, y + .088, .122, -.222, .19, .06, GLASS);
-    raked(builder, y + .088, y + .112, .112, -.175, .215, .012, CABIN);
-    raked(builder, y + .112, y + .165, .082, -.075, .15, .04, CABIN);
-    raked(builder, y + .235, y + .248, .1, -.05, .17, .012, COVER);
-  } else {
-    deckhouse(builder, true, sheer);
-    builder.cylinder(new Vector3(0,.374,.06), .028,.027, CABIN,10,.024);
-    builder.cylinder(new Vector3(.072,.374,.12), .003,.144, SPAR,5,.001);
-    builder.box(new Vector3(0,.055,.532), new Vector3(.29,.018,.07), 0, DECK);
-    if (fine) cruiserDetail(builder, sheer);
-    else {
-      builder.box(new Vector3(0, .37, .05), new Vector3(.213, .011, .237), 0, COVER);
-      for (const [x, z] of [[-.09, -.05], [.09, -.05], [-.09, .15], [.09, .15]]) {
-        builder.box(new Vector3(x, sheer(0) + .2, z), new Vector3(.008, .08, .008), 0, SPAR);
-      }
+  const sheer = hull(builder, 0.34, 0.13, .42, study);
+  deckhouse(builder, true, sheer, study);
+  builder.cylinder(new Vector3(0,.374,.06), .028,.027, CABIN,10,.024);
+  builder.cylinder(new Vector3(.072,.374,.12), .003,.144, SPAR,5,.001);
+  builder.box(new Vector3(0,.055,.532), new Vector3(.29,.018,.07), 0, DECK);
+  if (study && fine) cruiserDetail(builder, sheer);
+  else {
+    builder.box(new Vector3(0, .37, .05), new Vector3(.213, .011, .237), 0, COVER);
+    for (const x of [-.09, .09]) for (const z of [-.05, .15]) {
+      builder.box(new Vector3(x, .327, z), new Vector3(.007, .086, .007), 0, SPAR);
     }
   }
   return builder.build();
@@ -473,7 +455,7 @@ export interface Yachts {
   update(time: number, from: number, camera?: Camera): void;
 }
 
-const NEAR_YACHT_DISTANCE_SQ = 140 * 140;
+const NEAR_YACHT_DISTANCE_SQ = 125 * 125;
 
 export function createYachts(data: EnvironmentData, quality: Quality, study = false): Yachts {
   const group = new Group();
@@ -483,7 +465,6 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
   const material = study
     ? new MeshStandardMaterial({ vertexColors: true, roughness: .34 })
     : sceneryMaterial({ tinted: true });
-  const farMaterial = study ? sceneryMaterial({ tinted: true }) : material;
   const waveTime = { value: 0 };
   if (study) {
     material.customProgramCacheKey = () => "river-yacht";
@@ -493,6 +474,16 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
       shader.vertexShader = "varying vec3 topside; varying vec3 deckPoint;\n" + shader.vertexShader.replace(
         "#include <begin_vertex>", "#include <begin_vertex>\ntopside = vec3(position.zy, tint); deckPoint = position;");
       shader.fragmentShader = "varying vec3 topside; varying vec3 deckPoint; uniform float waveTime;\n" + shader.fragmentShader;
+      // Covers weather differently. Use length, which stays put as the boat rolls,
+      // to vary the same cloth on the close and distant models.
+      shader.uniforms.canvasColour = { value: new Color(COVER) };
+      shader.vertexShader = "uniform vec3 canvasColour;\n" + shader.vertexShader.replace("#include <beginnormal_vertex>", `
+        #include <beginnormal_vertex>
+        if (distance(color.rgb, canvasColour) < .001) {
+          float faded = .5 + .5 * sin(3.23 * length(instanceMatrix[1].xyz));
+          vColor.rgb *= mix(vec3(.46, .68, .58), vec3(1.8, 1.45, 1.2), faded);
+        }
+      `);
       // Distinguish smoked glass from fibreglass within the instanced mesh.
       shader.uniforms.glassColour = { value: new Color(SMOKED) };
       shader.fragmentShader = "uniform vec3 glassColour;\n" + shader.fragmentShader;
@@ -560,7 +551,7 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
     group.add(near);
     let far: InstancedMesh | null = null;
     if (study) {
-      far = new InstancedMesh(motor ? cruiser(false, false) : sloop(false), farMaterial, boats.length);
+      far = new InstancedMesh(motor ? cruiser(false, false) : sloop(false), material, boats.length);
       far.name = motor ? "yachts-cruisers-far" : "yachts-sloops-far";
       colours.forEach((c, k) => far!.setColorAt(k, c));
       far.count = 0;
@@ -580,6 +571,7 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
   const scale = new Vector3();
   const turn = new Quaternion();
   const up = new Vector3(0, 1, 0);
+  const roll = new Quaternion(), foreAndAft = new Vector3(0, 0, 1);
   const lastCamPos = new Vector3(Infinity, Infinity, Infinity);
   const lastCamQuat = new Quaternion();
   let lastTime = -Infinity;
@@ -589,17 +581,12 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
     group,
     near: close,
     update(time, from, camera) {
-      const swayDue = from !== lastFrom || time < lastTime || time - lastTime >= 0.1;
-      const camJumped = !!camera && (
-        camera.position.distanceToSquared(lastCamPos) > 25 ||
-        camera.quaternion.angleTo(lastCamQuat) > 0.25
-      );
-      if (!swayDue && !camJumped) return;
-      if (swayDue) {
-        lastTime = time;
-        waveTime.value = time;
-        lastFrom = from;
-      }
+      // A small movement becomes several pixels at a masthead. Match the display
+      // cadence and keep frustum decisions on the same frame as the camera.
+      if (time === lastTime && from === lastFrom && camera &&
+        camera.position.equals(lastCamPos) && camera.quaternion.equals(lastCamQuat)) return;
+      lastTime = waveTime.value = time;
+      lastFrom = from;
       if (camera) {
         camera.updateMatrixWorld();
         projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -632,6 +619,9 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
             close.push({ x: wx, z: -wz, heading: heading * 180 / Math.PI, length: 0.45 * boat.length, beam: (boat.motor ? 0.16 : 0.14) * boat.length });
           }
           turn.setFromAxisAngle(up, -heading);
+          // Roll about the centreline so that the mooring buoy stays put.
+          if (study) turn.multiply(roll.setFromAxisAngle(foreAndAft, .009 * Math.sin(1.52 * time + boat.phase)
+            + .004 * Math.sin(2.13 * time - boat.phase * 2.4)));
           matrix.compose(position, turn, scale.setScalar(boat.length));
           const useFar = far !== null && camera !== undefined &&
             position.distanceToSquared(camera.position) > NEAR_YACHT_DISTANCE_SQ;

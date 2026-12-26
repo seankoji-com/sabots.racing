@@ -9,6 +9,7 @@ import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { coursePoint, markPoint, RACE_MARKS, RIVER_COURSE, startLine } from "../sim/boat";
 import { MeshBuilder } from "./environment/build";
 import { createEnvironment, type Environment } from "./environment";
+import { riverSky } from "./environment/sky";
 import { lightingFor, type Lighting, type TimeOfDay } from "./environment/sun";
 import { toWorld, type Quality } from "./frame";
 import { FINISH_FLAG, startBuoy, turningMark } from "./marks";
@@ -69,27 +70,8 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   uniforms.cloudScale.value = .00055;
   uniforms.cloudDensity.value = 0.91;
   uniforms.cloudSpeed.value = 0.000001;
-  if (riverStudy && time === "afternoon") {
-    uniforms.cloudCoverage.value = 0.43;
-    uniforms.cloudScale.value = 0.00057;
-    sky.material.fragmentShader = sky.material.fragmentShader
-      .replace("i < 4", "i < 7")
-      .replace("direction.y * elevation", "(direction.y + 0.085) * elevation")
-      .replace("texColor = mix( texColor, cloudAerial, alpha );", `
-        float altitude = smoothstep(0.0, 0.52, direction.y);
-        vec3 blue = mix(vec3(0.84, 1.16, 1.66), vec3(0.05, 0.30, 0.90), sqrt(altitude));
-        float sunDot = max(0.0, dot(direction, vSunDirection));
-        // Warm golden solar aureole and sunlit atmospheric scatter toward the sun.
-        vec3 aureole = vec3(1.15, 0.88, 0.52) * (0.28 * pow(sunDot, 10.0) + 0.55 * pow(sunDot, 72.0)) * (1.0 - 0.55 * altitude);
-        // Sample towards the sun for a bright windward rim and a slate underside.
-        float occlusion = fbm(cloudUV * 1000.0 + vSunDirection.xz * 0.24, evolve);
-        float shadeCloud = smoothstep(-0.2, 0.85, occlusion + depth * 0.4);
-        float silverLining = pow(sunDot, 5.0) * (1.0 - smoothstep(0.25, 0.85, depth)) * 0.95;
-        vec3 cumulus = mix(vec3(3.4, 3.5, 3.72), vec3(0.42, 0.56, 0.84), shadeCloud) + vec3(1.1, 0.95, 0.72) * silverLining;
-        alpha *= smoothstep(0.02, 0.21, direction.y) * smoothstep(0.0, 0.16, depth);
-        texColor = mix(blue + aureole, cumulus, alpha) + sundiscColor * (1.0 - alpha);
-      `);
-  } else if (time === "afternoon") {
+  const fillClouds = riverStudy ? riverSky(sky, time) : null;
+  if (!riverStudy && time === "afternoon") {
     // Deep blue overhead with a softer band of marine haze above the far bank.
     sky.material.fragmentShader = sky.material.fragmentShader.replace("#include <colorspace_fragment>", `
       #include <colorspace_fragment>
@@ -102,12 +84,13 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   // Environment lighting from the sky so water and sail pick up real reflections.
   const pmrem = new PMREMGenerator(renderer);
   const envScene = new Scene();
-  envScene.add(sky.clone());
+  envScene.add(riverStudy ? sky : sky.clone());
   scene.environment = pmrem.fromScene(envScene, 0).texture;
   pmrem.dispose();
   if (riverStudy) {
-    // Bake the 7-octave procedural sky once into a cubemap so main + reflection passes
-    // sample a single texture instead of running 14 FBM octaves per sky pixel every frame.
+    scene.environmentIntensity = time === "evening" ? 1.65 : 2.4;
+    uniforms.indirect.value = false;
+    // The sky and its reflection always use the same light, even before the cloud map arrives.
     const halfFloat = renderer.extensions.has("EXT_color_buffer_half_float")
       || (renderer.capabilities.isWebGL2 && renderer.extensions.has("EXT_color_buffer_float"));
     // Baked once at startup (zero ongoing per-frame cost): 1024px per face gives crisp clouds & reflections.
@@ -122,8 +105,10 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     });
     const cubeCam = new CubeCamera(1, 10000, skyTarget);
     cubeCam.update(renderer, envScene);
-    sky.geometry.dispose();
-    sky.material.dispose();
+    fillClouds?.(() => cubeCam.update(renderer, envScene), () => {
+      sky.geometry.dispose();
+      sky.material.dispose();
+    });
     scene.background = skyTarget.texture;
     if (developed) {
       const haze = horizonHaze(renderer, skyTarget.texture, sunDirection);
@@ -137,7 +122,12 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     scene.add(sky, northSydney());
   }
 
-  scene.add(new HemisphereLight(lighting.skyColour, lighting.groundColour, lighting.hemisphere));
+  const fill = new HemisphereLight(lighting.skyColour, lighting.groundColour, lighting.hemisphere);
+  if (riverStudy) {
+    fill.intensity *= time === "evening" ? 1.35 : 1.87;
+    fill.groundColor.set(time === "evening" ? 0x886e64 : 0x79969d);
+  }
+  scene.add(fill);
   const sun = new DirectionalLight(lighting.sunColour, lighting.sunIntensity);
   sun.position.copy(sunDirection).multiplyScalar(80);
   sun.castShadow = quality === "high";
@@ -154,10 +144,10 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   // Small, with the offset taken along the surface instead, so shade starts where a boot or a hip touches.
   sun.shadow.bias = -0.00012;
   sun.shadow.normalBias = 0.022;
-  sun.shadow.radius = 2.5;
+  sun.shadow.radius = 1.55;
   scene.add(sun, sun.target);
 
-  const environment = createEnvironment(scene, quality, lighting, riverStudy);
+  const environment = createEnvironment(scene, renderer, quality, lighting, riverStudy);
   const markBobs = addMarks(scene, quality, riverStudy);
   const shadowAt = new Vector3(), shadowKept = new Matrix4(), carried = new Matrix4();
   let shadowDrawn = false;

@@ -245,6 +245,15 @@ const LAND = /* glsl */ `
     float rocky = smoothstep(.10, .26, 1.0 - flatness) * smoothstep(.55, .68, mid.r * .65 + big.b * .45);
     rocky = max(rocky, 1.0 - smoothstep(.75, 1.35, w.y + (mid.g - .5) * .9));
     if (rocky > .01) col = mix(col, sandstone(w, flatness), rocky);
+    // Sandy cells straddle the tideline. A steep face above them is
+    // weathered rock and ground cover, with darker bands where runoff collects.
+    float bluff = (1. - smoothstep(.68, .90, flatness)) * smoothstep(1., 3., w.y);
+    if (bluff > .01) {
+      float strata = sin(w.y * 4.7 + 3.4 * mid.a + w.x * .23 + w.z * .12);
+      vec3 wall = mix(vec3(.072,.063,.047), vec3(.265,.175,.093), mid.g + strata * .155);
+      vec3 bracken = mix(vec3(.024,.044,.018), vec3(.118,.14,.043), mid.b);
+      col = mix(col, mix(wall, bracken, smoothstep(.31,.53, .66 * mid.r + .34 * fine.g)), bluff * .92);
+    }
     return col;
   }
 `;

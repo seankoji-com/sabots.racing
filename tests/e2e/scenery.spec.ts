@@ -26,6 +26,22 @@ async function open(page: Page, query: string) {
   await page.waitForTimeout(700);
 }
 
+test("a missing cloud image leaves a playable, clear sky", async ({ page }, info) => {
+  const errors = watchErrors(page);
+  let requested = false;
+  await page.route("**/environment/river-clouds.webp", route => {
+    requested = true;
+    // A successful request with corrupt image bytes also exercises decode failure.
+    return route.fulfill({ contentType: "image/webp", body: "broken" });
+  });
+  await open(page, "quality=" + info.project.name);
+  expect(requested).toBe(true);
+  const frame = await page.evaluate(() => window.__tomtom.frames());
+  await page.waitForFunction(f => window.__tomtom.frames() > f + 5, frame);
+  expect(await page.evaluate(() => window.__tomtom.renderInfo().calls)).toBeGreaterThan(1);
+  expect(errors).toEqual([]);
+});
+
 test("river scenery from the chase and scenery cameras", async ({ page }, testInfo) => {
   const errors = watchErrors(page);
   const quality = testInfo.project.name.includes("low") ? "low" : "high";

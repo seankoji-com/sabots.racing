@@ -3,12 +3,12 @@ import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { passBeam, washAt, type Pass } from "../sim/wash";
 import {
   ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter,
-  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, Quaternion, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Vector2, Group, type Camera,
+  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, Quaternion, ReplaceStencilOp, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Vector2, Group, type Camera,
   type ColorRepresentation, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from "three";
 import type { Boat } from "../sim/boat";
 import { GUST_RANGE, patchState, type GustField, type PatchState } from "../sim/gusts";
-import { COCKPIT_STENCIL, type Quality } from "./frame";
+import { COCKPIT_STENCIL, WATER_STENCIL, type Quality } from "./frame";
 import { createRippleTexture, RIPPLE_SPAN } from "./water/detail";
 import { createFoamTexture } from "./water/foam";
 import { FLOATS, waterFragment } from "./water/fragment";
@@ -35,6 +35,8 @@ export interface WaterFrame {
   /** The race's gust and lull patches and the race time (tick × TICK) they are drawn at; null for a steady breeze. */
   gusts?: GustField | null;
   raceSeconds?: number;
+  /** The rowing crews can be absent on the start screen and in lessons. */
+  rowingTime?: number | null;
   /** Whether the sails take the breeze from the water behind them (sim castsShadows). */
   lees?: boolean;
   pass?: Pass | null;
@@ -165,11 +167,15 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     fragmentShader: waterFragment,
     // Skip pixels marked by a boat's cockpit lid so the sea never shows inside a hull.
     stencilWrite: true,
-    stencilRef: COCKPIT_STENCIL,
+    // Test the cockpit bit, write only the river bit. The submerged
+    // blade must not show through its own wooden stock or the transom.
+    stencilRef: COCKPIT_STENCIL | WATER_STENCIL,
+    stencilFuncMask: COCKPIT_STENCIL,
+    stencilWriteMask: WATER_STENCIL,
     stencilFunc: NotEqualStencilFunc,
     stencilFail: KeepStencilOp,
     stencilZFail: KeepStencilOp,
-    stencilZPass: KeepStencilOp,
+    stencilZPass: ReplaceStencilOp,
   });
   // One shader for the quiet river and another for the few seconds a powerboat's wash is on it, which costs a good deal
   // more to work out. Both are in the scene from the start, so both are compiled before the race.
@@ -337,7 +343,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       if (!(Math.abs(shift) <= WAVE_HOLD)) waveFrom = Number.isNaN(shift) ? wind.from : wrap(wind.from - Math.sign(shift) * WAVE_HOLD);
       chop.setWind(waveFrom, wind.speed, frame.waveScale);
       chop.centre.copy(camera.position);
-      wake.update(frame.boats, camera.position.x, camera.position.z, time);
+      wake.update(frame.boats, camera.position.x, camera.position.z, time, frame.rowingTime);
       // The water shows the breeze the boats feel: the patches come from the sim's own numbers.
       uniforms.gustRange.value = frame.gusts ? GUST_RANGE : 0;
       if (frame.gusts) gusts.update(patchState(frame.gusts, frame.raceSeconds ?? 0, patches));

@@ -168,34 +168,42 @@ export const waterFragment = /* glsl */ `
     #ifdef HIGH_QUALITY
       patchField = 0.55 * patchField + 0.45 * texture2D(rippleMap, (windPoint - vec2(drift * 0.4, 0.0)) * vec2(0.0061, 0.0153)).a;
     #endif
+    // Fine tongues of breeze run along the wind. Break up the fronts of
+    // the gusts, without moving the centre where the boat feels the lift.
+    float lanes = detail.a;
+    #ifdef HIGH_QUALITY
+      lanes = texture2D(rippleMap, (windPoint - vec2(drift * .53, 0.0)) * vec2(.016, .152)
+        + (patchField - .5) * vec2(.05, .36)).a;
+    #endif
+    float pressure = gust + (.54 * (patchField - .5) + .36 * (lanes - .5)) * smoothstep(.0, .22, abs(gust));
     // Without patches the cat's-paws are scenery; with them they mark the gusts, and are seen from further off.
     float catspaw = gustRange > 0.0
-      ? smoothstep(0.12, 0.44, gust + 0.42 * (patchField - 0.5)) * (1.0 - smoothstep(140.0, 260.0, distanceToEye))
+      ? smoothstep(.035, .70, pressure) * (1.0 - smoothstep(140.0, 260.0, distanceToEye))
       : smoothstep(0.50, 0.74, patchField) * min(breeze, 1.0) * 0.6;
-    float lull = smoothstep(0.08, 0.65, -gust - 0.24 * (patchField - 0.5)) * (1.0 - smoothstep(140.0, 260.0, distanceToEye));
+    float lull = smoothstep(.065, .75, -pressure) * (1.0 - smoothstep(140.0, 260.0, distanceToEye));
     // Behind a sail upwind the water lies smoother still, in patches, as the air there is torn.
     float lee = leeAt(p);
     if (lee > 0.0) {
       lee = smoothstep(0.02, 0.62, lee * mix(0.65, 1.35, smoothstep(0.25, 0.75, detail.a)));
-      breeze *= 1.0 - 0.6 * lee;
+      breeze *= 1.0 - 0.32 * lee;
       catspaw *= 1.0 - lee;
-      lull = max(lull, lee);
+      lull = max(lull, 0.76 * lee);
     }
-    float ruffled = clamp(breeze, 0.0, 1.3) * mix(0.52, 1.30, smoothstep(0.30, 0.72, patchField)) * (1.0 - 0.68 * lull);
-    if (gustRange > 0.0) ruffled *= 1.0 + 0.60 * catspaw;
+    float ruffled = clamp(breeze, 0.0, 1.3) * mix(0.72, 1.24, smoothstep(0.30, 0.72, patchField)) * (1.0 - 0.49 * lull);
+    if (gustRange > 0.0) ruffled *= 1.0 + (.25 + .39 * lanes) * catspaw;
 
     // Ripples in three sizes, each running its own way at its own pace, so they pass through one another as real ones do.
     vec2 stepX = dFdx(p), stepY = dFdy(p);
-    vec2 rippled = ripples(p + 7.3, normalize(wind + 0.95 * crosswind), 7.9, 0.95) * mix(0.050, 0.080, smoothstep(12.0, 60.0, distanceToEye));
+    vec2 rippled = ripples(p + 7.3, normalize(wind + 0.59 * crosswind), 6.1, 0.86) * mix(.074, .106, smoothstep(12.0, 60.0, distanceToEye));
     #ifdef HIGH_QUALITY
       // The longest take over from the mesh's waves where those fade out.
-      rippled += ripples(p - 3.1, normalize(wind - 1.1 * crosswind), 33.0, 1.7) * mix(0.022, 0.066, smoothstep(12.0, 38.0, distanceToEye));
+      rippled += ripples(p - 3.1, normalize(wind - 1.1 * crosswind), 24.0, 1.7) * mix(.023, .064, smoothstep(12.0, 38.0, distanceToEye));
     #endif
     // The short ones, until they are too small to tell apart, and the smallest, that crinkle the waves beside the boat.
     if (distanceToEye < 95.0) {
-      rippled += ripplesNear(p, stepX, stepY, normalize(wind - 0.55 * crosswind), 2.9, 0.52) * 0.086 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
+      rippled += ripplesNear(p, stepX, stepY, normalize(wind - .29 * crosswind), 2.22, .46) * .081 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
       #ifdef HIGH_QUALITY
-        if (distanceToEye < 28.0) rippled += ripplesNear(p + 1.7, stepX, stepY, normalize(wind - 0.8 * crosswind), 1.13, 0.31) * 0.088 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
+        if (distanceToEye < 28.0) rippled += ripplesNear(p + 1.7, stepX, stepY, normalize(wind - .96 * crosswind), .87, .265) * .082 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
       #endif
     }
     #ifdef MOTOR
@@ -210,7 +218,7 @@ export const waterFragment = /* glsl */ `
     float wide = max(length(stepX), length(stepY)), narrow = min(length(stepX), length(stepY));
     float unseen = clamp(log2(max(narrow, wide / RIPPLE_REACH) / 0.012) / 8.0, 0.0, 1.0);
     // Bend the lace with the ripples so its bubbles never line up.
-    vec2 foamUv = p * 1.62 + 0.16 * rippled + 0.06 * vWaterNormal.xz;
+    vec2 foamUv = p * .94 + 0.09 * rippled + 0.09 * vWaterNormal.xz;
     vec2 foamDx = dFdx(foamUv), foamDy = dFdy(foamUv);
     // Around the hulls: the slope of the water they push aside, the ripples they throw back, and where it turns white.
     float hullOff = 100.0;
@@ -223,6 +231,7 @@ export const waterFragment = /* glsl */ `
     // How far the hulls lift the water here, and how strongly the nearest of them throws ripples back.
     float raised = 0.0;
     float lapping = 0.0;
+    float lap = 0.0;
     #ifdef HIGH_QUALITY
     if (distanceToEye > floatSpan.x && distanceToEye < floatSpan.y) {
       for (int i = 0; i < ${FLOATS}; ++i) {
@@ -237,8 +246,11 @@ export const waterFragment = /* glsl */ `
         float ring = max(off, 0.0);
         if (off < hullOff) lapping = 0.15;
         hullOff = min(hullOff, off);
-        // The lap of the ripples, never thinner than a pixel or two far off.
-        churn = max(churn, 0.60 * (1.0 - smoothstep(0.02, 0.10 + 0.5 * abs(rippled.x) + 0.004 * distanceToEye, ring)));
+        // A tethered mark barely stirs the water. Only the upwind face of a wave
+        // meeting its skin breaks. A continuous collar belongs to a moving hull.
+        float slap = smoothstep(-0.06, 0.14, dot(rippled - vWaterNormal.xz, wind) + vWaterPosition.y);
+        float wet = 1.0 - smoothstep(.005, .056 + .16 * abs(rippled.x) + .0018 * distanceToEye, ring);
+        lap = max(lap, wet * (.06 + .4 * slap) * smoothstep(.22, .66, detail.b));
       }
     }
     #endif
@@ -267,8 +279,8 @@ export const waterFragment = /* glsl */ `
         // A thin broken line where the water laps her, wider where a wave climbs her side and further aft along it.
         float climb = smoothstep(0.0, 0.07, vWaterPosition.y - vHullLift - state.x);
         float aft = clamp((0.85 - at.x) / 2.0, 0.0, 1.0);
-        float width = 0.05 + 0.05 * climb + 0.3 * abs(rippled.x) + 0.004 * distanceToEye + speed * (0.13 + 0.24 * aft);
-        float edge = (1.0 - smoothstep(0.0, width, ring)) * (0.50 + 0.42 * speed + 0.34 * climb);
+        float width = 0.035 + 0.044 * climb + 0.31 * abs(rippled.x) + 0.002 * distanceToEye + speed * (0.095 + 0.16 * aft);
+        float edge = (1.0 - smoothstep(0.0, width, ring)) * (0.17 + 0.64 * speed + 0.31 * climb);
         // The bow wave tumbling over itself, and the crests it sends off her shoulders and quarters, once she has way on.
         float way = smoothstep(0.08, 0.34, speed);
         float tumble = max(bump((at.x - hullBow(ship) + 0.03) / 0.30), 0.62 * smoothstep(-0.95, 0.75, at.x)) * exp(-ring * mix(9.0, 3.4, speed));
@@ -310,17 +322,22 @@ export const waterFragment = /* glsl */ `
     float wake = 0.0;
     if (min(wakeUV.x, wakeUV.y) > 0.0 && max(wakeUV.x, wakeUV.y) < 1.0) {
       // wakeMap has no mipmaps; textureLod(..., 0.0) avoids implicit derivatives in the branch.
-      wake = 1.4 * textureLod(wakeMap, wakeUV, 0.0).a;
-      if (distanceToEye < 40.0) {
-        vec2 reach = vec2(0.22 / ${WAKE_SPAN}.0, 0.0);
-        vec2 ridge = vec2(textureLod(wakeMap, wakeUV + reach.xy, 0.0).a, textureLod(wakeMap, wakeUV + reach.yx, 0.0).a) - wake;
+      // Waves move through the trail and pull the foam apart. Take both slopes
+      // about the same centre so a turn through the wind does not tilt the wake.
+      vec2 trail = wakeUV + (vWaterNormal.xz * .32 + rippled * .15) / ${WAKE_SPAN}.0;
+      float film = textureLod(wakeMap, trail, 0.0).a;
+      wake = film * mix(.47, 1.46, smoothstep(.21, .76, detail.b));
+      if (film > .001 && distanceToEye < 40.0) {
+        vec2 reach = vec2(0.16 / ${WAKE_SPAN}.0, 0.0);
+        vec2 ridge = vec2(textureLod(wakeMap, trail + reach.xy, 0.0).a - textureLod(wakeMap, trail - reach.xy, 0.0).a,
+                          textureLod(wakeMap, trail + reach.yx, 0.0).a - textureLod(wakeMap, trail - reach.yx, 0.0).a);
         // The arms of the wake stand up as waves, and are seen by their slope before their foam.
         // Broken water is rougher than the river round it, so they glitter instead of shining like a sheet.
-        microSlope += ridge * 0.95 + rippled * min(1.6 * wake, 1.1);
+        microSlope += ridge * .34 * smoothstep(.0, .12, film) + rippled * min(1.6 * wake, 1.1);
       }
     }
     vec2 lean = vWaterNormal.xz / vWaterNormal.y - microSlope;
-    float rough = sqrt(0.0007 + 0.019 * unseen * ruffled * (1.0 + 0.5 * catspaw));
+    float rough = sqrt(0.0007 + 0.019 * unseen * ruffled * (1.0 + 0.3 * catspaw));
     // At a low angle the faces that lean toward the eye are the ones that show, and the backs of the ripples are hidden.
     float across = length(view.xz);
     vec2 toward = view.xz / max(across, 1e-4);
@@ -339,21 +356,21 @@ export const waterFragment = /* glsl */ `
     #ifdef HAS_SKY
       // Never a sharp picture of a cloud, even close to: every face of the water is crinkled finer than it is drawn.
       // Closer still, one ripple swings the eye right across a cloud and back, and a sharp one would show as torn paper.
-      float skyLod = clamp(log2(skySize * rough * 1.25), 5.0, 6.5) + 1.8 * (1.0 - smoothstep(8.0, 45.0, distanceToEye));
+      float skyLod = log2(skySize * rough * .89) + 1.28 * (1.0 - smoothstep(5.0, 38.0, distanceToEye));
     #else
       float skyLod = 0.0;
     #endif
     float pictureLod = clamp(log2(768.0 * rough * 0.05), 0.0, 1.0) + 1.1 * smoothstep(9.0, 24.0, distanceToEye) * (1.0 - smoothstep(45.0, 110.0, distanceToEye));
     // Close to, away from any hull, what is mirrored is the far bank, in scraps the ripples tear off it. Their edges are soft.
     // Beside a hull what is mirrored is her own side and sail, a little softened, or it would lie there as cut paper.
-    pictureLod += (1.0 - smoothstep(12.0, 30.0, distanceToEye)) * (1.3 * smoothstep(0.15, 0.9, hullOff) + 1.7 * smoothstep(0.8, 4.0, hullOff));
+    pictureLod += (1.0 - smoothstep(12.0, 30.0, distanceToEye)) * (1.05 * smoothstep(0.15, 0.9, hullOff) + 1.37 * smoothstep(0.8, 4.0, hullOff));
     vec3 reflection = skyAlong(bounce(view, seen), skyLod);
     #ifdef RIVER_MIRROR
       // A bank or a boat keeps its shape on the water, broken into bands by the ripples: what the eye picks out of it comes
       // off the faces that lie nearly level, so they are taken at less than half their lean.
       // Further off the eye runs together more of them, and the shape steadies.
       float steady = smoothstep(7.0, 40.0, distanceToEye);
-      vec2 flatter = lean * mix(0.42, 0.24, steady);
+      vec2 flatter = lean * mix(.49, .46, steady);
       vec4 scenery = sceneAlong(p, bounce(view, flatter), reach, pictureLod);
       // Close to, where every ripple is drawn, one look is enough.
       if (rough > 0.045 && distanceToEye < 80.0) {
@@ -382,7 +399,7 @@ export const waterFragment = /* glsl */ `
       // The banks and boats go over the sky they hide. They show more plainly than the sky does: it comes from every way
       // the ripples lean, a hull or a hillside from one.
       // Seen from the water a bank shows its shaded underside, so it is a deeper green there than from here.
-      float plain = min(0.86, fresnel * mix(0.6, 2.3, smoothstep(0.05, 0.34, fresnel)));
+      float plain = min(mix(.81, .57, steady), fresnel * mix(0.6, 1.73, smoothstep(0.05, 0.34, fresnel)));
       // A gust roughens them away, and a lull lays them out plain.
       if (gustRange > 0.0) plain *= 1.0 - 0.55 * catspaw + 0.25 * lull;
       // Over the shallows the bottom shows through them.
@@ -395,11 +412,11 @@ export const waterFragment = /* glsl */ `
     #endif
     // Gusts darken the water and lulls polish it, a little more than they would, so a sailor can read them.
     // Most where a sailor looks for them, ten to fifty metres off. Further off they pack into bars, and are eased.
-    float read = mix(0.42, 1.25, smoothstep(0.015, 0.09, view.y)) * mix(1.0, 0.8, smoothstep(0.2, 0.5, view.y));
+    float read = mix(0.34, 1.08, smoothstep(0.015, 0.13, view.y)) * mix(1.0, 0.86, smoothstep(0.2, 0.5, view.y));
     // Dark water in a gust is still water: it keeps well over half its light.
     colour *= max(0.60, 1.0 + (0.42 * lull - (gustRange > 0.0 ? 0.42 : 0.10) * catspaw * (0.55 + 0.9 * patchField)) * read);
     // Dark water in a gust is a deep blue: its faces are turned up to the top of the sky.
-    if (gustRange > 0.0) colour *= mix(vec3(1.0), vec3(0.80, 0.95, 1.14), catspaw * min(1.0, read));
+    if (gustRange > 0.0) colour *= mix(vec3(1.0), vec3(0.88, 0.98, 1.06), catspaw * min(1.0, read));
 
     // The sun in it: how much of this patch of water leans just the right way to throw it at the eye.
     vec3 halfway = normalize(sunDirection + view);
@@ -412,8 +429,13 @@ export const waterFragment = /* glsl */ `
       if (glare > 0.05 && unseen > 0.12) {
       // The picture they are picked from is laid larger the further off it is, a power of two at a time, so that one of its
       // texels is always two or three pixels wide: a spark is then a short soft dash, as it is on water, and not a dot.
-      float coarser = exp2(floor(log2(max(narrow, 0.002) / 0.0021)));
-      vec2 facet = 1.4 * RIPPLE_SPAN * (textureLod(rippleMap, (p * 0.73 - wind * drift * 0.11) / coarser, 0.0).rg * 2.0 - 1.0) - miss / sqrt(spread);
+      float level = log2(max(narrow, 0.002) / 0.0021);
+      vec2 coord = (p * 0.73 - wind * drift * 0.11) * exp2(-floor(level));
+      // Keep a glint on the same facet as the camera moves across texture scales.
+      vec2 a = textureLod(rippleMap, coord, 0.0).rg * 2.0 - 1.0;
+      vec2 b = textureLod(rippleMap, coord * .5, 0.0).rg * 2.0 - 1.0;
+      float blend = smoothstep(.0, 1., fract(level));
+      vec2 facet = 1.4 * RIPPLE_SPAN * mix(a, b, blend) * inversesqrt(1.0 - 2.0 * blend * (1.0 - blend)) - miss / sqrt(spread);
       // Well off the sun's path the odd one that does would be a lone white speck, so there it stays a sheen.
       float path = smoothstep(0.05, 0.5, glare);
       // Further off more of them share a pixel, and the sparks close up into a shimmer.
@@ -486,7 +508,7 @@ export const waterFragment = /* glsl */ `
     // Beside and astern of a hull the lace is drawn out along her course: bubbles laid down in lines, not a net.
     float drawn = 0.5;
     if (hullOff < 3.5 && max(churn, wake) > 0.02) {
-      const vec2 longways = vec2(0.42, 1.5);
+      const vec2 longways = vec2(0.68, 1.55);
       vec2 abeam = vec2(-course.y, course.x);
       vec2 acrossX = vec2(dot(stepX, course), dot(stepX, abeam)) * longways, acrossY = vec2(dot(stepY, course), dot(stepY, abeam)) * longways;
       drawn = 0.62 * textureGrad(foamMap, streamed.xy * longways, acrossX, acrossY).r
@@ -505,8 +527,8 @@ export const waterFragment = /* glsl */ `
         bubbles = mix(bubbles, froth, raft);
       }
       float along = 1.0 - smoothstep(1.6, 3.4, hullOff);
-      froth = mix(froth, drawn, 0.85 * along);
-      bubbles = mix(bubbles, drawn, 0.6 * along);
+      froth = mix(froth, drawn, 0.51 * along);
+      bubbles = mix(bubbles, drawn, 0.39 * along);
       // It gathers thicker in some places than others.
       white = lace(min(amount, 1.05) * mix(0.62, 0.86, detail.b), froth, distanceToEye);
       // Each scrap is thickest in the middle, where the bubbles heap up, and only a film at its edge.
@@ -516,7 +538,7 @@ export const waterFragment = /* glsl */ `
     // stream aft past her.
     float collar = 0.0;
     if (churn > 0.12 && hullOff < 0.7) {
-      collar = 0.95 * smoothstep(0.12, 0.60, churn) * exp(-4.2 * max(hullOff, 0.0)) * smoothstep(0.18, 0.72, drawn + 0.55 * exp(-14.0 * max(hullOff, 0.0)))
+      collar = .81 * smoothstep(0.12, 0.71, churn) * exp(-5.6 * max(hullOff, 0.0)) * smoothstep(0.26, 0.79, mix(drawn, bubbles, .4) + .34 * exp(-14.0 * max(hullOff, 0.0)))
         // It ends with her side: astern there is the wake.
         * smoothstep(-1.35, -0.75, streamed.z);
     }
@@ -527,7 +549,7 @@ export const waterFragment = /* glsl */ `
     vec3 sunTint = sunLight / max(sunLight.r, 0.001);
     colour = mix(colour, vec3(0.17, 0.33, 0.29) * mix(vec3(1.0), sunTint, 0.5) * mix(0.7, 1.0, shadow), 0.42 * smoothstep(0.08, 0.9, max(max(0.4 * cap, burst), max(wake, churn))));
     colour = mix(colour, mix(vec3(0.58, 0.70, 0.78), vec3(0.94, 0.98, 1.0) * mix(vec3(1.0), sunTint, 0.5), mix(0.15, 1.0, shadow)) * mix(0.60, 1.04, bubbles) * mix(0.62, 1.0, smoothstep(0.05, 0.45, sunDirection.y)),
-      clamp(white * mix(0.50, 1.0, bubbles) + shoreLap + collar, 0.0, 0.92));
+      clamp(white * mix(0.50, 1.0, bubbles) + shoreLap + collar + lap, 0.0, 0.92));
     #ifndef RIVER_MIRROR
       // The bank's trees mirrored in the water at its foot, clearest where the water is sheltered.
       if (offshore < 30.5) {

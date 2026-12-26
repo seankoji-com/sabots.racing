@@ -8,9 +8,11 @@ import { asShown } from "../picture";
 export function harbourSkyline(lighting: Lighting) {
   const b = new MeshBuilder();
   const haze = new Color(lighting.haze);
-  const paint = (hex: number, mist = .45) => new Color(hex).lerp(haze, mist);
+  // The far city sits behind the mist over the headlands. The bases should
+  // disappear into it before the ridgeline cuts across the lower floors.
+  const paint = (hex: number, mist = .45) => new Color(hex).lerp(haze, .39 + .56 * mist);
   const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
-  const pale = paint(0xe1d6ba), steel = paint(0x203453, .32);
+  const pale = paint(0xe1d6ba), steel = paint(0x203453, .08);
   function tower(x: number, z: number, height: number, width: number, index: number) {
     const glass = paint([0x294569, 0x60738a, 0x1a3859, 0x999890][index % 4], .32);
     const shade = glass.clone().multiplyScalar(.76);
@@ -74,7 +76,15 @@ export function harbourSkyline(lighting: Lighting) {
       if (i>=4 && i<=24) girder(arch(i,false), bridge(249*(i/14-1),56,offset), 1.7);
     }
   }
-  const mesh = new Mesh(b.build(), asShown(new MeshBasicMaterial({
+  const geometry = b.build();
+  const { color, position } = geometry.attributes;
+  const tint = new Color();
+  for (let i = 0; i < color.count; i++) {
+    const y = position.getY(i);
+    tint.fromBufferAttribute(color, i).lerp(haze, .52 * Math.max(0, 1 - y / 155));
+    color.setXYZ(i, tint.r, tint.g, tint.b);
+  }
+  const mesh = new Mesh(geometry, asShown(new MeshBasicMaterial({
     vertexColors: true, side: DoubleSide, fog: false,
   })));
   mesh.name = "harbour-skyline";

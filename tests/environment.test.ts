@@ -54,6 +54,31 @@ describe("baked river", () => {
     expect(sloopsFar.count).toBeGreaterThan(0);
   });
 
+  it("moves the masthead every frame without letting the yacht drift off its mooring", () => {
+    const fleet = createYachts(data, "high", true);
+    const mooring = data.manifest.yachts.find(yacht => !yacht.motor && Math.hypot(yacht.x, yacht.z) < 300)!;
+    const camera = new PerspectiveCamera(55, 16 / 9, .5, 2500);
+    camera.position.set(mooring.x, 5, 45 - mooring.z);
+    camera.lookAt(mooring.x, 0, -mooring.z);
+    const sloop = fleet.group.getObjectByName("yachts-sloops") as InstancedMesh;
+    const draw = (time: number) => {
+      fleet.update(time, 30, camera);
+      expect(sloop.count).toBeGreaterThan(0);
+      return sloop.instanceMatrix.array.slice(0, 16);
+    };
+    const first = draw(1);
+    let previous = first;
+    for (let frame = 1; frame < 13; frame++) {
+      const now = draw(1 + frame / 60);
+      // Transform (0, 1, 0), a point one hull length above the centre.
+      const distance = Math.hypot(...[0, 1, 2].map(i => now[4 + i] + now[12 + i] - previous[4 + i] - previous[12 + i]));
+      expect(distance).toBeGreaterThan(.00001);
+      expect(distance).toBeLessThan(.025);
+      previous = now;
+    }
+    expect(draw(1)).toEqual(first);
+  });
+
   it("keeps the same houses and roof positions when the facade texture fails", () => {
     const light = lightingFor("afternoon");
     const textured = createHouses(data, "low", light, true, new Texture());

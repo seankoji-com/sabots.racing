@@ -6,6 +6,7 @@ import {
 } from "three";
 import { sceneryShader } from "./build";
 import { hash, type EnvironmentData } from "./data";
+import { jettyAccess } from "./jetties";
 import type { Lighting } from "./sun";
 
 /** Metres between the places a clump might stand, and how far from the middle of the course any do. */
@@ -64,6 +65,7 @@ export function tuftPlaces(data: EnvironmentData, nearWater: (x: number, z: numb
   const { club } = data.manifest;
   houses.push([club.x, club.z, Math.hypot(club.w, club.d) / 2 + 2]);
   const places: { x: number; z: number; y: number; seed: number }[] = [];
+  const path = jettyAccess(data);
   const steps = Math.ceil(REACH / SPACING);
   for (let i = -steps; i <= steps; i++) for (let j = -steps; j <= steps; j++) {
     const seed = (i + 500) * 1009 + j + 500;
@@ -73,7 +75,7 @@ export function tuftPlaces(data: EnvironmentData, nearWater: (x: number, z: numb
     if (hash(seed, 1) > Math.max(0.05, (drift - 0.1) * 0.8)) continue;
     if (Math.hypot(x, z) > REACH || !nearWater(x, z)) continue;
     const y = ground(x, z);
-    if (y < 1.1 || houses.some(([hx, hz, clear]) => Math.hypot(x - hx, z - hz) < clear)) continue;
+    if (y < 1.1 || path(x, z, .3) || houses.some(([hx, hz, clear]) => Math.hypot(x - hx, z - hz) < clear)) continue;
     places.push({ x, z, y, seed });
   }
   return places;

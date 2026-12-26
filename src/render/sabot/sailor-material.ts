@@ -168,6 +168,21 @@ const DETAIL = /* glsl */ `
     float capSeam = cap * seamLine(panel * length(vec2(p.x, p.z - 0.05)) - 0.0042, 0.0006) * step(0.4, fract(p.y * 170.0)) * near;
     c = mix(c, c * 1.9 + 0.03, 0.5 * capSeam);
     kitHeight += cap * (0.00035 * grain * near);
+    // Embroidered sail and hull, about four centimetres across on the front panels.
+    #ifdef FITTED_SHADES
+    vec2 logo = vec2(p.x, p.y - 1.365) * 1.20;
+    float frontPanel = cap * smoothstep(.1, .13, p.z) * (1. - smoothstep(.17, .18, p.z))
+      * (1. - smoothstep(.004, .012, fine));
+    float y = logo.y;
+    float jib = max(max(-.020 - logo.x + .58 * y, logo.x + .001), max(-y, y - .029));
+    float mainSail = max(max(.0018 - logo.x, logo.x + .72 * y - .019), max(-y, y - .023));
+    float boat = max(ax - .022 - .52 * (y + .003), abs(y + .005) - .0024);
+    float white = frontPanel * (1. - smoothstep(0., fine * .68, min(mainSail, boat)));
+    float gold = frontPanel * (1. - smoothstep(0., fine * .68, jib));
+    c = mix(c, vec3(.77, .81, .8), white);
+    c = mix(c, vec3(.98, .49, .06), gold);
+    kitHeight += .0009 * (white + gold) * (1. + .24 * grain);
+    #endif
 
     // Neoprene boots, with a taped seam and a wet edge to the sole.
     kitHeight += boot * (0.0004 * grain * near + 0.0014 * fold);
@@ -225,17 +240,27 @@ const DETAIL = /* glsl */ `
     // like a doll's at the few dozen pixels it gets.
     c *= 1.0 - 0.24 * face * exp(-brow * brow) * smoothstep(0.008, 0.018, ax) * (1.0 - smoothstep(0.044, 0.055, ax));
     c *= 1.0 - 0.3 * eye;
-    float lips = face * blob(p, vec3(0.0, 1.251, 0.156), 0.013);
+    float lips = face * blob(p, vec3(0.0, 1.241, 0.156), 0.014);
     c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.2, 0.93, 0.85), 0.4 * clamp(lips, 0.0, 1.0));
+    float close = 1. - smoothstep(.003, .013, fine);
+    float opening = seamLine(p.y - 1.240 + .002 * smoothstep(.006, .022, ax), .00065);
+    float smile = opening * (1. - smoothstep(.016, .021, ax)) * smoothstep(.137, .146, p.z);
+    c *= 1. - vec3(.33, .47, .46) * close * smile;
+    shade += .3 * close * (blob(p, vec3(.0075, 1.266, .157), .0036) + blob(p, vec3(.02, 1.239, .145), .0049));
+    shade += .35 * skin * blob(p, vec3(.08, 1.285, .041), .013);
     shade += 0.1 * jacket * (1.0 - smoothstep(0.80, 0.86, p.y));
     c *= 1.0 - min(shade, 0.55);
-    // Wraparound sunglasses, as everyone wears on the harbour: two lenses, the bridge, and an arm back to each ear.
+    // Nearby sailors have a frame on the head bone. Use a painted pair for the rest.
+    #ifndef FITTED_SHADES
     vec2 lens = vec2((ax - 0.032) / 0.0275, (p.y - 1.3085 + 0.06 * (ax - 0.03)) / 0.0135);
     float glasses = step(0.1, p.z) * (1.0 - smoothstep(0.86, 1.06, dot(lens * lens, lens * lens)));
     glasses = max(glasses, step(0.11, p.z) * step(ax, 0.012) * (1.0 - smoothstep(0.0022, 0.0034, abs(p.y - 1.3125))));
     glasses = max(glasses, step(0.05, ax) * step(0.012, p.z) * (1.0 - step(0.12, p.z)) * (1.0 - smoothstep(0.0024, 0.0038, abs(p.y - 1.3105))));
     glasses *= step(1.28, p.y) * (1.0 - cap);
     c = mix(c, mix(vec3(0.012, 0.014, 0.018), vec3(0.05, 0.075, 0.10), smoothstep(1.30, 1.32, p.y)), glasses);
+    #else
+    float glasses = 0.;
+    #endif
     diffuseColor.rgb = c;
 
     kitSkin = skin;
@@ -281,7 +306,8 @@ const LIGHT = /* glsl */ `
  * the kit region of each texel (art/sailor/layout.py KIT_IDS), which a repainted kit no longer carries. `jacket`
  * and `sleeves` are the kit's sRGB colours, for the life jacket's edge.
  */
-export function dressSailor(material: MeshStandardMaterial, ids: Texture, jacket: number, sleeves: number) {
+export function dressSailor(material: MeshStandardMaterial, ids: Texture, jacket: number, sleeves: number, fitted = false) {
+  if (fitted) material.defines = { ...material.defines, FITTED_SHADES: 1 };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.kitIds = { value: ids };
     shader.uniforms.kitDetail = { value: detailTexture() };
@@ -292,6 +318,15 @@ export function dressSailor(material: MeshStandardMaterial, ids: Texture, jacket
       `#include <begin_vertex>
       vBind = position;
       vBindNormal = normal;
+      // A slight smile. Raise the corners of the mouth and the cheek above each
+      // corner together, leaving the nose and chin in the original pose.
+      if (position.y > 1.20 && position.y < 1.312 && position.z > .09) {
+        vec3 delta = (vec3(abs(position.x), position.yz) - vec3(.024, 1.243, .143)) / vec3(.015, .021, .023);
+        float smile = exp(-dot(delta, delta));
+        transformed.y += .0105 * smile;
+        transformed.x += .003 * sign(position.x) * smile;
+        transformed.z -= .002 * smile + .002 * blob(position, vec3(0., 1.25, .156), .016);
+      }
       // Clothes stand off the body unevenly, so limbs and trunk are not turned on a lathe. Not the hands, face or feet,
       // and not on a sailor too far off for it to show, whose vertices are spared the sums.
       if (modelViewMatrix[3].z > -12.0) {

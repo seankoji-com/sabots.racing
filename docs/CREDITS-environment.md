@@ -75,7 +75,7 @@ The following photos served as modelling references only.
 
 - A clubhouse photo and [Longueville Wharf](https://commons.wikimedia.org/wiki/File:LonguevilleWharf.JPG) on Wikimedia Commons.
 
-The start screen uses `public/lane-cove-river-view.jpg`, a generated view of Lane Cove based on the owner’s photos.
+The owner supplied the boat shed photo in `public/fleet/river.jpg`. The generated view in `public/lane-cove-river-view.jpg` is based on the owner's photos. The game uses a cloud map made by `tools/environment/clouds.mjs`.
 
 ## Rebuilding the assets
 

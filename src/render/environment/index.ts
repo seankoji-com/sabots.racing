@@ -2,8 +2,9 @@
 // trees, houses, jetties, the club and wharf, and the moored yachts. Built once from the baked
 // assets in public/environment/ (see tools/environment/ and docs/CREDITS-environment.md).
 //
-// Nothing here casts or receives shadows: the sun's shadow map only spans the boats.
-import { DoubleSide, Group, Mesh, MeshLambertMaterial, TextureLoader, type Camera, type Scene, type Texture } from "three";
+// The sun's moving shadow map only spans the boats. The banks have one of their own.
+import { DoubleSide, Group, Mesh, MeshLambertMaterial, TextureLoader, type Camera, type Scene, type Texture, type WebGLRenderer } from "three";
+import { shadeBanks } from "./bank-shadow";
 import type { Quality } from "../frame";
 import { MeshBuilder, sceneryLight, sceneryMaterial } from "./build";
 import { addClub } from "./club";
@@ -77,7 +78,7 @@ const PLANTED = 420;
  * Builds scenery in time-sliced chunks across macrotasks so constructing 16k instanced trees,
  * 2.7k houses and terrain never freezes the start screen with one 160 ms long task.
  */
-async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, lighting: Lighting, riverStudy: boolean) {
+async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, lighting: Lighting, riverStudy: boolean, renderer: WebGLRenderer) {
   const group = new Group();
   sceneryLight.fill.value.set(lighting.skyColour).multiplyScalar(lighting.sceneryFill);
   sceneryLight.gain.value = lighting.sceneryGain;
@@ -94,7 +95,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
   await yieldMain();
   const trees = createTrees(data, quality, riverStudy, canopy, spires, ground);
   await yieldMain();
-  const houses = createHouses(data, quality, lighting, riverStudy, facades);
+  const houses = createHouses(data, quality, lighting, riverStudy, facades, ground);
   await yieldMain();
   const yachts = createYachts(data, quality, riverStudy);
   const waterfrontMat = riverStudy && quality === "high"
@@ -110,7 +111,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
   const waterfront = new Group();
   waterfront.name = "waterfront";
   const jettyBuilder = new MeshBuilder();
-  addJetties(jettyBuilder, data, quality, riverStudy);
+  addJetties(jettyBuilder, data, quality, riverStudy, ground);
   if (jettyBuilder.triangles) {
     const geom = jettyBuilder.build();
     geom.computeBoundingSphere();
@@ -130,6 +131,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
       waterfront.add(mirrored);
     }
   }
+  if (riverStudy && quality === "high") shadeBanks(renderer, lighting.direction, [trees, houses, clubMesh, waterfront], [terrain, shore]);
   group.add(terrain, shore, trees, houses, clubMesh, waterfront, yachts.group);
   if (riverStudy) group.add(harbourSkyline(lighting));
   if (riverStudy && quality === "high") group.add(createTufts(data, lighting, waterside(data), ground));
@@ -140,7 +142,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
   return { group, yachts, rings, stats };
 }
 
-export function createEnvironment(scene: Scene, quality: Quality, lighting: Lighting, riverStudy = false): Environment {
+export function createEnvironment(scene: Scene, renderer: WebGLRenderer, quality: Quality, lighting: Lighting, riverStudy = false): Environment {
   const group = new Group();
   group.name = "environment";
   scene.add(group);
@@ -150,7 +152,7 @@ export function createEnvironment(scene: Scene, quality: Quality, lighting: Ligh
     group,
     stats: {},
     ready: loadEnvironment().then(async (data) => {
-      const built = await buildEnvironmentSliced(data, quality, lighting, riverStudy);
+      const built = await buildEnvironmentSliced(data, quality, lighting, riverStudy, renderer);
       group.add(built.group);
       yachts = built.yachts;
       rings = built.rings;

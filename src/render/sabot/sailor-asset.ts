@@ -11,6 +11,7 @@ import { farShape } from "./far-shape";
 import type { Cockpit } from "./sailor-pose";
 import { SharedCache } from "./shared-cache";
 import { dressSailor } from "./sailor-material";
+import { fitShades } from "./shades";
 import { SailorRig, type RigMeasures } from "./sailor-rig";
 
 /** Colours of the gear a sailor wears, as sRGB hex. */
@@ -182,6 +183,7 @@ export class RiggedSailor {
   readonly group: Group;
   readonly mesh: SkinnedMesh;
   readonly rig: SailorRig;
+  readonly shades: ReturnType<typeof fitShades>;
   private readonly material: MeshStandardMaterial;
   private readonly ownTexture: Texture | null;
   private readonly kitKey: string | undefined;
@@ -196,7 +198,7 @@ export class RiggedSailor {
    */
   constructor(
     asset: SailorAsset, kit: SailorKit, cockpitAt: (fore: number) => Cockpit, phase: number,
-    options: { opaque?: boolean; crew?: boolean; key?: string; detail?: boolean } = {},
+    options: { opaque?: boolean; crew?: boolean; key?: string; detail?: boolean; shades?: boolean } = {},
   ) {
     this.group = cloneSkinned(asset.scene) as Group;
     let found: SkinnedMesh | null = null;
@@ -210,7 +212,8 @@ export class RiggedSailor {
       : kitTextures.acquire(options.key, () => new SharedKit(kitTexture(asset, kit, options.opaque))).texture;
     this.material = asset.material.clone();
     this.material.map = this.ownTexture ?? asset.map;
-    if (options.detail) dressSailor(this.material, asset.map, kit.jacket, kit.sleeves);
+    this.shades = options.shades ? fitShades(this.mesh) : null;
+    if (options.detail) dressSailor(this.material, asset.map, kit.jacket, kit.sleeves, !!this.shades);
     this.mesh.material = this.material;
     this.mesh.castShadow = true;
     this.near = this.mesh.geometry;
@@ -246,6 +249,8 @@ export class RiggedSailor {
 
   dispose() {
     this.material.dispose();
+    this.shades?.geometry.dispose();
+    this.shades?.material.dispose();
     if (this.kitKey === undefined) this.ownTexture?.dispose();
     else kitTextures.release(this.kitKey);
     this.mesh.skeleton.dispose();

@@ -76,7 +76,7 @@ export function createTraffic(scene: Scene, added: (boat: Group) => void = () =>
       }
     },
     update(pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }, rowerTime = time, camera?: Camera) {
-      row(rowerTime, visible, camera);
+      row(rowerTime, visible, camera, height, time);
       drift(time,height,visible,boat);
       const hull = pass && (boats[pass.kind] ?? launch(pass.kind));
       for (const kind of KINDS) {

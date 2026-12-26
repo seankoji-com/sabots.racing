@@ -1,12 +1,15 @@
 // The part of a foil that is under water, seen dimly through the surface. The river is drawn opaque, so a rudder
 // would otherwise stop dead at the waterline and look as though it hung dry. This draws the same geometry again,
-// only where the water (or anything else) is in front of it, and only where the line of sight goes into the water
+// only where the water is in front of it, and only where the line of sight goes into the water
 // clear astern of the hull, so it never shows through the boat.
-import { GreaterDepth, Mesh, MeshStandardMaterial, Vector3, type BufferGeometry, type Object3D, type Texture } from "three";
+import { EqualStencilFunc, GreaterDepth, Mesh, MeshStandardMaterial, Vector3, type BufferGeometry, type Object3D, type Texture } from "three";
+import { WATER_STENCIL } from "../frame";
 
 export function underwater(geometry: BufferGeometry, map: Texture, hull: Object3D, sternZ: number, waterLevel: () => number) {
   const material = new MeshStandardMaterial({
     map, vertexColors: true, roughness: 1, transparent: true, depthWrite: false, depthFunc: GreaterDepth,
+    stencilWrite: true, stencilRef: WATER_STENCIL, stencilFuncMask: WATER_STENCIL,
+    stencilFunc: EqualStencilFunc, stencilWriteMask: 0,
   });
   const level = { value: 0 };
   const stern = { value: new Vector3() };
@@ -22,17 +25,17 @@ export function underwater(geometry: BufferGeometry, map: Texture, hull: Object3
       + shader.fragmentShader.replace("#include <opaque_fragment>", `
         #include <opaque_fragment>
         {
-          // The waves stand a little above and below the level under the boat, and the blade is only drawn here where
-          // the water hides it, so take some of what is above the level too: no gap opens at the surface.
+          // Use the wave at the stock. A small allowance covers the width
+          // of the foil and the difference between the mesh and a point sample.
           float depth = waterLevel - wetPoint.y;
-          float surface = waterLevel + .09;
-          if (depth < -.09 || cameraPosition.y <= surface) discard;
+          float surface = waterLevel + .045;
+          if (depth < -.085 || cameraPosition.y <= surface) discard;
           // Where the line of sight meets the water.
           vec3 entry = mix(cameraPosition, wetPoint, min(1.0, (cameraPosition.y - surface) / max(cameraPosition.y - wetPoint.y, 1e-4)));
           if (dot(entry - sternAt, astern) < 0.0) discard;
           // Greener and fainter the deeper it goes.
-          gl_FragColor.rgb = mix(gl_FragColor.rgb * vec3(.17, .33, .27), vec3(.012, .05, .042), smoothstep(-.02, .32, depth));
-          gl_FragColor.a = .62 * (1.0 - .92 * smoothstep(.02, .42, depth));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb * vec3(.29, .39, .31), vec3(.012, .05, .042), smoothstep(-.02, .25, depth));
+          gl_FragColor.a = .74 * (1.0 - smoothstep(.0, .32, depth));
         }`);
   };
   material.customProgramCacheKey = () => "sabot-underwater";

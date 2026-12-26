@@ -15,10 +15,17 @@ function compiled(material: MeshStandardMaterial | MeshBasicMaterial) {
 describe("a rival close to the lens", () => {
   const lens = new Vector3(0, 0, 0), at = (x: number, z: number) => new Vector3(x, 0, z);
 
-  it("is whole from two boats' lengths off and gone when the lens is on board", () => {
+  it("is whole clear of the lens and gone when the lens is on board", () => {
     expect(rivalShare(lens, at(0, SOLID_FAR), null)).toBe(1);
     expect(rivalShare(lens, at(0, 40), null)).toBe(1);
     expect(rivalShare(lens, at(0, SOLID_NEAR), null)).toBe(0);
+  });
+
+  it("keeps a boat on the quarter solid, but clears a sail in the same line of sight", () => {
+    const player = at(0, 7);
+    expect(rivalShare(lens, at(2.5, 3.1), player)).toBe(1);
+    expect(rivalShare(lens, at(0, 4), player)).toBeLessThan(0.3);
+    expect(rivalShare(lens, at(0, 7), player)).toBe(1);
   });
 
   it("fades between the lens and the player's boat, not beside or beyond her", () => {

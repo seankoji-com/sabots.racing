@@ -144,9 +144,12 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
         "#include <color_fragment>", `
         #include <color_fragment>
         float h = hullPoint.y;
-        // The upper three quarters of the atlas contain the two topside strips.
-        float panel = step(.25, vMapUv.y);
-        float up = fract((vMapUv.y - .25) / .375);
+        // Corresponds to ATLAS in textures.ts. The transom is to the right
+        // of the grain and carries the same moving water light as the sides.
+        float topside = step(.25, vMapUv.y);
+        float stern = (1. - topside) * step(.6, vMapUv.x);
+        float panel = topside + stern;
+        float up = mix(fract((vMapUv.y - .25) / .375), (vMapUv.y * 1024. - 8.) / 240., stern);
         // The cockpit, deck and fittings share this material. Only the
         // exterior livery strips receive moving water light or wet gloss.
         float wet = panel * (1.0 - smoothstep(-.035, .145, h));
@@ -183,10 +186,10 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
       `).replace("#include <lights_fragment_maps>", `
         #include <lights_fragment_maps>
         #ifdef USE_ENVMAP
-          iblIrradiance *= .65;
+          iblIrradiance *= .82;
           radiance *= .42;
           // Less of the sky reaches down into the cockpit, so the sun's shadows read there.
-          ${hull ? "iblIrradiance *= 1.0 - .3 * inside;" : ""}
+          ${hull ? "iblIrradiance *= 1.0 - .42 * inside;" : ""}
           #ifdef USE_CLEARCOAT
             clearcoatRadiance *= ${detail ? "mix(.24, .75, max(outside, timber))" : ".24"};
           #endif

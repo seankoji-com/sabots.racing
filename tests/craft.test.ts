@@ -5,6 +5,7 @@ import { cabinLaunch, dinghy, supportRib } from "../src/render/craft/club-fleet"
 import { cruiser } from "../src/render/craft/cruiser";
 import { riverCat } from "../src/render/craft/rivercat";
 import { createSculls } from "../src/render/craft/sculls";
+import { PERIOD, SPOON, strokeAt } from "../src/render/craft/stroke";
 import { speedboat } from "../src/render/craft/speedboat";
 import { sailorModel } from "../src/render/sabot/sailor";
 import { SCULL_RADIUS, SCULL_SPINE, rowingPose, ROWING_LANES } from "../src/sim/rowers";
@@ -86,6 +87,33 @@ describe("rowing quads", () => {
         expect(p.distanceTo(boat.set(pose.x, 0, -pose.z))).toBeLessThan(4);
       }
     }
+  });
+
+  it("holds the grips and buries the blades on the drive, then feathers above the water", () => {
+    const oars = group.getObjectByName("sculling-oars") as InstancedMesh;
+    const hands = group.getObjectByName("sculling-hands") as InstancedMesh;
+    const at = new Matrix4(), grip = new Vector3(), tip = new Vector3(), last = new Vector3();
+    let buried = 0, feathered = 0, jump = 0, missing = 0;
+    for (let i = 0; i <= 160; i++) {
+      const time = PERIOD * i / 160;
+      const { phase } = strokeAt(time, ROWING_LANES[0], 0);
+      // A raised stretch of river, so tracking a fixed plane would fail.
+      row(time, true, undefined, () => .085);
+      hands.getMatrixAt(0, at);
+      grip.setFromMatrixPosition(at);
+      oars.getMatrixAt(0, at);
+      missing = Math.max(missing, grip.distanceTo(new Vector3(-.9, 0, 0).applyMatrix4(at)));
+      tip.set(SPOON, 0, 0).applyMatrix4(at);
+      if (i) jump = Math.max(jump, tip.distanceTo(last));
+      last.copy(tip);
+      const vertical = Math.abs(at.elements[9]); // Blade width runs along its local Z.
+      if (phase > .05 && phase < .34 && vertical > .9 && tip.y < .085) buried++;
+      if (phase > .5 && phase < .82 && vertical < .1 && tip.y > .175) feathered++;
+    }
+    expect(missing).toBeLessThan(.001);
+    expect(jump).toBeLessThan(.14);
+    expect(buried).toBeGreaterThan(43);
+    expect(feathered).toBeGreaterThan(48);
   });
 });
 

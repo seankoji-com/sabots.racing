@@ -6,6 +6,7 @@ import { courseHeading, markPoint, raceTarget, type Boat } from "../sim/boat";
 import { bearingTo, clamp, difference, radians, unit, wrap } from "../sim/math";
 import { heelFor, toWorld, yawFor } from "./frame";
 import { Spring } from "./spring";
+import { rowingPose } from "../sim/rowers";
 
 const BACK = 8.4;
 const UP = 3.05;
@@ -244,11 +245,15 @@ export function frameSabot(camera: PerspectiveCamera, boat: Boat) {
 }
 
 /** Fixed views of the player's boat for art checks: `?debugCam=abeam` and friends. Camera only. */
-const DEBUG_VIEWS: Record<string, { right: number; up: number; back: number; lookUp: number }> = {
+const DEBUG_VIEWS: Record<string, { right: number; up: number; back: number; lookUp: number; aft?: number; across?: number }> = {
+  windward: { right: 4.28, up: 1.07, back: 2.74, lookUp: 1.84 },
+  leeward: { right: -4.28, up: 1.07, back: 2.74, lookUp: 1.84 },
+  forequarter: { right: -4.1, up: .93, back: -3.54, lookUp: 1.9 },
   river: { right: 5.6, up: 1.12, back: 2.65, lookUp: 1.37 },
   transom: { right: 1.65, up: .84, back: 2.94, lookUp: .63 },
-  helm: { right: 1.14, up: .86, back: 1.96, lookUp: .32 },
-  tiller: { right: -1.15, up: 1.54, back: 1.56, lookUp: .36 },
+  helm: { right: 1.14, up: .86, back: 1.96, lookUp: .32, aft: 1.18 },
+  tiller: { right: -1.15, up: 1.54, back: 1.56, lookUp: .36, aft: .94 },
+  skipper: { right: -.82, up: .88, back: -.74, lookUp: .79, across: -.41, aft: .36 },
   regatta: { right: 18, up: 3.15, back: -2.8, lookUp: 1.45 },
   abeam: { right: 5.2, up: 1.5, back: -0.1, lookUp: 1.72 },
   port: { right: -5.2, up: 1.5, back: -0.1, lookUp: 1.72 },
@@ -273,6 +278,8 @@ const SCENERY_VIEWS: Record<string, { from: [number, number, number]; at: [numbe
   yacht: { from: [-122, 2.1, -108], at: [-112, 3.6, -115] },
   coachroof: { from: [-117, 2.6, -115], at: [-113, 1.24, -113.8] },
   cruiser: { from: [164, 3.4, 22], at: [173, 1.9, 20] },
+  beach: { from: [-27, 3.6, -152], at: [-36, 5.8, -216] },
+  basin: { from: [-68, 12.8, -160], at: [-36, 8.8, -214] },
   villas: { from: [115, 6, -92], at: [148, 12, -125] },
   waterfront: { from: [91, 3.5, -79], at: [148, 9, -125] },
   moorings: { from: [-91, 2.3, -120], at: [-105, 6, -160] },
@@ -292,7 +299,17 @@ const SCENERY_VIEWS: Record<string, { from: [number, number, number]; at: [numbe
   breeze: { from: [-12, 24, -62], at: [30, 0, 4] },
 };
 
-export function debugView(name: string | null, camera: PerspectiveCamera, boat: Boat) {
+export function debugView(name: string | null, camera: PerspectiveCamera, boat: Boat, raceTime = boat.time) {
+  if (name === "scull" || name === "stroke") {
+    const quad = rowingPose(raceTime, -1);
+    const yaw = yawFor(quad.heading);
+    const beam = name === "stroke" ? 4.9 : 8.8, ahead = name === "stroke" ? -1.85 : 3.2;
+    const centre = toWorld(quad.x, quad.z);
+    camera.position.set(centre.x + beam * Math.cos(yaw) - ahead * Math.sin(yaw), name === "stroke" ? 1.32 : 1.98,
+      centre.z - beam * Math.sin(yaw) - ahead * Math.cos(yaw));
+    camera.lookAt(centre.x, .47, centre.z);
+    return true;
+  }
   const scenery = name && Object.hasOwn(SCENERY_VIEWS, name) ? SCENERY_VIEWS[name] : undefined;
   if (scenery) {
     const [x, up, z] = scenery.from;
@@ -318,7 +335,8 @@ export function debugView(name: string | null, camera: PerspectiveCamera, boat: 
     view.up,
     centre.z - Math.sin(yaw) * view.right + Math.cos(yaw) * view.back,
   );
-  const aft = name === "helm" ? 1.18 : name === "tiller" ? .94 : 0;
-  camera.lookAt(centre.x + Math.sin(yaw)*aft, view.lookUp, centre.z + Math.cos(yaw)*aft);
+  const { aft = 0, across = 0 } = view;
+  camera.lookAt(centre.x + Math.sin(yaw) * aft + Math.cos(yaw) * across, view.lookUp,
+    centre.z + Math.cos(yaw) * aft - Math.sin(yaw) * across);
   return true;
 }

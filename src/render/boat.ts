@@ -57,6 +57,8 @@ export interface BoatFrame {
   dt: number;
   /** Water height under the boat, metres, if the water module provides one. */
   waterHeight?: number;
+  /** Sample the waterline at the rudder when its submerged half is visible. */
+  surfaceAt?: (x: number, z: number, time: number) => number;
   /** Slope of the water under the hull, up toward the bow and up toward starboard, for boats near enough to see it. */
   waterSlope?: { fore: number; side: number };
   /** Distance from camera in metres, used for rival detail LOD (omitted in art-check views). */
@@ -284,7 +286,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       if (!options.player) for (const material of [painted, hullPaint]) Object.assign(material, { clearcoat: 0, roughness: .3 });
     }
   }
-  const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+  const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88, map: study ? atlas : null });
   const metal = new MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.85 });
   owned.push(painted, soft, metal);
   const add = (parent: Group, geometry: BufferGeometry, material: MeshStandardMaterial, shadows = true) => {
@@ -317,8 +319,9 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const helmParts = buildRudder(tomtom);
   add(rudder, helmParts.painted, painted);
   // The player sees the blade carry on under the water; added after the draw order below is set.
+  let sternLevel = 0;
   const sunk = high && options.player && !options.seeThrough
-    ? underwater(helmParts.painted, atlas, rig, RUDDER_Z - 0.03, () => group.position.y) : null;
+    ? underwater(helmParts.painted, atlas, rig, RUDDER_Z - 0.03, () => sternLevel) : null;
   if (sunk) owned.push(sunk.material);
   const rudderHardware = helmParts.hardware ? add(rudder, helmParts.hardware, metal) : null;
   const extension = tomtom ? add(rig, buildExtension(), soft, false)
@@ -397,6 +400,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   };
   const sailor = new Sailor(kit, {
     phase: serial * 2.3, seeThrough: options.seeThrough, dress, detail: high,
+    shades: options.player && !options.seeThrough,
     seat: twoUp ? "helm-two-up" : "helm", kitKey: fleet ? key + ":helm" : undefined,
   });
   rig.add(sailor.group);
@@ -616,6 +620,11 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       toWorld(boat.x, boat.z, frame.waterHeight ?? 0, group.position);
       group.rotation.y = yawFor(boat.heading);
       group.rotation.z = heelFor(boat.heel);
+      if (sunk) {
+        const aft = RUDDER_Z + .09;
+        sternLevel = frame.surfaceAt?.(boat.x + Math.sin(group.rotation.y) * aft,
+          boat.z - Math.cos(group.rotation.y) * aft, time) ?? group.position.y;
+      }
 
       // Trim: bow down with the weight forward, bow lifting as she gets going, plus a bob on the waves.
       const going = Math.min(1, boat.speed / 2.6);

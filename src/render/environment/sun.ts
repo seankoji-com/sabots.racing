@@ -69,7 +69,7 @@ const LOOKS: Record<TimeOfDay, Omit<Lighting, "time" | "azimuth" | "elevation" |
   afternoon: {
     clock: 15.5, sunColour: 0xfff1dc, sunIntensity: 2.6, skyColour: 0xcfe6ff, groundColour: 0x34505a, hemisphere: 0.6,
     exposure: 0.66, haze: 0xc2d0df, hazeDensity: 0.00052, turbidity: 2.4, rayleigh: 2.1, mie: 0.004,
-    waterHorizon: 0x8497a9, waterBody: 0x355249, windowGlow: 0, sceneryFill: 0.85, sceneryGain: 1.3, spray: [1, 1, 1],
+    waterHorizon: 0x8497a9, waterBody: 0x405f60, windowGlow: 0, sceneryFill: 0.85, sceneryGain: 1.3, spray: [1, 1, 1],
   },
   evening: {
     clock: 19.25, sunColour: 0xffa75e, sunIntensity: 3.4, skyColour: 0xc3c4e2, groundColour: 0x5a4a4a, hemisphere: 0.78,

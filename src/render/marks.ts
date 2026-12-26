@@ -89,13 +89,14 @@ function fabric(base: string, shade: string, letter: string | null, study: boole
   // Welded seams between the fabric panels, and a little scuffing.
   ctx.strokeStyle = "rgba(0,0,0,0.13)";
   ctx.lineWidth = 3;
-  for (let x = 0; x <= 1024; x += 256) {
+  // Lay the vertical welds between the club initials and the next set of numbers.
+  for (let x = study ? 119 : 0; x <= 1024; x += study ? 1024 / 3 : 256) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
     ctx.lineTo(x, 512);
     ctx.stroke();
   }
-  for (const y of [150, 330]) {
+  for (const y of study ? [225, 362] : [150, 330]) {
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(1024, y);
@@ -103,7 +104,12 @@ function fabric(base: string, shade: string, letter: string | null, study: boole
   }
   for (let i = 0; i < 60; i++) {
     ctx.fillStyle = random() < 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)";
-    ctx.fillRect(random() * 1024, random() * 512, 20 + random() * 90, 4 + random() * 14);
+    const x = random() * 1024, y = random() * 512;
+    if (study) {
+      ctx.beginPath();
+      ctx.ellipse(x, y, 4 + random() * 34, .8 + random() * 2, random() - .5, 0, 2 * Math.PI);
+      ctx.fill();
+    } else ctx.fillRect(x, y, 20 + random() * 90, 4 + random() * 14);
   }
   if (study) {
     // Folds in the PVC catch light on one edge and darken on the other.
@@ -151,9 +157,9 @@ function fabric(base: string, shade: string, letter: string | null, study: boole
       ctx.textBaseline = "middle";
       // The club's marks carry a black "LC" (Lane Cove), here above the buoy's number in the course.
       ctx.font = '900 64px "Helvetica Neue", Arial, sans-serif';
-      ctx.fillText("LC", x + 250, 190);
-      ctx.font = `900 ${study ? 98 : 120}px "Helvetica Neue", Arial, sans-serif`;
-      ctx.fillText(letter, x + 250, study ? 288 : 295);
+      ctx.fillText("LC", x + 250, study ? 166 : 190);
+      ctx.font = '900 120px "Helvetica Neue", Arial, sans-serif';
+      ctx.fillText(letter, x + 250, study ? 293 : 295);
     }
   }
   const texture = new CanvasTexture(canvas);
@@ -174,10 +180,10 @@ function vinylRelief() {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const random = seeded(817);
   for (let i = 0; i < 650; i++) {
-    const x = random() * 1024, y = random() > .5 ? 158 : 320;
-    const length = (random() - .5) * 105;
-    ctx.strokeStyle = random() > .5 ? "rgba(255,255,255,.23)" : "rgba(0,0,0,.22)";
-    ctx.lineWidth = 1 + random() * 3;
+    const x = random() * 1024, y = random() > .5 ? 225 : 362;
+    const length = (random() - .5) * 119;
+    ctx.strokeStyle = random() > .5 ? "rgba(255,255,255,.29)" : "rgba(0,0,0,.29)";
+    ctx.lineWidth = 1 + random() * 4;
     ctx.beginPath();
     ctx.moveTo(x,y);
     ctx.quadraticCurveTo(x + length * .24,y + length * .6,x + length * .3,y + length);
@@ -194,35 +200,63 @@ function inflatable(texture: CanvasTexture, height: number, segments: number, st
   const body = new Mesh(geometry, new MeshStandardMaterial({ map: texture, roughness: study ? .34 : .6 }));
   if (study) {
     body.material.bumpMap = vinyl ??= vinylRelief();
-    body.material.bumpScale = .004;
+    body.material.bumpScale = .006;
     body.material.color.setHex(0xe4d6c9);
     const p = geometry.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const a = 2 * Math.PI * geometry.attributes.uv.getX(i);
       const y = p.getY(i) / scale;
-      const bulge = 1 + .013 * Math.cos(4 * a) + .006 * Math.sin(11 * a + 19 * y);
+      // LatheGeometry spaces the rows by vertex number. Space the ink by
+      // distance instead or it stretches vertically across the straight side.
+      geometry.attributes.uv.setY(i, (y + .3) / 1.5);
+      const seam = Math.min(Math.abs(y - .54), Math.abs(y - .14));
+      const bulge = 1 + .012 * Math.cos(3 * a - .6) + .006 * Math.sin(11 * a + 19 * y)
+        + .005 * Math.cos(19 * a + 3 * y) * Math.exp(-15 * seam);
       p.setXYZ(i, p.getX(i) * bulge, p.getY(i), p.getZ(i) * bulge);
     }
     geometry.computeVertexNormals();
+    // The vertices either side of the UV join need the same normal.
+    const n = geometry.attributes.normal;
+    for (let i = 0; i < PROFILE.length; i++) {
+      const j = p.count - PROFILE.length + i;
+      const mean = new Vector3().fromBufferAttribute(n, i).add(new Vector3().fromBufferAttribute(n, j)).normalize();
+      n.setXYZ(i, mean.x, mean.y, mean.z);
+      n.setXYZ(j, mean.x, mean.y, mean.z);
+    }
     // Merge the small fittings so each reflected buoy adds only one hardware draw.
     const fittings = new Bucket();
     const rubber = 0x252725;
-    for (const [radius, y] of [[.456, .14], [.443, .54]]) {
-      fittings.add(new TorusGeometry(radius, .009, 5, segments).rotateX(Math.PI / 2).translate(0,y,0),
-        height > 1 ? 0xb93409 : 0xd89800);
+    const piping = height > 1 ? 0xd74a0f : 0xd89800;
+    // Follow the inflated skin all the way round instead of putting a
+    // circular hoop over a slightly out-of-round bag.
+    for (const row of [5, 7]) {
+      const ring = Array.from({ length: segments }, (_, i) => new Vector3()
+        .fromBufferAttribute(p, i * PROFILE.length + row).divideScalar(scale));
+      fittings.add(new TubeGeometry(new CatmullRomCurve3(ring, true), segments, .006, 5, true), piping);
     }
     for (let j = 0; j < 3; j++) {
       const a = (j / 3 + .174) * 2 * Math.PI;
       const point = (r: number, y: number, t = a) => new Vector3(r * Math.sin(t), y, r * Math.cos(t));
-      const rope = new CatmullRomCurve3([point(.32,.81), point(.43,.65), point(.478,.5),
-        point(.496,.28,a+.045), point(.49,.11,a+.02), point(.465,.04)]);
-      fittings.add(new TubeGeometry(rope, 18, .008, 6), 0xece4cd);
-      for (const [r, y] of [[.33,.81],[.476,.095]]) {
+      const offset = j % 2 ? -.11 : .085;
+      const rope = new CatmullRomCurve3([point(.358,.81), point(.439,.65), point(.477,.5,a+.02),
+        point(.496,.28,a+offset), point(.49,.13,a+.5*offset), point(.478,.09)]);
+      fittings.add(new TubeGeometry(rope, 20, .007, 7), 0xddd3b5);
+      for (const [r, y, angle] of [[.33,.81,.46],[.46,.09,.08]]) {
         const eye = point(r, y);
-        fittings.add(new TorusGeometry(.026, .006, 5, 12).rotateY(a).translate(eye.x,y,eye.z), rubber);
+        const patch = new CylinderGeometry(.065,.072,.018,16).rotateX(Math.PI / 2 - angle).rotateY(a);
+        fittings.add(patch.translate(eye.x,y,eye.z), piping);
+        const rim = point(r + .014, y + .002);
+        fittings.add(new TorusGeometry(.019, .005, 5, 12).rotateX(-angle).rotateY(a).translate(rim.x,rim.y,rim.z), rubber);
+        const knot = point(r + .022, y + .003);
+        fittings.add(new TorusGeometry(.012, .006, 5, 10).rotateY(a + 1.24).translate(knot.x,knot.y,knot.z), 0xb8ac8e);
       }
     }
-    fittings.add(new CylinderGeometry(.037,.046,.035,12).rotateX(Math.PI / 2).translate(0,.46,.453), rubber);
+    // Recessed valve, knurled cap and the collar around the flagstaff.
+    fittings.add(new CylinderGeometry(.071,.076,.018,18).rotateX(Math.PI / 2).translate(0,.425,.451), piping);
+    fittings.add(new CylinderGeometry(.039,.05,.028,14).rotateX(Math.PI / 2).translate(0,.425,.465), rubber);
+    fittings.add(new CylinderGeometry(.032,.032,.017,8).rotateX(Math.PI / 2).translate(0,.425,.487), 0x535149);
+    fittings.add(new CylinderGeometry(.042,.089,.044,16).translate(0,1.197,0), piping);
+    fittings.add(new CylinderGeometry(.024,.031,.034,12).translate(0,1.226,0), rubber);
     const gear = new Mesh(fittings.build(), new MeshStandardMaterial({vertexColors: true, roughness: .61}));
     gear.scale.setScalar(scale);
     dimSkyLight(gear);

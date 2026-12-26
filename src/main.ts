@@ -1008,7 +1008,7 @@ function frame(now: number) {
       }
     }
     const framed = debugBoat === "ghost" ? ghost.boat() : shown.rivals[Number(debugBoat) - 1];
-    debugView(debugCam, chase.camera, framed ?? shown.boat);
+    debugView(debugCam, chase.camera, framed ?? shown.boat, drawnTick * TICK);
   }
   studio?.cameraOffset();
   // Mark the actual aiming point on the water. The bearing remains useful when it goes off screen.
@@ -1051,7 +1051,7 @@ function frame(now: number) {
   const waterFrame: WaterFrame = {
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
-    pass: preview || ladder.run ? null : shown.pass,
+    pass: preview || ladder.run ? null : shown.pass, rowingTime,
     floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))), ...world.environment.moored(),
       // A capsized or wrecked hull lies in the water as a buoy does, and the ripples lap round it.
       ...boats.filter(boat => boat.wreck || boat.recover > 0).map(({ x, z, heading }) => ({ x, z, heading, length: 1.25, beam: 0.7 }))],
@@ -1075,6 +1075,7 @@ function frame(now: number) {
     // Boats near enough for it to show ride the slope of the waves, and their sailors sway with them.
     const near = Math.hypot(boat.x - camX, boat.z - camZ) < 32;
     views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : drawnTick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime),
+      surfaceAt: water.heightAt,
       waterSlope: near ? water.slopeAt(boat.x, boat.z, boat.heading, sceneTime) : undefined, cameraDistance, lens: chase.camera.position });
     if (!boat.impact?.glareAt || boat.recover || preview || debugCam || shown.mode !== "sailing") return;
     const age = (drawnTick - boat.impact.tick) * TICK;
@@ -1480,11 +1481,12 @@ window.__tomtom = {
     if (!sheet) return null;
     const gl = renderer.getContext();
     const boat = displayedRace().boat;
-    // The part of the picture within 1.7 m of the middle of the boat: the hull and what shows inside it.
+    // Include the rudder and a margin around the hull, even in the wide countdown view.
+    const extent = 2;
     const corner = new Vector3();
     let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
     for (let k = 0; k < 8; k++) {
-      toWorld(boat.x + (k & 1 ? 1.7 : -1.7), boat.z + (k & 2 ? 1.7 : -1.7), k & 4 ? 1.4 : -0.6, corner).project(chase.camera);
+      toWorld(boat.x + (k & 1 ? extent : -extent), boat.z + (k & 2 ? extent : -extent), k & 4 ? 1.4 : -0.6, corner).project(chase.camera);
       left = Math.min(left, corner.x); right = Math.max(right, corner.x);
       bottom = Math.min(bottom, corner.y); top = Math.max(top, corner.y);
     }
