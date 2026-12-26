@@ -1,7 +1,7 @@
 // What the clubhouse and its dock are finished with: windows, boards, concrete, sails, signs and deck gear. Light and
 // shade that would cost something per pixel (the sky in the glass, shadow under the eaves, a wet foot on the ramp) is
 // painted into the vertex colours instead, and everything goes into the clubhouse's one mesh.
-import { BufferGeometry, Color, Float32BufferAttribute, Matrix4, TorusGeometry, TubeGeometry, CatmullRomCurve3, Vector3 } from "three";
+import { BufferGeometry, Color, Float32BufferAttribute, Matrix4, TorusGeometry, TubeGeometry, CatmullRomCurve3, Vector2, Vector3 } from "three";
 import { smoothstep } from "../sabot/dims";
 import type { MeshBuilder } from "./build";
 import { hash } from "./data";
@@ -103,7 +103,9 @@ export function glazing(
   options: { frame?: number; sill?: number; seed?: number; fine?: boolean } = {},
 ) {
   const { frame = 0x6a4a3a, sill = 0xd9d6cc, seed = 1, fine = true } = options;
-  const width = (to - from) / lights, h = high - low, glass = 0.045;
+  // The lower lip of each weatherboard projects 45 mm. Leave enough depth
+  // between it, the pane and its painted details, even across the river.
+  const width = (to - from) / lights, h = high - low, glass = .058;
   for (let k = 0; k < lights; k++) {
     const a = from + k * width, b = a + width, chance = hash(seed, k);
     const sheen = 0.92 + 0.16 * hash(k, seed);
@@ -113,16 +115,32 @@ export function glazing(
       panel(paint, face, a, b, low + h * rows[i - 1][0], low + h * rows[i][0], glass, tone(rows[i - 1][1], sheen), tone(rows[i][1], sheen));
     }
     if (fine) {
-      if (chance > 0.55) panel(paint, face, a + width * 0.3, a + width * 0.62, low + h * 0.3, low + h * 0.37, glass + 0.002, tone(0xd9a75c));
+      // A broken line of trees on the opposite bank. Keep the ridge continuous
+      // across the mullions but let each pane catch a slightly different light.
+      const bottom = low + h * .4;
+      const ridge = (i: number) => low + h * (.465 + .036 * Math.sin(.48 * i + seed) + .038 * hash(seed, i));
+      for (let j = 0; j < 9; j++) {
+        const left = a + j * width / 9, right = left + width / 9, index = k * 9 + j;
+        const colour = tone(0x456265, sheen * (.86 + .25 * hash(index, seed)));
+        paint.quad([face(left, bottom, glass + .007), face(right, bottom, glass + .007),
+          face(right, ridge(index + 1), glass + .007), face(left, ridge(index), glass + .007)], colour);
+      }
+      if (chance > 0.71) {
+        const x = a + width * (.12 + .49 * hash(k, seed + 2));
+        const y = low + h * (.25 + .09 * hash(k, seed + 4));
+        panel(paint, face, x, x + .23 * width, y, y + h * .037, glass + .01, tone(0x926f46), tone(0xf1c47c));
+      }
       if (chance < 0.7) {
         const x = a + width * (0.15 + 0.4 * hash(seed + 3, k));
-        panel(paint, face, x, x + width * 0.24, low, low + h * (0.18 + 0.12 * chance), glass + 0.002, tone(0x141a1d));
+        panel(paint, face, x, x + width * 0.24, low, low + h * (0.18 + 0.12 * chance), glass + .007, tone(0x141a1d));
       }
-      // Glare slanting across the pane.
+      if (hash(seed + 5, k) < .55) continue;
+      // A stripe of glare dissolves into the blue towards its outer edge.
       const lean = width * 0.3, at = a + width * (0.08 + 0.3 * hash(seed + 5, k));
       paint.quad(
-        [face(at, low + h * 0.4, glass + 0.003), face(at + width * 0.12, low + h * 0.4, glass + 0.003), face(at + lean + width * 0.12, high - 0.05, glass + 0.003), face(at + lean, high - 0.05, glass + 0.003)],
-        [tone(0x62808f), tone(0x62808f), tone(0xc4dcec), tone(0xc4dcec)],
+        [face(at, bottom, glass + .015), face(at + width * .21, bottom, glass + .015),
+          face(at + lean + width * .21, high - .05, glass + .015), face(at + lean, high - .05, glass + .015)],
+        [tone(0x59757d), tone(0x364e51), tone(0x7391a3), tone(0xbcd3e6)],
       );
     }
   }
@@ -134,8 +152,8 @@ export function glazing(
     ledge(paint, face, s - bar / 2, s + bar / 2, low, high, k === 0 || k === lights ? 0.12 : 0.1, frame);
   }
   // A transom bar, and the shadow the head of the frame throws down the glass.
-  if (fine) ledge(paint, face, from, to, low + h * 0.74, low + h * 0.77, 0.07, frame);
-  panel(paint, face, from, to, high - h * 0.1, high, glass + 0.006, tone(0x35505f), tone(0x121a1f));
+  if (fine) ledge(paint, face, from, to, low + h * 0.74, low + h * 0.77, .092, frame);
+  panel(paint, face, from, to, high - h * 0.1, high, glass + .022, tone(0x35505f), tone(0x121a1f));
 }
 
 /** Courses of brick, each length a touch different, darker under whatever overhangs at `top`. */
@@ -187,44 +205,69 @@ export function tiles(paint: Paint, slope: (along: number, up: number, out: numb
   paint.quad([slope(0, 0.965, 0.1), slope(1, 0.965, 0.1), slope(1, 1, 0.14), slope(0, 1, 0.14)], tone(hex, 0.92));
 }
 
-const GLYPHS: Record<string, readonly string[]> = {
-  A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
-  B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
-  C: ["01111", "10000", "10000", "10000", "10000", "10000", "01111"],
-  D: ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
-  E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
-  G: ["01111", "10000", "10000", "10011", "10001", "10001", "01111"],
-  H: ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
-  I: ["111", "010", "010", "010", "010", "010", "111"],
-  L: ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
-  N: ["10001", "11001", "11001", "10101", "10011", "10011", "10001"],
-  O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
-  S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
-  T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
-  U: ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
-  " ": ["000", "000", "000", "000", "000", "000", "000"],
+// Painted capitals on the two waterfront boards. Each path is the centre of a brush
+// stroke, in pairs across and up from the baseline. Round letters overshoot it slightly.
+const ROUND = [4.1, 4.7, 3.8, 5.27, 3.28, 5.69, 2.66, 5.9, 2, 5.95, 1.26, 5.82, .65, 5.44,
+  .22, 4.87, 0, 4, 0, 1.8, .22, .95, .65, .35, 1.26, -.02, 2, -.14, 2.66, -.09, 3.28, .13, 3.8, .53];
+const CAPS: Record<string, number[][]> = {
+  A: [[-.14, -.4, 1.98, 5.8, 2.36, 5.8, 4.48, -.4], [.62, 1.52, 3.72, 1.52]],
+  B: [[0, 2.96, 0, 5.8, 2.55, 5.8, 3.25, 5.63, 3.71, 5.15, 3.85, 4.45, 3.71, 3.73, 3.25, 3.18, 2.55, 2.96, 0, 2.96],
+    [0, 3.1, 0, 0, 2.64, 0, 3.39, .18, 3.93, .70, 4.1, 1.52, 3.93, 2.23, 3.45, 2.76, 2.55, 2.96]],
+  C: [[...ROUND, 4.1, 1.1]],
+  D: [[0, 3, 0, 5.8, 1.89, 5.8, 2.91, 5.66, 3.6, 5.18, 4, 4.5, 4.11, 3.55,
+    4.11, 2.25, 4, 1.3, 3.6, .62, 2.91, .14, 1.89, 0, 0, 0, 0, 3]],
+  E: [[3.87, 0, 0, 0, 0, 5.8, 3.87, 5.8], [0, 2.98, 3.4, 2.98]],
+  G: [[...ROUND, 4.02, .77, 4.02, 2.66, 2, 2.66]],
+  H: [[0, -.57, 0, 6.37], [0, 2.96, 4, 2.96], [4, -.57, 4, 6.37]],
+  I: [[0, -.57, 0, 6.37]],
+  L: [[0, 6.37, 0, 0, 3.93, 0]],
+  N: [[0, -.57, 0, 6.37], [0, 6, 4.22, -.21], [4.22, -.57, 4.22, 6.37]],
+  O: [[...ROUND, 4.08, 1.23, 4.2, 2.1, 4.2, 3.71, 4.1, 4.7]],
+  S: [[3.88, 4.9, 3.31, 5.54, 2.62, 5.84, 1.76, 5.91, .93, 5.75, .38, 5.37, .09, 4.8, .09, 4.16,
+    .38, 3.64, .98, 3.24, 3.05, 2.64, 3.65, 2.28, 3.96, 1.75, 3.96, 1.06, 3.67, .46, 3.04, .02, 2.13, -.12,
+    1.3, -.06, .58, .22, -.02, .8]],
+  T: [[-.47, 5.8, 4.51, 5.8], [2.02, 5.8, 2.02, -.57]],
+  U: [[0, 6.37, 0, 1.71, .14, 1, .55, .38, 1.2, 0, 2, -.12, 2.79, 0, 3.45, .38, 3.86, 1, 4, 1.71, 4, 6.37]],
+  " ": [],
 };
 
-/** A painted board with block lettering, centred `middle` along a wall, reading the right way from outside. */
-export function sign(paint: Paint, face: Face, words: string, middle: number, low: number, height: number, out: number, board = 0xf1ede0, ink = 0x17345c) {
-  const dot = height / 10;
-  const widths = [...words].map((c) => GLYPHS[c][0].length + 1);
-  const length = (widths.reduce((a, b) => a + b, -1) + 4) * dot;
-  // Which way along the wall is the reader's right.
+/** Mitre the edges where the brush turns, keeping the ink in the same mesh as the wall. */
+function letter(paint: Paint, path: number[], point: (x: number, y: number) => Vector3, ink: number) {
+  const normal = (i: number) => new Vector2(path[i + 1] - path[i + 3], path[i + 2] - path[i]).normalize();
+  let previous: [Vector3, Vector3] | undefined;
+  for (let i = 0; i < path.length; i += 2) {
+    const n = normal(Math.max(0, i - 2));
+    const m = normal(Math.min(path.length - 4, i));
+    const offset = n.clone().add(m).multiplyScalar(.57 / (1 + n.dot(m)));
+    const c = point(path[i] - offset.x, path[i + 1] - offset.y);
+    const d = point(path[i] + offset.x, path[i + 1] + offset.y);
+    if (previous) paint.quad([...previous, d, c], ink);
+    previous = [c, d];
+  }
+}
+
+/** An enamel sign with the same pair of sails as the skipper's cap. */
+export function sign(paint: Paint, face: Face, words: string, middle: number, low: number, height: number, out: number) {
+  const scale = height / 10.7, ink = 0xfffae8, gold = tone(0xfbb62f), white = tone(ink);
+  const spacing: Record<string, number> = { I: 2.57, L: 5.72, E: 5.9, A: 6.94, S: 6.46, T: 6.45, " ": 3.02 };
+  const advance = (c: string) => spacing[c] ?? 6.57;
+  const width = [...words].reduce((sum, c) => sum + advance(c), 13.23);
+  const half = width * scale / 2;
   const right = face(1, low, 0).sub(face(0, low, 0)), outward = face(0, low, 1).sub(face(0, low, 0));
   const way = right.dot(new Vector3(0, 1, 0).cross(outward)) >= 0 ? 1 : -1;
-  ledge(paint, face, middle - length / 2, middle + length / 2, low, low + height, out, board);
-  let x = 2 * dot - length / 2;
-  [...words].forEach((letter, n) => {
-    GLYPHS[letter].forEach((row, j) => {
-      for (const run of row.matchAll(/1+/g)) {
-        const a = middle + way * (x + (run.index - 0.14) * dot), b = middle + way * (x + (run.index + run[0].length + 0.14) * dot);
-        const y = low + height - 1.5 * dot - (j + 1) * dot;
-        panel(paint, face, a, b, y, y + dot * 1.02, out + 0.006, tone(ink));
-      }
-    });
-    x += widths[n] * dot;
-  });
+  ledge(paint, face, middle - half, middle + half, low, low + height, out, 0x1b395a);
+  const at = (x: number, y: number) => face(middle + way * (x * scale - half), low + y * scale, out + .008);
+  paint.tri([at(2.1, 4), at(5.5, 4), at(5.5, 7.98)], [gold, gold, gold]);
+  paint.tri([at(6.04, 4), at(9.37, 4), at(6.04, 9.06)], [white, white, white]);
+  paint.quad([at(1.44, 3.4), at(10.12, 3.4), at(8.96, 2.24), at(2.16, 2.24)], ink);
+  for (const x of [.82, width - .82]) for (const y of [.93, 9.77]) {
+    paint.quad([at(x - .21, y), at(x, y + .21), at(x + .21, y), at(x, y - .21)], 0xbcc1b9);
+  }
+  let pen = 12.68;
+  for (const c of words) {
+    for (const path of CAPS[c]) letter(paint, path, (x, y) => at(pen + x, 2.45 + y), ink);
+    pen += advance(c);
+  }
 }
 
 /** A point on a deck or ramp: `across` it and `along` it, each 0 to 1. */

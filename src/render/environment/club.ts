@@ -5,6 +5,7 @@
 import { type BufferGeometry, Matrix4, ShapeUtils, TorusGeometry, Vector2, Vector3 } from "three";
 import { cabinLaunch, dinghy, rigPlan, supportRib } from "../craft/club-fleet";
 import type { MeshBuilder } from "./build";
+import { clubLayout } from "./club-layout";
 import {
   boards, bollard, brickwork, concrete, type Face, glazing, ledge, Paint, panel, roundPile, sail, sign, tiles, tone, weatherboards,
 } from "./club-fittings";
@@ -46,27 +47,11 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   const paint = new Paint();
   const { club, wharf } = data.manifest;
 
-  // Local frame: u runs along the long side of the footprint (north/inland is +u, river is -u),
-  // f runs perpendicular toward the shoreline cove (+f is left/west when looking inland from the river).
-  const along = new Vector2(Math.cos(club.angle), Math.sin(club.angle));
-  let front = new Vector2(-along.y, along.x);
-  const reach = club.d / 2 + 7;
-  if (data.ground(club.x + front.x * reach, club.z + front.y * reach) > data.ground(club.x - front.x * reach, club.z - front.y * reach)) {
-    front = front.negate();
-  }
-  // The rigging deck goes at whichever end of the building is over the water (-u in Lane Cove).
-  const end = club.w / 2 + 6;
-  const deckSide = data.ground(club.x + along.x * end, club.z + along.y * end) < data.ground(club.x - along.x * end, club.z - along.y * end) ? 1 : -1;
+  const { along, front, deckSide, deckFront, joinF1, p2F0, p2F1, slipF0, slipF1, stairF } = clubLayout(data);
   const yaw = club.angle;
   const up = new Vector3(0, 1, 0);
   // At the shed the bank swings north-west. Use a second rigid frame so
   // roofs, rails, boats and foundations all follow the same shoreline.
-  const deckFront = club.d / 2 + .9 - .08;
-  const joinF1 = deckFront + 3.2;
-  const p2F0 = joinF1 - .2;
-  const p2F1 = p2F0 + 7.8;
-  const slipF0 = p2F1 + 1.2;
-  const slipF1 = slipF0 + 6.4;
   const p1F0 = slipF1 + .2;
   const p1F1 = p1F0 + 11.4;
   const angleF0 = p1F1 - .3;
@@ -155,7 +140,9 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   glazing(paint, facade, extFrom + 0.45, extFrom + extLen - 0.45, FLOOR + 1.12, FLOOR + 2.5, 4, { seed: 11, fine });
   const porch = -deckSide * (w / 2 - 1.1);
   glazing(paint, facade, porch - 0.7, porch + 0.7, FLOOR + 1.05, FLOOR + 2.35, 2, { seed: 23, fine });
-  sign(paint, facade, "SAILING CLUB", extCentre, FLOOR + 0.24, 0.68, 0.07);
+  // Centre it between the end of the walkway rail and the corner of the building.
+  const railEnd = deckSide * (w * 0.18);
+  sign(paint, facade, "SAILING CLUB", (railEnd + deckSide * w / 2) / 2, FLOOR + 0.24, 0.68, 0.095);
 
   // Orange life ring mounted on the front wall.
   const ringPoint = (k: number, r: number) => {
@@ -173,7 +160,7 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   box(deckSide * (w / 2 + walkW / 2), FLOOR - 0.06, 0, walkW, 0.16, d + walkW * 2, SAFETY_EDGE, SAFETY_YELLOW);
   // White water-side railing along the front walkway where it borders water (leaving launch gap near rigging deck).
   const walkRailU0 = -deckSide * (w / 2);
-  const walkRailU1 = deckSide * (w * 0.18);
+  const walkRailU1 = railEnd;
   const walkRailLen = Math.abs(walkRailU1 - walkRailU0);
   const walkRailMid = (walkRailU0 + walkRailU1) / 2;
   for (const h of [0.5, 1.0]) box(walkRailMid, FLOOR + h, frontFace + walkW + 0.02, walkRailLen, 0.065, 0.065, WHITE);
@@ -511,11 +498,37 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
         [0x74593e, 0x94744e, 0xa88a63][(seed * 5) % 3], [0x8d7552, 0xa58c66, 0x6f6a45][(seed * 3) % 3]);
     }
   }
-  // Narrow sandstone/timber stairs climbing the bank behind the launch slip.
-  const stairF = (slipF0 + slipF1) / 2;
-  for (let s = 0; s < 10; s++) {
-    box(slipUTop - deckSide * (0.8 + s * 0.55), 0.55 + s * 0.28, stairF, 0.52, 0.24, 1.35, SANDSTONE, BOARD_SILVER);
+  // The slip meets a ledge just under two metres high. The bank climbs again beyond
+  // it. Bed both flights into that profile, with a level paved landing across the dip.
+  const landing = 1.96;
+  const flight = (start: number, base: number, run: number, rise: number, count: number) => {
+    for (let i = 0; i < count; i++) {
+      const u = -deckSide * (start + run * (i + .5)), top = base + (i + 1) * rise;
+      const sandstone = [SANDSTONE, 0xa99473, 0xb59972, 0xb19b7b][i % 4];
+      box(u, top - .36, stairF, run, .72, 1.4, sandstone, CREAM);
+      if (fine) {
+        // Worn projecting lip with a narrow shadow beneath it.
+        box(u + deckSide * run / 2, top - .046, stairF, .045, .022, 1.41, 0x6c5339);
+        box(u + deckSide * run / 2, top - .018, stairF, .063, .036, 1.42, sandstone, CREAM);
+      }
+    }
+    for (const side of [-1, 1]) {
+      const point = (i: number, h: number) => at(-deckSide * (start + (i + .5) * run), base + (i + 1) * rise + h, stairF + side * .63);
+      for (const i of [0, Math.floor(count / 2), count - 1]) {
+        builder.cylinder(point(i, -.02), .031, .94, STEEL);
+        if (fine) builder.cylinder(point(i, 0), .068, .032, DARK_RAIL);
+      }
+      paint.line(0x939fa1, .034, [point(-.5, .92), point(count - .5, .92)], 2);
+    }
+  };
+  const foot = slipTopY + (slipBotY - slipTopY) * ((2.7 - Math.abs(slipUTop)) / Math.abs(slipUBot - slipUTop));
+  flight(-2.7, foot, .28, (landing - foot) / 9, 9);
+  const start = -2.7 + .28 * 9, end = 6.36, slab = (end - start) / 10;
+  box(-deckSide * (start + end) / 2, landing - .385, stairF, end - start, .73, 1.37, 0x847257);
+  for (let i = 0; i < 10; i++) {
+    box(-deckSide * (start + slab * (i + .5)), landing - .049, stairF, slab - .012, .098, 1.4, 0xa89072, i % 3 ? SANDSTONE : 0xc9b38e);
   }
+  flight(end, landing, .31, .165, 12);
 
   // ============================================================================
   // 6. STAGED DINGHIES & SKIFFS (8 boats, ../craft/club-fleet.ts)

@@ -131,7 +131,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
       waterfront.add(mirrored);
     }
   }
-  const tufts = riverStudy && quality === "high" ? createTufts(data, lighting, waterside(data), ground) : null;
+  const tufts = riverStudy && quality === "high" ? createTufts(data, lighting, waterside(data), ground, terrain.userData.shade) : null;
   if (tufts) shadeBanks(renderer, lighting.direction, [trees, houses, clubMesh, waterfront, tufts], [terrain, shore]);
   group.add(terrain, shore, trees, houses, clubMesh, waterfront, yachts.group);
   if (riverStudy) group.add(harbourSkyline(lighting));

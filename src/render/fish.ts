@@ -1,8 +1,10 @@
 // Now and then a fish (a mullet, as the river has plenty) leaps clear of the water ahead of the boat and
 // splashes back in. Looks only: the sim never knows.
-import { BufferAttribute, type BufferGeometry, DoubleSide, Mesh, MeshStandardMaterial, SphereGeometry, type Scene } from "three";
-import { pipe, sheet } from "./craft/kit";
+import { BufferAttribute, type BufferGeometry, Color, DoubleSide, Mesh, MeshStandardMaterial, SphereGeometry, type Scene } from "three";
+import { pipe, type Point, sheet } from "./craft/kit";
 import { toWorld } from "./frame";
+import { smoothstep } from "./sabot/dims";
+import { dimSkyLight } from "./sabot/skylight";
 import { Bucket } from "./sabot/hull";
 import type { SurfaceImpact } from "./water";
 
@@ -38,40 +40,108 @@ function swim(geometry: BufferGeometry) {
   return geometry;
 }
 
-export function createFish(scene: Scene) {
+// A flat forehead and full shoulders, narrowing to a wrist before the fork.
+// u runs nose to tail and a from the back (0) to the belly (pi).
+function flank(sign: number, u: number, a: number): Point {
+  const girth = Math.sqrt(1 - Math.exp(-19 * u)) * (1 - .69 * smoothstep(.36, .965, u));
+  const x = .046 * girth * (1 - .28 * smoothstep(.5, .96, u)) * (1 - smoothstep(.935, 1, u));
+  const y = .060 * girth * (.76 + .24 * smoothstep(0, .38, u));
+  return [sign * x * Math.sin(a), .004 - .013 * (1 - u) ** 3 + y * Math.cos(a), .24 - .491 * u];
+}
+
+// The six dark scale rows stop at the gill cover. Bake them into the flank
+// so their contrast survives a roll without a separate sheet over the fish.
+function scales(geometry: BufferGeometry, count: number) {
+  const { position, color } = geometry.attributes;
+  const back = new Color(0x192d30), shoulder = new Color(0x456666);
+  const silver = new Color(0x9eafb4), belly = new Color(0xdcdace), ink = new Color();
+  const bronze = new Color(0xb1a579), tail = new Color(0x465f60);
+  for (let i = 0; i < count; i++) {
+    const u = Math.max(0, (.24 - position.getZ(i)) / .491);
+    const top = flank(1, u, 0)[1], bottom = flank(1, u, Math.PI)[1];
+    const latitude = (top - position.getY(i)) / Math.max(.0001, top - bottom);
+    const a = Math.acos(Math.max(-1, Math.min(1, 1 - 2 * latitude))) / Math.PI;
+    ink.copy(back).lerp(shoulder, smoothstep(.04, .34, a))
+      .lerp(silver, smoothstep(.23, .49, a)).lerp(belly, smoothstep(.57, .87, a));
+    ink.lerp(bronze, .48 * (1 - smoothstep(.12, .26, u)) * (1 - smoothstep(.0, .24, Math.abs(a - .47))));
+    ink.lerp(tail, smoothstep(.79, .99, u));
+    const cheek = Math.exp(-1280 * (u - .205) ** 2 - 21 * (a - .57) ** 2);
+    ink.multiplyScalar(1 + .26 * cheek);
+    const rows = smoothstep(.25, .3, a) * (1 - smoothstep(.55, .61, a)) * smoothstep(.22, .30, u);
+    const stripe = .5 + .5 * Math.cos(40 * Math.PI * a);
+    const bright = 1 + (.035 + .10 * rows) * Math.sin(168 * u + Math.round(40 * a) * 2.32);
+    ink.multiplyScalar((1 - .54 * rows * stripe) * bright);
+    color.setXYZ(i, ink.r, ink.g, ink.b);
+  }
+}
+
+/** The fan of lighter and darker rays, converging where the fin meets the body. */
+function fin(body: Bucket, tint: number, rays: number, surface: (u: number, v: number) => Point) {
+  const ink = new Color();
+  for (let i = 0; i < rays; i++) {
+    const shade = i === 0 ? .75 : (i % 2 ? .97 : 1.14) * (1 + .4 * i / rays);
+    sheet(body, ink.setHex(tint).multiplyScalar(shade).getHex(), 1, 5, (u, v) => surface((i + u) / rays, v));
+  }
+}
+
+function mullet() {
   const body = new Bucket();
-  // Silver belly, slate back, a flash of the lateral line as the fish rolls.
-  for (const [side, end, ink] of [[0, .21, 0x416273], [.21, .40, 0x85a4b2], [.40, .48, 0xb8ccd0],
-    [.48, .505, 0x728d98], [.505, .71, 0xacc4ca], [.71, 1, 0xd6dbd9]]) {
-    for (const sign of [-1, 1]) sheet(body, ink, 14, 4, (u, v) => {
-      const a = Math.PI * (side + (end - side) * v);
-      const girth = Math.sin(Math.PI * u) ** .56 * (1.29 - .66 * u);
-      return [sign * .048 * girth * Math.sin(a), .064 * girth * Math.cos(a), .24 - u * .47];
-    });
-  }
+  for (const sign of [-1, 1]) sheet(body, 0xffffff, 42, 40, (u, v) => flank(sign, u ** 1.42, v * Math.PI));
+  const skin = body.vertices;
   for (const sign of [-1, 1]) {
-    body.add(new SphereGeometry(.012, 8, 6).translate(sign * .031, .013, .172), 0xa7a07d);
-    body.add(new SphereGeometry(.008, 8, 6).translate(sign * .037, .014, .175), 0x0c1519);
-    // The two lobes of the fork. Both come to a narrow point aft.
-    sheet(body, 0x627b85, 7, 4, (u, v) => [.003 * Math.sin(2 * Math.PI * v),
-      sign * (.086 * u * u + .026 * v * (1 - u)), -.258 - .079 * u + .072 * v * (1 - u)]);
-    sheet(body, 0x9ab4ba, 4, 3, (u, v) => [sign * (.037 + .029 * u),
-      -.006 - .029 * u + v * .025 * (1 - u), .125 - .112 * u]);
+    const [x, y, z] = flank(sign, .12, 1.18);
+    const disc = (offset: number, r: number, hex: number) =>
+      body.add(new SphereGeometry(r, 14, 9).scale(.43, 1, 1).translate(x + offset * sign, y, z), hex);
+    disc(.0003, .0127, 0x263736);
+    disc(.0025, .0108, 0x9b885b);
+    disc(.0045, .0077, 0x080f12);
+    body.add(new SphereGeometry(.0019, 7, 5).translate(x + .008 * sign, y + .003, z + .003), 0xe6faff);
+    const lip: Point[] = [], gill: Point[] = [];
+    for (let i = 0; i <= 6; i++) {
+      lip.push(flank(sign, .063 * i / 6, 1.7 + .087 * Math.sin(i * .54)));
+      const fold = flank(sign, .202 + .023 * Math.sin(Math.PI * i / 6), 1.16 + i * .205);
+      fold[0] -= sign * .0018 * ((i - 3) / 3) ** 4;
+      gill.push(fold);
+    }
+    pipe(body, 0x3a4340, .00124, ...lip);
+    pipe(body, 0x5b6863, .00103, ...gill);
+
+    // Forked tail, meeting the body and the opposite lobe across the middle.
+    fin(body, 0x526b6a, 19, (u, v) => {
+      const leading = -.185 - .152 * u, trailing = -.274 - .063 * u * u;
+      return [.016 * Math.sin(2 * Math.PI * v) * u * (1 - u), sign * .069 * u, leading + (trailing - leading) * v];
+    });
+    // Paired pectoral and pelvic fins swept back against the flank.
+    fin(body, 0x506262, 14, (u, v) => [
+      sign * (.042 + .016 * v + .006 * Math.sin(u * Math.PI) * v),
+      .015 - .013 * v - .024 * u * (1 - .52 * v) + .0025 * Math.sin(Math.PI * v),
+      .127 - .099 * v - .019 * u + .072 * u ** 2 * v - .012 * Math.sin(Math.PI * u) * v,
+    ]);
+    fin(body, 0x728381, 8, (u, v) => [sign * (.012 + .02 * v), -.036 - .028 * v - .011 * u,
+      .065 - .076 * v - .027 * u + .044 * u * u * v]);
   }
-  // Two swept fins on the back and a smaller one under the tail.
-  for (const [z, y, h] of [[.038, .062, .045], [-.102, .04, .037], [-.095, -.042, -.032]]) {
-    sheet(body, 0x698695, 4, 2, (u, v) => [0, y * (.64 + .44 * v) + h * v * (1 - u),
-      z - .075 * u - .048 * v * (1 - u)]);
+  // A high first dorsal, soft second dorsal and matching anal fin.
+  for (const [z, y, h] of [[.042, .061, .047], [-.101, .038, .036], [-.084, -.032, -.034]]) {
+    fin(body, 0x4b6263, 16, (u, v) => [
+      v * .006 * Math.sin(u * 3.4), y * (.53 + .36 * v) + h * v * (.22 + .8 * (1 - u) ** 2 - .36 * u ** 5),
+      z - .078 * u - .028 * v - .008 * v * Math.cos(Math.PI * u) + .008 * v * u ** 5,
+    ]);
   }
-  pipe(body, 0x667c7b, .003, [-.018, -.009, .218], [0, -.008, .238], [.018, -.009, .218]);
-  const fish = new Mesh(swim(body.build()), new MeshStandardMaterial({
-    vertexColors: true, roughness: .27, metalness: .24, side: DoubleSide,
+  const geometry = body.build();
+  scales(geometry, skin);
+  const fish = new Mesh(swim(geometry), new MeshStandardMaterial({
+    vertexColors: true, roughness: .265, metalness: .34, side: DoubleSide,
   }));
+  dimSkyLight(fish);
+  return fish;
+}
+
+export function createFish(scene: Scene) {
+  const fish = mullet();
   fish.name = "fish";
   fish.scale.setScalar(1.48);
   fish.castShadow = true;
   fish.visible = false;
-  fish.userData.noReflect = true;
   scene.add(fish);
 
   let next = GAP[0] * (0.5 + Math.random());

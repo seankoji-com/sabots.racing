@@ -3,7 +3,7 @@ import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { passBeam, washAt, type Pass } from "../sim/wash";
 import {
   ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter,
-  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, Quaternion, ReplaceStencilOp, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Vector2, Group, type Camera,
+  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, ReplaceStencilOp, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Vector2, Group, type Camera,
   type ColorRepresentation, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from "three";
 import type { Boat } from "../sim/boat";
@@ -80,9 +80,6 @@ export interface WaterView {
   slopeAt(x: number, z: number, heading: number, time: number): { fore: number; side: number };
   dispose(): void;
 }
-
-/** How far the camera may move and turn in one frame before the mirror has to be drawn for it afresh. */
-const MIRROR_HOLD = { metres: 0.25, radians: 0.02 };
 
 function shoreTexture(data: Uint8Array, width: number, height: number) {
   const texture = new DataTexture(data, width, height, RGFormat);
@@ -198,10 +195,10 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     washed.visible = shown && !!pass;
   };
   // Only borrow the mirror's clipped camera pass. The displaced grid draws the result.
-  // Skipping non-reflective details (42 skinned sailors, ropes, cockpit lids, particles, distant rivals)
-  // cuts reflection draw calls in half, allowing 512×288 planar river reflections for less CPU time.
-  const mirror = look.reflections && quality === "high" ? new Reflector(geometry, {
-    textureWidth: 512, textureHeight: 288, multisample: 0,
+  // Draw the banks each frame. Holding the previous view for one frame
+  // gave the reflections a two-beat shimmer as the camera rose and fell.
+  const mirror = look.reflections ? new Reflector(geometry, {
+    textureWidth: quality === "high" ? 768 : 320, textureHeight: quality === "high" ? 432 : 180, multisample: 0,
   }) : null;
   // By the start of their names, as the scenery is split into sections: detail too fine for this picture to hold.
   const REFLECT_SKIP = ["shore-boulders", "house-trim", "far-water", "riverside-scrub", "leaf-clumps", "waterfront-jetties"];
@@ -241,25 +238,11 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     for (const { material } of sheets) material.defines.RIVER_MIRROR = 1;
     Object.assign(uniforms, { riverMap: { value: picture }, riverMatrix: (mirror.material as ShaderMaterial).uniforms.textureMatrix });
   }
-  // Redraw the mirror every other frame. It is looked up by where its camera stood, so what it shows stays put on the
-  // river in between, and a boat has moved a few centimetres. Kept for longer, or while the camera swings or jumps, the
-  // reflections would be seen to catch up, so then it is redrawn at once.
-  const mirroredFrom = { place: new Vector3(Infinity, 0, 0), turn: new Quaternion() };
-  let kept = false;
-  const stillGood = (camera: PerspectiveCamera) => {
-    kept = !kept && camera.position.distanceToSquared(mirroredFrom.place) < MIRROR_HOLD.metres ** 2
-      && camera.quaternion.angleTo(mirroredFrom.turn) < MIRROR_HOLD.radians;
-    if (!kept) {
-      mirroredFrom.place.copy(camera.position);
-      mirroredFrom.turn.copy(camera.quaternion);
-    }
-    return kept;
-  };
   // It is drawn ahead of the picture, not from the water's onBeforeRender: a render inside a render has lights of its
   // own in three, so every lit material would look its program up again twice a frame, and the picture's own pass
   // would be broken in two.
   const reflect = (renderer: WebGLRenderer, camera: PerspectiveCamera) => {
-    if (mirror && !stillGood(camera)) {
+    if (mirror) {
       if (reflectDirty) refreshReflectCache(scene);
       camera.updateMatrixWorld();
       hiddenScratch.length = 0;

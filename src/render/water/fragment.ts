@@ -88,7 +88,7 @@ export const waterFragment = /* glsl */ `
     #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
       DirectionalLightShadow light = directionalLightShadows[0];
       vec4 at = vDirectionalShadowCoord[0];
-      at.xy += mix(0.075, 0.03, smoothstep(0.1, 0.7, sunDirection.y)) * lean * at.w;
+      at.xy += mix(.012, .004, smoothstep(.1, .7, sunDirection.y)) * lean * at.w;
       return getShadow(directionalShadowMap[0], light.shadowMapSize, light.shadowIntensity, light.shadowBias, light.shadowRadius, at);
     #else
       return 1.0;
@@ -408,12 +408,18 @@ export const waterFragment = /* glsl */ `
       // Short waves stretch the colour along the sightline, keeping each
       // sail's reflection close to the boat that casts it.
       vec2 flatter = .63 * facets + .37 * dot(facets, toward) * toward;
+      // At eye level, a small change of slope can turn a dark reflection
+      // of the bank into a strip of bright sky. Most of that movement is
+      // along the sightline, so the house and its reflection stay aligned.
+      float grazing = 1. - smoothstep(.04, .22, view.y);
+      flatter += grazing * (.18 * lean + .54 * dot(lean, toward) * toward - .1 * rippled);
       float pictureLod = clamp(log2(768.0 * rough * .05), 0., 1.) + .86 - .76 * smoothstep(.28, 3., hullOff)
         + 1.1 * smoothstep(9., 24., distanceToEye) * (1. - smoothstep(45., 110., distanceToEye));
       pictureLod += (1. - smoothstep(12., 30., distanceToEye)) * (1.05 * smoothstep(.15, .9, hullOff) + 1.37 * smoothstep(.8, 4., hullOff));
       // A sheltered bank keeps a clearer reflection than open water.
       float clarity = shortChop * smoothstep(.65, 3., hullOff);
       pictureLod -= clarity * clamp(pictureLod - .82, 0., 1.86);
+      pictureLod -= grazing * clamp(pictureLod - .62, 0., 1.36);
       vec4 scenery = sceneAlong(p, bounce(view, flatter), reach, pictureLod);
       if (distanceToEye < 80.) {
         vec2 further = toward * min(.025, .55 * rough);
@@ -450,9 +456,13 @@ export const waterFragment = /* glsl */ `
       plain *= mix(0.45, 1.0, smoothstep(0.0, 9.0 + edge, offshore));
       plain = mix(plain, max(plain, min(.70, .74 * sqrt(fresnel))), clarity);
       // Broken water mirrors nothing, or a buoy's reflection would lie in orange flecks along a wake.
-      plain *= 1.0 - 0.9 * smoothstep(0.12, 0.6, max(wake, churn));
+      float broken = smoothstep(.12, .60, max(wake, churn));
+      plain *= 1. - .9 * broken;
+      float skyBreak = smoothstep(.012, .133, dot(lean, toward));
+      plain = mix(plain, .905 - .35 * skyBreak, grazing * .94 * (1. - broken));
       scenery.rgb = max(vec3(0.0), mix(vec3(dot(scenery.rgb, vec3(0.21, 0.72, 0.07))), scenery.rgb, 1.15))
         * mix(1.0, 0.62, smoothstep(12.0, 60.0, distanceToEye));
+      scenery.rgb *= mix(vec3(1.), vec3(.55, .61, .68), grazing);
       colour = colour * (1.0 - scenery.a * plain) + scenery.rgb * plain;
     #endif
     // Gusts darken the water and lulls polish it, a little more than they would, so a sailor can read them.

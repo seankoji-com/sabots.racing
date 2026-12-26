@@ -1,8 +1,9 @@
 // Surfaces close enough to show their grain: ground, sandstone, block walls and timber. All of it is worked out from
 // world position and one small noise picture made in code, so nothing needs texture coordinates or a download. High
 // quality only: tablets keep the plain vertex colours.
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, type MeshLambertMaterial } from "three";
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping, RGBAFormat, type MeshLambertMaterial } from "three";
 import { sceneryShader, tintPatch } from "./build";
+import { clubLayout } from "./club-layout";
 import { hash, type EnvironmentData } from "./data";
 import type { Lighting } from "./sun";
 
@@ -10,6 +11,7 @@ const NOISE = 256;
 /** The shade map covers a square this far each way from the course, at 1.25 m a texel: fine enough for a shadow. */
 const SHADE = 1024;
 const SHADE_REACH = 640;
+const CLOSE_REACH = 220;
 
 function picture(data: Uint8Array, size: number, repeat: boolean) {
   const texture = new DataTexture(data, size, size, RGBAFormat);
@@ -157,8 +159,31 @@ export function shadeTexture(data: EnvironmentData, lighting: Lighting) {
       stamp((ax + bx) / 2 - sx / rise, (an + bn) / 2 - sn / rise, length / 2 + .5, 1.3, Math.atan2(bn - an, bx - ax), 2, .85);
     }
   }
-  return picture(pixels, SHADE, false);
+  // The broad tree shadows are several metres across. A second, single-channel
+  // layer over just the near bank resolves the contact under a tuft or step.
+  const broad = picture(pixels, SHADE, false);
+  const roots = new Uint8Array(SHADE * SHADE);
+  const contact = new DataTexture(roots, SHADE, SHADE, RedFormat);
+  contact.minFilter = contact.magFilter = LinearFilter;
+  contact.needsUpdate = true;
+  const density = SHADE / (2 * CLOSE_REACH);
+  const press = (x: number, north: number, radius: number) => {
+    const u = (x + CLOSE_REACH) * density - .5, v = (north + CLOSE_REACH) * density - .5, r = radius * density;
+    for (let j = Math.max(0, Math.ceil(v - r)); j <= Math.min(v + r, SHADE - 1); j++) {
+      for (let i = Math.max(0, Math.ceil(u - r)); i <= Math.min(u + r, SHADE - 1); i++) {
+        const inside = Math.max(0, 1 - ((i - u) ** 2 + (j - v) ** 2) / (r * r));
+        const k = j * SHADE + i;
+        roots[k] = Math.max(roots[k], 255 * inside * inside);
+      }
+    }
+  };
+  const { front, along, deckSide, stairF } = clubLayout(data);
+  for (let d = -2.5; d < 10.3; d += .35) {
+    press(club.x + stairF * front.x - deckSide * d * along.x, club.z + stairF * front.y - deckSide * d * along.y, 1.34);
+  }
+  return { broad, contact, press, dispose() { broad.dispose(); contact.dispose(); } };
 }
+export type GroundShade = ReturnType<typeof shadeTexture>;
 
 const LIBRARY = /* glsl */ `
   uniform sampler2D detail;
@@ -202,9 +227,14 @@ const LIBRARY = /* glsl */ `
 
 const LAND = /* glsl */ `
   uniform sampler2D shadeMap;
+  uniform sampler2D contactMap;
   // Red: the shade where trees, houses and walls meet the ground. Green: fallen leaves.
   vec4 shadeAt(vec3 w) {
-    return texture2D(shadeMap, vec2(w.x, -w.z) / ${(2 * SHADE_REACH).toFixed(1)} + .5);
+    vec2 at = vec2(w.x, -w.z);
+    vec4 shade = texture2D(shadeMap, at / ${(2 * SHADE_REACH).toFixed(1)} + .5);
+    float contact = texture2D(contactMap, at / ${(2 * CLOSE_REACH).toFixed(1)} + .5).r;
+    shade.r += (1. - shade.r) * .87 * contact;
+    return shade;
   }
   // December on the north shore: lawns drying off, litter under the trees, sandy tracks, rock where it is steep.
   vec3 landscape(vec3 col, vec3 w, float flatness, vec4 shade) {
@@ -217,10 +247,11 @@ const LAND = /* glsl */ `
     // Closer still, the turf itself: blades in tussocks, with the soil dark between them.
     float close = 1.0 - smoothstep(.06, .15, max(fwidth(w.x), fwidth(w.z)));
     if (close > 0.0) {
-      vec4 turf = texture2D(detail, w.xz * vec2(1.05, .82) + .3 * mid.rg);
+      vec4 turf = texture2D(detail, w.xz * vec2(.64, .59) + .06 * mid.rg);
       col *= mix(1.0, (.34 + .78 * turf.b + .56 * turf.a) * (.72 + .56 * smoothstep(.35, .65, turf.g)), close);
       col = mix(col, vec3(.15, .115, .06), .30 * close * smoothstep(.60, .78, turf.r * .5 + fine.a * .5));
     }
+    col *= 1. + near * (.18 * (fine.b - .5) + .57 * (fine.a - .5));
     float green = smoothstep(.0, .035, col.g - max(col.r, col.b));
     col = mix(col, col * vec3(1.95, 1.34, .9), green * smoothstep(.40, .74, big.r * .45 + mid.g * .55));
     col *= mix(vec3(1.0), vec3(.76, .85, .78), green * smoothstep(.50, .82, mid.r));
@@ -230,7 +261,8 @@ const LAND = /* glsl */ `
     float rough = smoothstep(.015, .09, 1.0 - flatness) * .6 + .4;
     col = mix(col, vec3(.030, .060, .020) * (.3 + 1.7 * fine.a), rough * .75 * smoothstep(.54, .76, mid.g * .45 + big.a * .2 + fine.r * .35));
     // Worn earth.
-    col = mix(col, vec3(.21, .145, .075) * (.6 + .8 * fine.r), green * .8 * smoothstep(.62, .82, mid.b * .45 + big.g * .35 + fine.g * .2));
+    float soil = mid.b * .39 + big.g * .23 + fine.g * .18 + fine.r * .1 + fine.a * .1;
+    col = mix(col, vec3(.149, .113, .062) * (.3 + 1.4 * fine.g), green * .64 * smoothstep(.60, .83, soil));
     // Garden beds round the houses: dark mulch, shrubs and spots of flower.
     float bed = smoothstep(.35, .75, shade.a) * smoothstep(.46, .56, mid.r * .5 + mid.a * .5);
     if (bed > .0) {
@@ -241,7 +273,7 @@ const LAND = /* glsl */ `
     vec3 litter = vec3(.115, .078, .040) * (.35 + 1.5 * fine.a);
     col = mix(col, litter, .6 * shade.g * smoothstep(.34, .66, mid.a * .5 + fine.r * .5));
     float track = 1.0 - smoothstep(.008, .03, abs(big.g - .5) + (fine.g - .5) * .03);
-    col = mix(col, vec3(.29, .22, .13) * (.7 + .6 * fine.a), track * green * .75);
+    col = mix(col, vec3(.228, .173, .098) * (.32 + .77 * fine.a + .59 * fine.g), track * green * .39);
     float rocky = smoothstep(.10, .26, 1.0 - flatness) * smoothstep(.55, .68, mid.r * .65 + big.b * .45);
     rocky = max(rocky, 1.0 - smoothstep(.75, 1.35, w.y + (mid.g - .5) * .9));
     if (rocky > .01) col = mix(col, sandstone(w, flatness), rocky);
@@ -318,12 +350,15 @@ const PAINT: Record<Kind, string> = {
 export const GROUND_ORDER = 0.5;
 
 /** Scenery material with one of the surfaces above. `shade` is needed where the ground shows. */
-export function surfaceMaterial<T extends MeshLambertMaterial>(material: T, kind: Kind, shade?: DataTexture) {
+export function surfaceMaterial<T extends MeshLambertMaterial>(material: T, kind: Kind, shade?: GroundShade) {
   const land = kind === "land" || kind === "shore";
   return sceneryShader(material, "surface-" + kind, (shader) => {
     if (kind === "rock") tintPatch(shader);
     shader.uniforms.detail = { value: detailTexture() };
-    if (land) shader.uniforms.shadeMap = { value: shade };
+    if (land && shade) {
+      shader.uniforms.shadeMap = { value: shade.broad };
+      shader.uniforms.contactMap = { value: shade.contact };
+    }
     shader.vertexShader = "varying vec3 vWorld;\nvarying float vFlat;\n" + (kind === "shore" ? "attribute vec4 surf;\nvarying vec4 vSurf;\n" : "") +
       shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
         vec4 place = vec4(transformed, 1.0);

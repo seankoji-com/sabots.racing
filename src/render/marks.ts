@@ -1,12 +1,12 @@
 // Course marks: inflatable cylinder-cone buoys like the ones the club lays on the river.
 // Each mark's origin is at its waterline so main.ts can bob it by moving the group.
-import { CanvasTexture, CatmullRomCurve3, CylinderGeometry, DoubleSide, Group, KeepStencilOp, LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, NotEqualStencilFunc, PlaneGeometry, RepeatWrapping, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3 } from "three";
+import { CanvasTexture, CatmullRomCurve3, CylinderGeometry, DoubleSide, EqualStencilFunc, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3 } from "three";
 import { seeded } from "./sabot/dims";
 import { Bucket } from "./sabot/hull";
 import { dimSkyLight } from "./sabot/skylight";
 import { courseHeading, coursePoint, startLine, type RaceLine } from "../sim/boat";
 import { clothNormals } from "./cloth-normals";
-import { COCKPIT_STENCIL, toWorld, yawFor } from "./frame";
+import { WATER_STENCIL, toWorld, yawFor } from "./frame";
 import { asShown } from "./picture";
 
 /**
@@ -42,9 +42,10 @@ export function raceLine(finish: boolean) {
   map.repeat.x = 16;
   const mesh = new Mesh(new PlaneGeometry(startLine.halfWidth * 2, 0.7).rotateX(-Math.PI / 2),
     asShown(new MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: DoubleSide,
-      // It lies a hand above the water, which is above a cockpit's floor: kept out of a hull the way the river is.
-      stencilWrite: true, stencilRef: COCKPIT_STENCIL, stencilFunc: NotEqualStencilFunc,
-      stencilFail: KeepStencilOp, stencilZFail: KeepStencilOp, stencilZPass: KeepStencilOp })));
+      // The glow sits just above the water. Only light pixels the river
+      // actually covered, even where the sailor sits above the gunwale.
+      stencilWrite: true, stencilRef: WATER_STENCIL, stencilFuncMask: WATER_STENCIL,
+      stencilFunc: EqualStencilFunc, stencilWriteMask: 0 })));
   placeRaceLine(mesh, { centre: coursePoint(startLine.along), heading: courseHeading, halfWidth: startLine.halfWidth });
   mesh.visible = false;
   return mesh;
