@@ -5,7 +5,27 @@ import { describe, expect, it } from "vitest";
 import { RUDDER_MAX, RUDDER_Z, TILLER_LEN, TILLER_Y } from "../src/render/sabot/dims";
 import { SPRINT } from "../src/sim/boat";
 import type { InputEvent, RaceOptions } from "../src/sim/race";
-import { hold, sail } from "./helpers/sailor-harness";
+import { fingers, hold, measures, sail, skeleton } from "./helpers/sailor-harness";
+
+it.each(["l", "r"] as const)("the %s fingers wrap around the grip without going through it", (side) => {
+  const { skinned, joint } = skeleton();
+  const skin = skinned(), hand = measures.hands[side];
+  const centre = new Vector3().fromArray(hand.grip).applyMatrix4(joint("hand_" + side).matrixWorld);
+  const f = new Vector3().fromArray(hand.finger);
+  const p = new Vector3().fromArray(hand.palm);
+  const radii: number[] = [];
+  let over = 0, under = 0;
+  for (const i of fingers(side)) {
+    const v = new Vector3().fromArray(skin, i * 3).sub(centre);
+    radii.push(Math.hypot(v.dot(f), v.dot(p)));
+    if (v.dot(p) > .014) over++;
+    if (v.dot(p) < -.014) under++;
+  }
+  // The foam grip has a 14 mm radius. Allow 2 mm of compression.
+  expect(Math.min(...radii)).toBeGreaterThan(.012);
+  expect(radii.filter((r) => r < .016).length).toBeGreaterThan(40);
+  expect(Math.min(over, under)).toBeGreaterThan(40);
+});
 
 /** The tiller past its hinge with the extension, and its middle under it (src/render/sabot/hull.ts). */
 const PAST = 0.125, UNDER = 0.055, HALF = 0.02;

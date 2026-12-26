@@ -12,6 +12,8 @@ import type { Cockpit } from "./sailor-pose";
 import { SharedCache } from "./shared-cache";
 import { dressSailor } from "./sailor-material";
 import { fitShades } from "./shades";
+import { closeHands } from "./grip";
+import { closeSurface } from "./sailor-surface";
 import { SailorRig, type RigMeasures } from "./sailor-rig";
 
 /** Colours of the gear a sailor wears, as sRGB hex. */
@@ -39,6 +41,8 @@ export interface SailorAsset {
   triangles: number;
   /** The model in about a quarter of the triangles, for a sailor too far off to tell. */
   far: BufferGeometry;
+  /** Finer shared skin on the player boat, made on first use. */
+  close?: BufferGeometry;
 }
 
 declare const __SAILOR_ASSET_HASH__: string | undefined;
@@ -81,6 +85,7 @@ export function loadSailorAsset(url: string): Promise<SailorAsset> {
       const extras = (gltf.asset as { extras?: Record<string, unknown> }).extras;
       const material = skinned?.material as MeshStandardMaterial | undefined;
       if (!skinned || !extras || !material?.map) throw new Error("sailor.glb is missing its mesh, texture or measures");
+      closeHands(skinned, extras.hands as RigMeasures["hands"]);
       const measures = extras.measures as { capTopM: number[] };
       return {
         scene: gltf.scene,
@@ -198,7 +203,7 @@ export class RiggedSailor {
    */
   constructor(
     asset: SailorAsset, kit: SailorKit, cockpitAt: (fore: number) => Cockpit, phase: number,
-    options: { opaque?: boolean; crew?: boolean; key?: string; detail?: boolean; shades?: boolean } = {},
+    options: { opaque?: boolean; crew?: boolean; key?: string; detail?: boolean; shades?: boolean; close?: boolean } = {},
   ) {
     this.group = cloneSkinned(asset.scene) as Group;
     let found: SkinnedMesh | null = null;
@@ -216,6 +221,7 @@ export class RiggedSailor {
     if (options.detail) dressSailor(this.material, asset.map, kit.jacket, kit.sleeves, !!this.shades);
     this.mesh.material = this.material;
     this.mesh.castShadow = true;
+    if (options.close) this.mesh.geometry = asset.close ??= closeSurface(this.mesh.geometry);
     this.near = this.mesh.geometry;
     this.far = asset.far;
     // The pose is set in the boat's frame, far from the bind pose three would measure. With room for any pose, a sailor

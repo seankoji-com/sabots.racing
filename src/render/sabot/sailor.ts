@@ -130,6 +130,8 @@ export interface SailorOptions {
   detail?: boolean;
   /** Rigid wraparound glasses for the nearby player. */
   shades?: boolean;
+  /** Refine the face and hands on high quality. */
+  close?: boolean;
 }
 
 /** How a sailor looks under the cap: a girl wears her hair in a ponytail out of the back of it. */
@@ -203,6 +205,7 @@ export class Sailor {
       if (this.disposed) return;
       this.rigged = new RiggedSailor(asset, kit, seatAt, options.phase ?? 0, {
         opaque: options.seeThrough, crew: seat === "crew", key: options.kitKey, detail: options.detail, shades: options.shades,
+        close: options.close,
       });
       // The model arrives after the boat was built and styled, so the boat styles it here, every time.
       options.dress?.(this.rigged.mesh);

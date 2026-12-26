@@ -156,6 +156,7 @@ export class Sail {
   private readonly flogEnvelope: Float32Array;
   private readonly chords: Float32Array;
   private readonly depth: Float32Array;
+  private readonly slack: Float32Array;
   // Smoothed state.
   private side = 0;
   private fill = 0.5;
@@ -186,17 +187,21 @@ export class Sail {
     this.flogEnvelope = new Float32Array(columns + 1);
     this.chords = new Float32Array(rows + 1);
     this.depth = new Float32Array(rows + 1);
+    this.slack = new Float32Array(rows + 1);
     for (let i = 0; i <= columns; i++) {
       // Slightly closer spacing near the luff, where the cloth curves and luffs most.
       const u = (i / columns) ** 1.15;
       this.us[i] = u;
       this.camber[i] = Math.sin(Math.PI * u ** 0.72); // deepest about 40% back from the luff
-      this.luffEnvelope[i] = Math.sin(Math.PI * Math.min(1, u / 0.6)) * (1 - 0.5 * u);
+      this.luffEnvelope[i] = Math.sin(Math.PI * Math.min(1, u / 0.64)) ** 1.55 * (1 - 0.5 * u);
       this.flogEnvelope[i] = u ** 1.2;
     }
     for (let j = 0; j <= rows; j++) {
       const v = j / rows;
       this.chords[j] = sailChord(v);
+      // The boom holds the foot. The narrowing cloth and top batten leave little
+      // play at the head. Ease into both restraints without a crease at either end.
+      this.slack[j] = (1 - Math.exp(-78 * v * v)) * (1 - Math.exp(-23 * (1 - v) ** 2));
       // The foot's bolt rope is held straight in the boom's groove, but the soft panel above it is free to
       // belly out: the cloth leaves the boom on the centreline and is already near full depth a hand's width up.
       const shelf = Math.min(1, v / FOOT_SHELF);
@@ -328,8 +333,7 @@ export class Sail {
       const angle = twist * v ** 1.3;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
-      // The foot is held in the boom's groove, so the flutter builds from nothing there.
-      const free = Math.min(1, v / 0.15);
+      const free = this.slack[j];
       const luffRow = luffAmp * free * (0.7 + 0.3 * Math.sin(t2 + 11 * v));
       const flogRow = flogAmp * free;
       const y = SAIL.tackY + v * SAIL.luff;
@@ -337,9 +341,11 @@ export class Sail {
         const along = us[i] * chord;
         // Confine travelling folds to the panel, leaving the foot and mast fixed.
         let x = camber[i] * (belly + ripple * depth[j] * us[i] * Math.sin(t3 - 10 * us[i] - 4 * v));
-        if (luffRow > 1e-4) x += luffRow * luffEnvelope[i] * Math.sin(t1 - 9 * along + 5.3 * v);
+        if (luffRow > 1e-4) x += 0.76 * luffRow * luffEnvelope[i] * Math.sin(t1 - 7 * along + 3.5 * v);
         if (flogRow > 1e-4) {
-          x += flogRow * flogEnvelope[i] * (Math.sin(t3 - 6.5 * along + 3.1 * v) + 0.45 * Math.sin(t4 - 13 * along - 4 * v));
+          // A broad travelling fold followed by a much shallower ripple. Both
+          // have to read as cloth even when the viewer looks edge-on up the boom.
+          x += flogRow * flogEnvelope[i] * (0.83 * Math.sin(t3 - 5.3 * along + 2 * v) + 0.2 * Math.sin(t4 - 9.4 * along - 2.8 * v));
         }
         position[k] = x * cos + along * sin;
         position[k + 1] = y;

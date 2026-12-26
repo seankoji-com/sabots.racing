@@ -63,6 +63,67 @@ const FRAGMENT_PARS = /* glsl */ `
   }
 `;
 
+/** Detail shared by the player's helm and crew, in the hand frame of grip.ts. */
+const GLOVES = /* glsl */ `
+    float glove = 0.;
+    #ifdef FITTED_SHADES
+    if (ax > .306) {
+      // The grip darkens the palm and the inside of the fingers.
+      vec3 hand = vec3(ax, p.yz) - vec3(.3747, .8522, .15558);
+      float lengthwise = dot(hand, vec3(.4555, -.52227, .72094));
+      float widthwise = dot(hand, vec3(-.47287, .54419, .693));
+      float inward = dot(hand, vec3(-.75426, -.65657, .000916));
+      float palm = step(-.017, lengthwise);
+      float radius = length(vec2(lengthwise - .0733, inward - .024));
+      float inside = 1. - smoothstep(.012, .026, radius);
+      float between = abs(fract((widthwise + .003) / .0168) - .5);
+      float crease = smoothstep(.24, .5, between) * (1. - smoothstep(.022, .034, abs(widthwise)));
+      float gripShade = min(.68, .60 * inside + .55 * crease * smoothstep(.04, .082, lengthwise));
+      c *= 1. - palm * gripShade;
+      // Small areas of exposed cuticle and the crease of the second joint.
+      float gx = lengthwise, gy = widthwise, gz = inward;
+      float angle_ = atan(.0733 - gx, gz - .024);
+      float finger = floor((gy + .036) / .0168);
+      float tip = mix(-.055, .36, step(1.5, finger) - step(2.5, finger)) - .61 * (1. - step(.5, finger));
+      vec2 nail = vec2(gy - (.0168 * finger - .028), .022 * (angle_ - tip)) / vec2(.0045, .0056);
+      float nailBed = palm * (1. - smoothstep(.60, 1.2, length(nail))) * smoothstep(.017, .022, radius);
+      c = mix(c, vec3(.67,.332,.253) * (1. + .21 * smoothstep(.28, .9, nail.y)), .67 * nailBed * near);
+      c *= 1. - .14 * palm * near * seamLine(.021 * (angle_ - tip + .62), .00034);
+      // Short-finger gloves. The back is breathable mesh with a reinforced
+      // knuckle panel and a bound edge. The wrist closes with a rubber tab.
+      float cut = gz - .023 - .016 * (1. - smoothstep(.058, .08, gx));
+      glove = palm * smoothstep(-.016, -.013, gx) * (1. - smoothstep(-.0004, .0004 + fine * .33, cut));
+      glove *= 1. - smoothstep(6., 8.5, vViewPosition.z);
+      float edge_ = seamLine(cut + .002, .00146);
+      float band_ = gx - .010 - .12 * gy;
+      float strap = 1. - smoothstep(-.0003, .0003 + fine * .25, band_);
+      float top_ = gx - .082 + .18 * gy + 12. * gy * gy;
+      float panel_ = max(abs(gy - .002 + .31 * gx) - .014 - .26 * gx, max(-band_, top_));
+      float back = 1. - smoothstep(.001, .011, gz);
+      float inset_ = (1. - smoothstep(-.0005, .0005 + fine * .24, panel_)) * back;
+      float sew = seamLine(panel_ + .0021, .00021) * step(.32, fract(297. * (gx + gy))) * back * near;
+      float mesh = cos(3520. * (gx + gy * .3)) * cos(2940. * gy) * near;
+      vec3 gloveColour = mix(vec3(.081, .077, .075), vec3(.014, .021, .029), back);
+      gloveColour = mix(gloveColour, vec3(.032,.052,.089) * (1. + .28 * mesh), inset_);
+      gloveColour += .076 * sew;
+      float sash = seamLine(gy - .027 + .92 * gx - 6.2 * gx * gx, .0037) * inset_;
+      gloveColour = mix(gloveColour, vec3(.068,.115,.17), sash);
+      gloveColour = mix(gloveColour, vec3(.008, .010, .015), max(edge_, strap));
+      float trim_ = seamLine(band_ - .002, .0012);
+      gloveColour = mix(gloveColour, vec3(.072, .247, .47), .90 * trim_);
+      vec2 emblem = vec2(-gy - .003, band_ + .014);
+      float tab = length(max(abs(emblem) - vec2(.010,.005), vec2(0.))) - .003;
+      gloveColour = mix(gloveColour, vec3(.05, .065, .08), back * (1. - smoothstep(-.0006, .0006 + fine * .4, tab)));
+      float pennant = max(abs(emblem.y - .001) - .0046, max(abs(emblem.x) + .76 * emblem.y - .0049, .0006 - abs(emblem.x)));
+      float flag = back * (1. - smoothstep(-.0003, .0003 + fine * .3, pennant));
+      gloveColour = mix(gloveColour, vec3(.82, .38, .047), flag);
+      gloveColour *= 1. + .26 * near * grain + .14 * mottle - gripShade;
+      c = mix(c, gloveColour, glove);
+      kitHeight += glove * (.0006 * (1. + edge_ + strap + trim_ + .8 * sew) + .00026 * grain * near);
+    }
+    #endif
+`;
+
 // Run straight after the atlas is read: sorts the texel into skin, hair, cloth, foam, webbing or neoprene, then
 // gives each its colour detail, height, gloss and the soft shadow where one part of the body shades another.
 const DETAIL = /* glsl */ `
@@ -109,6 +170,25 @@ const DETAIL = /* glsl */ `
       * (1.0 - step(168.0 / 1024.0, vMapUv.y));
     float bright = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
     float hair = plain * step(1.2, p.y) * (1.0 - smoothstep(0.02, 0.08, bright)) * (1.0 - eye);
+    // Follow the cap from the nape to the ears, lifting off the ear
+    // itself. The cut varies with the grain of the hair at the temples.
+    float sideHead = max(smoothstep(.046, .061, ax), 1. - smoothstep(-.008, .025, p.z));
+    float repaint = sideHead * smoothstep(1.204, 1.233, p.y) * (1. - smoothstep(.096, .107, p.z)) * plain;
+    float earTop = smoothstep(.002, .041, p.z) * (1. - smoothstep(.054, .084, p.z));
+    float wisps = p.z + mix(-.46, .21, smoothstep(.008, .077, p.z)) * (p.y - 1.297) + .15 * ax;
+    float lock = mix(p.x - .18 * p.y, wisps, smoothstep(-.021, .021, p.z));
+    vec2 comb = texture2D(kitDetail, vec2(12. * lock + .03 * sin(p.y * 141.), 1.92 * p.y)).ra;
+    float ends = (.008 * (comb.x - .48) + .006 * (comb.y - .53)) * mix(.71, 1.12, smoothstep(.001,.07,p.z));
+    float nape = 1.250 + .003 * smoothstep(.020, .063, ax) + .0007 * sin(p.x * 142.);
+    float line = mix(nape, 1.289, smoothstep(.016, .048, p.z));
+    line = mix(line, 1.315, earTop);
+    line += .005 * smoothstep(.076, .086, ax) * earTop + ends;
+    float templeHair = .083 + .44 * (p.y - 1.289) - .56 * ends;
+    float haircut = min(p.y - line, templeHair - p.z);
+    float fringe = smoothstep(-.0016, .0029, haircut);
+    vec3 dark = vec3(.026, .015, .010) * (.40 + .81 * comb.x + .43 * comb.y);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.553,.275,.153), dark, fringe), repaint);
+    hair = mix(hair, fringe, repaint);
     float skin = plain * (1.0 - boot) * (1.0 - hair) * (1.0 - eye);
     float near = 1.0 - smoothstep(0.0016, 0.0045, fine);
     // One baked sample apiece: grain over a hand's width, blotches and creases over half a metre.
@@ -196,7 +276,7 @@ const DETAIL = /* glsl */ `
     float face = skin * smoothstep(1.195, 1.225, p.y) * smoothstep(-0.2, 0.25, vBindNormal.z);
     float flush = face * (blob(p, vec3(0.043, 1.278, 0.125), 0.02) + 0.7 * blob(p, vec3(0.0, 1.283, 0.152), 0.012))
       + skin * (blob(p, vec3(0.118, 0.415, 0.09), 0.04) + blob(p, vec3(0.28, 0.945, -0.01), 0.035) + 0.6 * blob(p, vec3(0.40, 0.81, 0.2), 0.05));
-    c *= mix(vec3(1.0), vec3(0.91, 0.80, 0.73) * (1.0 + 0.13 * mottle + 0.14 * grain * near), skin);
+    c *= mix(vec3(1.0), vec3(0.91, 0.80, 0.73) * (1.0 + 0.105 * mottle + 0.085 * grain * near), skin);
     c *= mix(vec3(1.0), vec3(1.105, 0.715, 0.68), clamp(flush, 0.0, 1.0) * 0.7);
     // A few soft freckles, scattered independently over the cheeks.
     vec2 cheek = vec2(p.x * (1. + 98. * p.x * p.x), p.y + .23 * p.x) * 164.;
@@ -205,16 +285,6 @@ const DETAIL = /* glsl */ `
     float scatter = 1. - smoothstep(.012, .046, dot(spot, spot));
     float freckle = scatter * smoothstep(.46, .75, luck.r) * blob(p, vec3(.031, 1.279, .14), .026);
     c *= 1. - vec3(.24, .38, .41) * freckle * face * near;
-    // Hands: four fingers with a line between each, creased at the knuckles, and rounded so each catches its own light.
-    vec3 hq = vec3(ax, p.y, p.z) - vec3(0.375, 0.852, 0.156);
-    float along = dot(hq, vec3(0.4555, -0.5223, 0.7209)), athwart = dot(hq, vec3(-0.3856, 0.4441, 0.8088));
-    float fingers = skin * step(0.33, ax) * smoothstep(0.060, 0.072, along) * (1.0 - step(0.0555, athwart));
-    float finger = abs(fract((athwart + 0.0205) / 0.0190) - 0.5) * 0.0190;
-    float gap = smoothstep(0.0070, 0.0093, finger) * step(-0.0200, athwart);
-    float knuckle = seamLine(along - 0.082, 0.0009) + 0.7 * seamLine(along - 0.106, 0.0008);
-    c *= 1.0 - fingers * (0.46 * gap + 0.16 * knuckle);
-    c *= mix(vec3(1.0), vec3(1.05, 0.90, 0.87), skin * step(0.33, ax) * smoothstep(0.066, 0.080, along) * (1.0 - smoothstep(0.086, 0.098, along)));
-    kitHeight += fingers * (0.0026 * sqrt(max(0.0, 1.0 - pow(finger / 0.0095, 2.0))) - 0.0005 * knuckle);
     // Hair in strands, kept low: a bright strand on black hair reads as grey.
     vec2 strand = texture2D(kitDetail, vec2(around * 1.4, p.y * 2.0)).ra;
     c *= 1.0 + hair * 0.5 * (strand.x - 0.55);
@@ -243,26 +313,47 @@ const DETAIL = /* glsl */ `
     // And where it catches the light: the bridge of the nose, the cheekbones and the chin.
     float lit = face * (blob(p, vec3(0.0, 1.287, 0.158), 0.008) + blob(p, vec3(0.046, 1.283, 0.132), 0.015)
       + 0.6 * blob(p, vec3(0.0, 1.222, 0.15), 0.01));
-    c *= 1.0 + 0.13 * clamp(lit, 0.0, 1.0);
+    c *= 1.0 + 0.18 * clamp(lit, 0.0, 1.0);
     // Brows drawn a little firmer than the atlas's texels keep them; eyes and lips held back, or the face stares
     // like a doll's at the few dozen pixels it gets.
     c *= 1.0 - 0.24 * face * exp(-brow * brow) * smoothstep(0.008, 0.018, ax) * (1.0 - smoothstep(0.044, 0.055, ax));
     c *= 1.0 - 0.3 * eye;
     float close = 1. - smoothstep(.003, .013, fine);
     // The lip line sits just inside the upper lip and lifts at the corners.
-    float up = smoothstep(.004, .024, ax);
-    float part = p.y - 1.23945 - .0016 * up;
-    float mouth = smoothstep(.136, .144, p.z) * (1. - smoothstep(.016, .023, ax));
-    float lips = mouth * (1. - smoothstep(.0028, .008 - .005 * up, abs(part - .0009)));
-    c *= 1. - vec3(.032, .11, .07) * lips;
-    c *= 1. - vec3(.32, .44, .43) * seamLine(part, .00045) * close * mouth;
+    float up = smoothstep(.005, .024, ax);
+    float part = p.y - 1.23896 - .00159 * up;
+    float mouth = smoothstep(.136, .144, p.z) * (1. - smoothstep(.016, .024, ax));
+    float lips = mouth * (1. - smoothstep(.0023, .008 - .005 * up, abs(part - .0004)));
+    float lipEdge = mouth * (1. - smoothstep(.00008, .00141 + .0003 * up, abs(part))) * close;
+    float press = mouth * (1. - smoothstep(.00072, .0020, abs(part + .00034))) * close;
+    c *= 1. - vec3(.019, .17, .123) * lips;
+    c *= 1. - vec3(.28, .38, .34) * lipEdge;
+    shade += press * .18;
+    float innerLip = smoothstep(.084, .111, p.z) * (1. - smoothstep(.137, .146, p.z))
+      * (1. - smoothstep(.01, .017, ax)) * (1. - smoothstep(.008, .020, abs(p.y - 1.238)));
+    c *= 1. - vec3(.885,.958,.943) * innerLip;
+    kitHeight += .00028 * lips;
     // Recesses under the nose and at either corner of the mouth.
     vec2 naris = vec2(ax - .0078, p.y - 1.265 - .18 * (ax - .0078)) / vec2(.0031, .00144);
     float nostril = exp(-dot(naris, naris)) * smoothstep(.148, .154, p.z);
-    shade += close * (.43 * nostril + .24 * blob(p, vec3(.021, 1.24, .145), .0042));
-    shade += .35 * skin * blob(p, vec3(.08, 1.285, .041), .013);
+    shade += close * (.43 * nostril + .24 * blob(p, vec3(.022, 1.24, .145), .0044));
+    // Warm concha inside the rolled rim of the ear.
+    float ear = smoothstep(.062, .074, ax) * skin * smoothstep(1.233, 1.264, p.y) * (1. - smoothstep(.066, .077, p.z));
+    vec2 pinna = vec2(p.z - .049 - (p.y - 1.285) * .13, p.y - 1.285) / vec2(.014,.021);
+    float bowl = (1. - smoothstep(.24, .8, length(pinna - vec2(-.03,-.075)))) * ear;
+    float helix = ear * (1. - smoothstep(.06,.25,abs(length(pinna) - .78)));
+    float foldEar = ear * (1. - smoothstep(.04,.19,abs(length(pinna - vec2(.28,-.19)) - .54)));
+    float inner = ear * (1. - smoothstep(.13,.4,length(pinna - vec2(.21,-.133))));
+    shade += ear * .063 + bowl * .187 - .17 * helix - .125 * foldEar;
+    c *= 1. - vec3(.17,.23,.28) * bowl - vec3(.17,.18,.15) * inner;
+    c *= 1. - ear * vec3(.005,.17,.16);
+    kitHeight += .00088 * (helix + .8 * foldEar - bowl);
+    // Shade from the shield, including its cups over the inner eye.
+    shade += .37 * face * smoothstep(1.263,1.29,p.y) * smoothstep(.071,.123,p.z);
+    shade += .24 * skin * blob(p, vec3(.072,1.309,.088),.017);
+    c = mix(c,vec3(.21,.084,.05),eye * (1. - smoothstep(.018,.03,ax)));
     shade += 0.1 * jacket * (1.0 - smoothstep(0.80, 0.86, p.y));
-    c *= 1.0 - min(shade, 0.55);
+    c *= 1.0 - min(shade, 0.61);
     // The player's pair has its own geometry. The other boats get a
     // single painted shield with the same tall nose notch and blue arms.
     #ifndef FITTED_SHADES
@@ -280,14 +371,17 @@ const DETAIL = /* glsl */ `
     #else
     float glasses = 0.;
     #endif
+    ${GLOVES}
     diffuseColor.rgb = c;
 
-    kitSkin = skin;
+    kitSkin = skin * (1. - .63 * press) * (1. - innerLip);
     kitSheen = 0.55 * cloth + 0.3 * jacket + 0.35 * cap;
     kitRough = 0.97 * cloth + 0.72 * jacket + 0.80 * straps + 0.92 * cap + 0.70 * boot + (0.66 + 0.10 * mottle) * skin + 0.8 * hair + 0.2 * eye;
     kitRough = mix(mix(kitRough, 0.9, hem), 0.32, max(buckle, tape));
     kitRough = mix(clamp(kitRough, 0.2, 0.95), 0.12, glasses);
-    kitSkin *= 1.0 - glasses;
+    kitSkin *= (1. - glasses) * (1. - glove);
+    kitSheen += .31 * glove;
+    kitRough = mix(kitRough, .86, glove);
   }
 `;
 
@@ -322,7 +416,7 @@ const LIGHT = /* glsl */ `
   {
     float rim = pow(1.0 - saturate(dot(normal, geometryViewDir)), 3.0);
     reflectedLight.indirectDiffuse *= 1.0 + kitSheen * rim * 1.3;
-    reflectedLight.indirectDiffuse += kitSkin * rim * 0.03 * vec3(1.0, 0.75, 0.6);
+    reflectedLight.indirectDiffuse += kitSkin * rim * 0.019 * vec3(1.0, 0.75, 0.6);
   }
 `;
 
@@ -346,11 +440,20 @@ export function dressSailor(material: MeshStandardMaterial, ids: Texture, jacket
       // A slight smile. Raise the corners of the mouth and the cheek above each
       // corner together, leaving the nose and chin in the original pose.
       if (position.y > 1.20 && position.y < 1.312 && position.z > .09) {
-        vec3 delta = (vec3(abs(position.x), position.yz) - vec3(.024, 1.243, .143)) / vec3(.015, .021, .023);
+        vec3 delta = (vec3(abs(position.x), position.yz) - vec3(.025, 1.243, .143)) / vec3(.0158, .021, .023);
+        // Bring the lower lip up to the upper lip as the mouth closes.
+        float lip = (1. - smoothstep(.0015, .005, abs(position.y - 1.238)))
+          * smoothstep(.139, .148, position.z) * (1. - smoothstep(.012, .019, abs(position.x)));
+        transformed.y += lip * (.00119 * smoothstep(.0, .81, normal.y) - .00028);
+        transformed.z += lip * .00075 * smoothstep(.04, .77, normal.y);
         float smile = exp(-dot(delta, delta));
-        transformed.y += .0105 * smile;
-        transformed.x += .003 * sign(position.x) * smile;
-        transformed.z -= .002 * smile + .002 * blob(position, vec3(0., 1.25, .156), .016);
+        delta.x = (abs(position.x) + .025) / .0158;
+        smile += exp(-dot(delta, delta));
+        smile *= 1. + 4.8 * position.x;
+        transformed.y += 0.0094 * smile;
+        transformed.x += .0038 * smoothstep(.0,.013,abs(position.x)) * sign(position.x) * smile;
+        transformed.z += .0026 * blob(position, vec3(.045, 1.268, .131), .021);
+        transformed.z -= .0037 * smile + .002 * blob(position, vec3(0., 1.25, .156), .016);
       }
       // Clothes stand off the body unevenly, so limbs and trunk are not turned on a lathe. Not the hands, face or feet,
       // and not on a sailor too far off for it to show, whose vertices are spared the sums.

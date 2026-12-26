@@ -190,9 +190,9 @@ describe("sail cloth", () => {
   });
 
   it("flogs when eased too far and keeps a steady leech when drawing", () => {
-    const travel = (change: Partial<Boat>) => {
+    const travel = (change: Partial<Boat>, row = ROWS / 2) => {
       const { sail, boat, time } = settledSail(change);
-      const leech = (ROWS / 2) * (COLUMNS + 1) + COLUMNS;
+      const leech = row * (COLUMNS + 1) + COLUMNS;
       const position = sail.mesh.geometry.attributes.position;
       let low = Infinity;
       let high = -Infinity;
@@ -203,7 +203,12 @@ describe("sail cloth", () => {
       }
       return high - low;
     };
-    expect(travel({ boom: 0.9, trimState: "flapping", drive: 0.05, sheetLoad: 0.02 })).toBeGreaterThan(0.08);
+    const loose: Partial<Boat> = { boom: 0.9, trimState: "flapping", drive: 0.05, sheetLoad: 0.02 };
+    const swing = travel(loose);
+    expect(swing).toBeGreaterThan(0.08);
+    expect(travel(loose, 0)).toBeLessThan(0.001);
+    expect(travel(loose, ROWS)).toBeLessThan(0.001);
+    expect(travel(loose, ROWS - 1)).toBeLessThan(swing * 0.25);
     expect(travel({ boom: 0.4, trimState: "drawing" })).toBeLessThan(0.02);
   });
 

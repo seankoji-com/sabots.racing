@@ -347,8 +347,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     texture: sailArt,
     opaqueNumbers: fleet?.livery.rig?.cloth === "black",
     sightline: options.player || options.seeThrough ? undefined : playerAt.place,
-    columns: high ? (detailed ? 14 : 10) : 6,
-    rows: high ? (detailed ? 26 : 18) : 10,
+    columns: high ? (detailed ? 24 : 18) : 10,
+    rows: high ? (detailed ? 46 : 34) : 20,
     telltales: detailed ? "sim" : "none",
     creases: high,
   });
@@ -402,7 +402,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // Keep the binding, embroidered cap and fitted shield together even on
   // the light setting. Only the boat we sail needs that close-up there.
   const fitted = options.player && !options.seeThrough;
-  const clothing = { seeThrough: options.seeThrough, dress, detail: high || fitted, shades: fitted };
+  const clothing = { seeThrough: options.seeThrough, dress, detail: high || fitted, shades: fitted, close: high && fitted };
   const sailor = new Sailor(kit, {
     ...clothing, phase: serial * 2.3,
     seat: twoUp ? "helm-two-up" : "helm", kitKey: fleet ? key + ":helm" : undefined,

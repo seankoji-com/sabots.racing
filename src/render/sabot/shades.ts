@@ -63,17 +63,20 @@ function sportsFrame() {
   });
   rail(edge(1, 1, .5), 40, 2.15);
   rail(edge(.178, 0, -.9), 20, 2.05);
+  // The nosepiece is one continuous pad behind the painted bridge.
+  rail(edge(.111, 0, -2.45).map(p => p.setZ(p.z - 4)), 16, 2.45, RUBBER);
   for (const side of [-1, 1]) {
     const p = (x: number, y: number, z: number) => new Vector3(x * side, y, z);
     // Tapering split temples with a slot at the hinge and a soft ear grip.
     const hinge = curve(side, 1);
     rail([curve(side * .7, 1), hinge, p(80, 1318, 104), p(83, 1316, 77),
-      p(83, 1311, 50), p(82, 1301, 22), p(80, 1298, 14)], 24, 2.55);
+      p(88, 1314, 54), p(89.5, 1313, 43), p(84, 1308, 32), p(78, 1299, 23)], 28, 2.55);
     rail([curve(side * .994, .55), p(79, 1306, 112), p(82, 1308, 94),
-      p(83, 1313, 79), p(83, 1312, 61)], 14, 2.42);
+      p(83, 1313.5, 79), p(85, 1313, 64)], 14, 2.42);
     rail([p(77, 1307, 119), p(79, 1312, 115), p(80, 1317, 106)], 6, 2.8);
-    rail([p(83, 1312, 74), p(82, 1308, 46), p(80, 1297, 15)], 12, 2.32, RUBBER);
-    rail([curve(.105 * side, 0), p(10, 1297, 163), p(13, 1289, 158)], 8, 2.5, RUBBER);
+    rail([p(84, 1313, 72), p(87, 1311.2, 55), p(88, 1310.6, 44),
+      p(84, 1306, 33), p(77, 1297, 22), p(73, 1293, 18)], 18, 2.35, RUBBER);
+    rail([p(8, 1300, 164), p(10, 1297, 163), p(13, 1289, 158)], 8, 2.48, RUBBER);
   }
   const geometry = mergeGeometries(parts)!;
   for (const part of parts) part.dispose();
