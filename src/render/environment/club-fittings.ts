@@ -2,6 +2,7 @@
 // shade that would cost something per pixel (the sky in the glass, shadow under the eaves, a wet foot on the ramp) is
 // painted into the vertex colours instead, and everything goes into the clubhouse's one mesh.
 import { BufferGeometry, Color, Float32BufferAttribute, Matrix4, TorusGeometry, TubeGeometry, CatmullRomCurve3, Vector2, Vector3 } from "three";
+import { clubCloth, type ClubRig } from "../craft/club-fleet";
 import { smoothstep } from "../sabot/dims";
 import type { MeshBuilder } from "./build";
 import { hash } from "./data";
@@ -277,7 +278,21 @@ export type Floor = (across: number, along: number) => Vector3;
  * Weathered boards laid across a floor with a shadow gap between each: every board silvered or browned on its own,
  * some butted from two lengths, the ends showing. `count` boards run along the floor's length.
  */
-export function boards(paint: Paint, floor: Floor, count: number, seed: number, thick = 0.05) {
+export function boards(paint: Paint, floor: Floor, count: number, seed: number, boats: Matrix4[] = []) {
+  const thick = .05;
+  // The hull shades several planks. Close to each trolley wheel less sky reaches the boards.
+  // Bake this once in each boat's own frame, keeping the planking visible through the shade.
+  const local = boats.map(place => place.clone().invert()), point = new Vector3();
+  const light = (p: Vector3) => {
+    let amount = 1;
+    for (const matrix of local) {
+      const { x, z } = point.copy(p).applyMatrix4(matrix);
+      const hull = (x / .71) ** 2 + (z / 1.26) ** 4;
+      const wheel = ((Math.abs(x) - .69) / .21) ** 2 + ((z - .12) / .26) ** 2;
+      amount *= (1 - .68 * Math.exp(-hull)) * (1 - .82 * Math.exp(-wheel));
+    }
+    return amount;
+  };
   const palette = [0x9a978c, 0xa8a59a, 0x8d877a, 0x99917f, 0xb0ada3, 0x857a69];
   const down = new Vector3(0, -thick, 0), under = new Vector3(0, -thick * 0.7, 0);
   // The dark under the boards shows through the gaps.
@@ -288,8 +303,13 @@ export function boards(paint: Paint, floor: Floor, count: number, seed: number, 
     lengths.forEach(([from, to], k) => {
       const base = palette[Math.floor(hash(i * 3 + k, seed) * palette.length)];
       const by = 0.94 + 0.12 * hash(seed + k, i * 7);
-      const p = [floor(from, a), floor(to, a), floor(to, b), floor(from, b)];
-      paint.quad(p, [tone(base, by), tone(base, by * 0.93), tone(base, by * 0.9), tone(base, by * 1.03)]);
+      const n = boats.length ? Math.ceil(floor(from, a).distanceTo(floor(to, a)) / .21) : 1;
+      for (let j = 0; j < n; j++) {
+        const lo = from + (to - from) * j / n, hi = from + (to - from) * (j + 1) / n;
+        const p = [floor(lo, a), floor(hi, a), floor(hi, b), floor(lo, b)];
+        const grain = [1 - .07 * j / n, 1 - .07 * (j + 1) / n, 1.03 - .13 * (j + 1) / n, 1.03 - .13 * j / n];
+        paint.quad(p, p.map((at, i) => tone(base, by * grain[i] * light(at))));
+      }
     });
     for (const u of [0, 1]) {
       const p = floor(u, a), q = floor(u, b);
@@ -356,20 +376,19 @@ export function bollard(builder: MeshBuilder, at: Vector3) {
   builder.cylinder(at.clone().setY(at.y + 0.26), 0.11, 0.07, 0x34393d, 8, 0.075, 0x5d6468);
 }
 
-/** Where a sail hangs: its own rig plan, in the frame of the boat it is set on. */
-export interface Rig {
-  mastZ: number;
-  boom: number;
-  luff: number;
-  chord(v: number): number;
-}
-
-const SEGMENTS: Record<string, string> = {
-  0: "abcdef", 1: "bc", 2: "abged", 3: "abgcd", 4: "fgbc", 5: "afgcd", 6: "afgedc", 7: "abc", 8: "abcdefg", 9: "abfgcd",
-};
-/** Each stroke of a sail number, in a box one wide and two high: left, bottom, right, top. */
-const STROKES: Record<string, [number, number, number, number]> = {
-  a: [0, 1.78, 1, 2], b: [0.76, 1, 1, 2], c: [0.76, 0, 1, 1], d: [0, 0, 1, 0.22], e: [0, 0, 0.24, 1], f: [0, 1, 0.24, 2], g: [0, 0.89, 1, 1.11],
+// Centre lines of the cloth numerals, in tenths of a digit width. A fixed stroke width on the
+// sail keeps the tops as wide as the feet even where the cloth narrows towards the head.
+const DIGITS: Record<string, [number, number][]> = {
+  0: [[5, 0], [2, .7], [.3, 3], [0, 6], [0, 11], [.4, 14], [2, 16.3], [5, 17], [8, 16.3], [9.6, 14], [10, 11], [10, 6], [9.7, 3], [8, .7], [5, 0]],
+  1: [[1, 4], [5.5, 0], [5.5, 18]],
+  2: [[0, 4.7], [.6, 2.3], [2.4, .6], [5, 0], [8, .6], [9.6, 2.5], [10, 5], [9.2, 7], [7.8, 8.7], [.5, 15.3], [0, 17], [10.8, 17]],
+  3: [[0, 3.9], [.9, 1.5], [3, .3], [5, 0], [8, .6], [9.2, 2.3], [9.4, 5], [8, 7.4], [4, 8.3], [8, 8.8], [10, 11.3], [9.7, 14], [8, 16.2], [5, 17], [2, 16.5], [.4, 15], [0, 13]],
+  4: [[7.7, 18], [7.7, 0], [.2, 11.3], [.2, 12.1], [11.6, 12.1]],
+  5: [[9.8, 0], [1.8, 0], [.7, 8], [3.4, 6.6], [6, 6.4], [8.6, 7.6], [10, 10], [10, 13], [9, 15], [7, 16.6], [4, 17], [1.1, 15.7], [0, 13]],
+  6: [[9.5, 3.9], [8.5, 1.5], [6, 0], [3, .6], [1, 2.5], [0, 6], [0, 12.3], [1.3, 15.5], [4, 17], [7, 16.7], [9.4, 15], [10, 11], [9, 8.4], [6.6, 7], [3.7, 7], [1.2, 8.4], [0, 11]],
+  7: [[-.8, 0], [10, 0], [5.3, 8], [3.4, 13], [2.4, 18]],
+  8: [[5, 8], [1.9, 7.2], [.7, 5], [.8, 2.6], [2.4, .5], [5, 0], [7.6, .5], [9.2, 2.6], [9.3, 5], [8, 7.2], [5, 8], [1.6, 9.2], [0, 11.6], [.4, 14.5], [2.3, 16.5], [5, 17], [7.7, 16.5], [9.6, 14.5], [10, 11.6], [8.4, 9.2], [5, 8]],
+  9: [[.5, 13], [1.7, 15.6], [4, 17], [7, 16.5], [9, 14.5], [10, 11], [10, 5], [8.7, 1.6], [6, 0], [3, .3], [.6, 2], [0, 6], [1, 8.6], [3.4, 10], [6.3, 10], [8.8, 8.6], [10, 6]],
 };
 
 /**
@@ -377,16 +396,10 @@ const STROKES: Record<string, [number, number, number, number]> = {
  * panel seams, battens, window and number. `band` paints the head panel.
  */
 export function sail(
-  paint: Paint, place: Matrix4, rig: Rig, cloth: number, band: number, number: string, seed: number, fine = true,
+  paint: Paint, place: Matrix4, rig: ClubRig, cloth: number, band: number, number: string, seed: number, fine = true,
 ) {
-  const ROWS = fine ? 16 : 7, COLUMNS = fine ? 8 : 4;
-  const at = (u: number, up: number) => {
-    const chord = rig.chord(up);
-    const belly = 0.17 * chord * Math.sin(Math.PI * u ** 0.62) * (1 - 0.35 * up);
-    const crease = 0.014 * Math.sin(up * 31 + u * 6 + seed) * Math.max(0, 1 - u * 3);
-    // The boom is eased a little to starboard and the head twists further off than that.
-    return new Vector3(0.17 * u * (1 - up) + belly + crease + 0.22 * u * up * up, rig.boom + 0.02 + rig.luff * up + 0.03 * u * (1 - up), rig.mastZ + 0.025 + chord * u);
-  };
+  const ROWS = fine ? 20 : 12, COLUMNS = fine ? 12 : 6;
+  const at = (u: number, up: number) => new Vector3(...clubCloth(rig, u, up, seed));
   const facing = (u: number, up: number) => {
     const du = at(Math.min(1, u + 0.02), up).sub(at(Math.max(0, u - 0.02), up));
     const dv = at(u, Math.min(1, up + 0.02)).sub(at(u, Math.max(0, up - 0.02)));
@@ -395,45 +408,79 @@ export function sail(
   const turn = new Matrix4().extractRotation(place);
   const set = (u: number, up: number, lift = 0) => at(u, up).addScaledVector(facing(u, up), lift).applyMatrix4(place);
   const normal = (u: number, up: number) => facing(u, up).applyMatrix4(turn);
-  const patch = (u0: number, u1: number, v0: number, v1: number, hex: number, lift: number, shade = 1) => {
-    const corners: [number, number][] = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-    // Cloth is brighter where it curves to the wind and dimmer toward the leech and the boom.
+  type UV = [number, number];
+  const panel = (corners: UV[], hex: number, lift: number, shade = 1) => {
+    // Cloth is brighter where it curves to the wind and dimmer toward the leech and boom.
     paint.quad(
       corners.map(([u, v]) => set(u, v, lift)),
       corners.map(([u, v]) => tone(hex, shade * (0.82 + 0.26 * Math.sin(Math.PI * Math.min(1, u * 0.8 + 0.12))) * (0.86 + 0.16 * smoothstep(0, 0.3, v)))),
       corners.map(([u, v]) => normal(u, v)),
     );
   };
+  const patch = (u: number, end: number, v: number, top: number, hex: number, lift: number, shade = 1) =>
+    panel([[u, v], [end, v], [end, top], [u, top]], hex, lift, shade);
   for (let j = 0; j < ROWS; j++) {
     const v0 = j / ROWS, v1 = (j + 1) / ROWS, panelTone = 0.95 + 0.08 * hash(Math.floor(j / 3), seed);
-    for (let i = 0; i < COLUMNS; i++) patch(i / COLUMNS, (i + 1) / COLUMNS, v0, v1, v0 >= 0.72 ? band : cloth, 0, panelTone);
-  }
-  if (!fine) return;
-  for (const side of [-1, 1]) {
-    const lift = 0.006 * side;
-    // Luff sleeve round the mast, leech tape, foot rope and the panel seams.
-    for (let j = 0; j < 8; j++) {
-      patch(0, 0.055, j / 8, (j + 1) / 8, 0xb9bec2, lift, 0.9);
-      patch(0.975, 1, j / 8, (j + 1) / 8, 0x8f969c, lift);
-    }
     for (let i = 0; i < COLUMNS; i++) {
-      patch(i / COLUMNS, (i + 1) / COLUMNS, 0, 0.012, 0x8f969c, lift);
-      for (const v of [0.24, 0.48, 0.72]) patch(i / COLUMNS, (i + 1) / COLUMNS, v, v + 0.004, 0xbcc1c3, lift);
+      // The window is a panel in the cloth. A second, flatter surface can poke through its belly.
+      const u = i / COLUMNS;
+      const window = v0 >= .08 && v1 <= .2 && u >= .25 && u < .67;
+      patch(u, (i + 1) / COLUMNS, v0, v1, window ? 0x90a9b3 : v0 >= .75 ? band : cloth, 0, panelTone);
     }
-    // Battens, running in from the leech.
-    for (const v of [0.18, 0.4, 0.62, 0.83]) {
-      for (let i = 0; i < 3; i++) patch(0.56 + i * 0.147, 0.56 + (i + 1) * 0.147, v - 0.035 * (1 - i / 3), v - 0.035 * (1 - (i + 1) / 3) + 0.009, 0xa3aaae, lift * 1.4);
+  }
+
+  for (const side of [-1, 1]) {
+    const lift = .006 * side;
+    if (fine) {
+      // Luff sleeve round the mast, leech tape, foot rope and panel seams.
+      for (let j = 0; j < ROWS; j++) {
+        const v = j / ROWS, top = (j + 1) / ROWS;
+        patch(0, .039, v, top, 0xb9bec2, lift, .9);
+        patch(.98, 1, v, top, 0x8f969c, lift);
+      }
+      for (let i = 0; i < COLUMNS; i++) {
+        patch(i / COLUMNS, (i + 1) / COLUMNS, 0, .012, 0x8f969c, lift);
+        for (const v of [.22, .41, .64, .75]) patch(i / COLUMNS, (i + 1) / COLUMNS, v, v + .004, 0xbcc1c3, lift);
+      }
     }
-    // Window, then the number: reading forward to aft on each side.
-    for (let i = 0; i < 3; i++) patch(0.3 + i * 0.14, 0.3 + (i + 1) * 0.14, 0.09, 0.18, 0x93aab4, lift * 1.2);
-    const wide = 0.125, gap = 0.035;
+    // A batten runs in one straight pocket from the leech. Only the top one reaches the mast.
+    for (const v of [.27, .47, .78]) {
+      const from = v > .7 ? .045 : .53, strips = fine ? 6 : 3;
+      const edge = (i: number, top: number): UV => [from + (.99 - from) * i / strips, v - .021 * (1 - i / strips) + top];
+      for (let i = 0; i < strips; i++) {
+        panel([edge(i, 0), edge(i + 1, 0), edge(i + 1, .012), edge(i, .012)], v > .7 ? 0xd8d9ce : 0xb3b8b9, lift * 1.55);
+      }
+    }
+    // The little clog above the top batten distinguishes the Sabots from the skiffs.
+    if (rig.luff < 3.5) {
+      const ink = band === cloth ? 0x193364 : 0xf7f4e6;
+      const edge = [[.13, .851, .844], [.2, .854, .84], [.32, .853, .839], [.43, .862, .839],
+        [.56, .865, .84], [.64, .858, .844]] as const;
+      for (let i = 1; i < edge.length; i++) {
+        const [u, top, low] = edge[i - 1], [x, high, base] = edge[i];
+        panel([[u, low], [x, base], [x, high], [u, top]], ink, lift * 1.3);
+      }
+    }
+    // Set the stroke in the cloth's coordinates before bending it round the belly.
+    // Fit a complete line at its narrowest point, allowing for overhanging strokes such as the 7.
+    const size = .86 * rig.chord(.61) / (number.length * 15.1);
     [...number].forEach((digit, n) => {
-      for (const stroke of SEGMENTS[digit]) {
-        const [l, b, r, t] = STROKES[stroke];
-        const slot = side > 0 ? number.length - 1 - n : n;
-        const x = (k: number) => 0.14 + slot * (wide + gap) + wide * (side > 0 ? 1 - k : k);
-        const [u0, u1] = [x(l), x(r)].sort((p, q) => p - q);
-        patch(u0, u1, 0.47 + b * 0.07, 0.47 + t * 0.07, 0x1b2430, lift * 1.8);
+      const mark = (x: number, y: number): UV => {
+        const v = .61 - size * y / rig.luff;
+        return [.485 - side * size * (x - 5 + 15.1 * (n - (number.length - 1) * .5)) / rig.chord(v), v];
+      };
+      const path = DIGITS[digit];
+      let previous: UV[] | undefined;
+      for (let i = 0; i < path.length; i++) {
+        const [x, y] = path[i];
+        const [ax, ay] = path[Math.max(0, i - 1)], [bx, by] = path[Math.min(path.length - 1, i + 1)];
+        const left = new Vector2(x - ax, y - ay).normalize(), right = new Vector2(bx - x, by - y).normalize();
+        const tangent = left.clone().add(right).normalize();
+        const scale = 1.09 / Math.max(.63, tangent.dot(i ? left : right));
+        const dx = -scale * tangent.y, dy = scale * tangent.x;
+        const next = [mark(x + dx, y + dy), mark(x - dx, y - dy)];
+        if (previous) panel([previous[0], next[0], next[1], previous[1]], 0x192230, lift * (fine ? 1.8 : 2.7));
+        previous = next;
       }
     });
   }

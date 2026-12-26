@@ -25,6 +25,25 @@ export function rigPlan(skiff: boolean) {
     : { mastZ: MAST_Z, boom: LIFT + BOOM_Y, luff: SAIL.luff, chord: sailChord };
 }
 
+export type ClubRig = ReturnType<typeof rigPlan>;
+
+/** The clew pulls along the boom. The whole foot lies in the track just above its centreline. */
+export function clubBoom(rig: ClubRig, distance: number): Point {
+  return [Math.sin(.09) * distance, rig.boom + .017 * distance / rig.chord(0), rig.mastZ + Math.cos(.09) * distance];
+}
+
+/** The lower edge is held by the spar, the luff follows the mast and the head twists off. */
+export function clubCloth(rig: ClubRig, u: number, up: number, seed = 0): Point {
+  const chord = rig.chord(up), twist = .09 + .27 * up;
+  const belly = .115 * chord * Math.sin(Math.PI * u ** .68) * (1 - .35 * up) * smoothstep(0, .19, up);
+  const crease = .009 * Math.sin(up * 31 + u * 6 + seed) * Math.max(0, 1 - u * 3) * Math.sin(Math.PI * up);
+  const [x, y, z] = clubBoom(rig, .017);
+  return [
+    x + Math.sin(twist) * chord * u + belly + crease, y + .016 + rig.luff * up + .017 * u * (1 - up),
+    z + .045 * up ** 3 + Math.cos(twist) * chord * u,
+  ];
+}
+
 /** The Sabot's own sections, coarsely: a pram bow, rockered bottom and hard chine. */
 function sabotHull(b: Bucket, fine: boolean) {
   const along = fine ? 12 : 7, y = LIFT;
@@ -156,17 +175,16 @@ export function dinghy(sail: readonly number[], skiff: boolean, fine = true): Bu
   const foot = LIFT - 0.05, head = rig.boom + rig.luff + 0.08, length = rig.chord(0);
   rod(b, ALLOY, 0.026, [0, foot, rig.mastZ], [0, rig.boom + rig.luff * 0.6, rig.mastZ + 0.01], 6);
   rod(b, ALLOY, 0.017, [0, rig.boom + rig.luff * 0.6, rig.mastZ + 0.01], [0, head, rig.mastZ + 0.05], 5);
-  rod(b, ALLOY, 0.022, [0, rig.boom - 0.035, rig.mastZ], [0.17, rig.boom - 0.02, rig.mastZ + length + 0.06], 6);
+  rod(b, ALLOY, .022, clubBoom(rig, 0), clubBoom(rig, length + .06), fine ? 10 : 6);
   if (fine) {
     // Vang, mainsheet down to the floor and a cleat on the bow.
-    rod(b, 0xd8d2c2, 0.007, [0, LIFT + 0.2, rig.mastZ + 0.04], [0.05, rig.boom - 0.05, rig.mastZ + 0.5], 4);
-    rod(b, 0xd8d2c2, 0.008, [0.13, rig.boom - 0.04, rig.mastZ + length * 0.82], [0, LIFT + 0.08, rig.mastZ + length * 0.72], 4);
+    rod(b, 0xd8d2c2, 0.007, [0, LIFT + 0.2, rig.mastZ + 0.04], clubBoom(rig, .5), 4);
+    rod(b, 0xd8d2c2, 0.008, clubBoom(rig, length * .82), [0, LIFT + 0.08, rig.mastZ + length * 0.72], 4);
     cleat(b, ALLOY, [0, LIFT + (skiff ? 0.49 : 0.41), skiff ? -1.6 : -1.06], 0.05);
   }
   sail.forEach((colour, i) => {
     sheet(b, colour, 6, Math.max(2, Math.round(8 / sail.length)), (u, v) => {
-      const up = (i + v) / sail.length, chord = rig.chord(up);
-      return [0.17 * u * (1 - up) + 0.12 * chord * Math.sin(Math.PI * u ** 0.75) * (1 - 0.5 * up), rig.boom + rig.luff * up, rig.mastZ + 0.03 + chord * u];
+      return clubCloth(rig, u, (i + v) / sail.length);
     });
   });
   return b.build();

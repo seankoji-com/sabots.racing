@@ -1,7 +1,9 @@
 // The powerboats, the rowing quads and the club's boats (src/render/craft).
-import { Box3, type BufferGeometry, Group, InstancedMesh, Matrix4, Mesh, Scene, Vector3 } from "three";
+import { Box3, type BufferGeometry, Group, InstancedMesh, Line3, Matrix4, Mesh, Scene, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { cabinLaunch, dinghy, supportRib } from "../src/render/craft/club-fleet";
+import { cabinLaunch, clubBoom, clubCloth, dinghy, rigPlan, supportRib } from "../src/render/craft/club-fleet";
+import { MeshBuilder } from "../src/render/environment/build";
+import { Paint, sail } from "../src/render/environment/club-fittings";
 import { cruiser } from "../src/render/craft/cruiser";
 import { riverCat } from "../src/render/craft/rivercat";
 import { createSculls } from "../src/render/craft/sculls";
@@ -195,6 +197,27 @@ describe("rowing quads", () => {
     expect(buried).toBeGreaterThan(43);
     expect(feathered).toBeGreaterThan(48);
   });
+
+  it("lets the shaft roll under the fingers without tipping the wrists sideways", () => {
+    const oars = group.getObjectByName("sculling-oars") as InstancedMesh;
+    const hands = group.getObjectByName("sculling-hands") as InstancedMesh;
+    const grip = new Matrix4(), blade = new Matrix4();
+    const shaft = new Vector3(), across = new Vector3();
+    let alignment = 1, lift = 1;
+    for (let i = 0; i < 96; i++) {
+      row(PERIOD * i / 96, true);
+      for (let k = 0; k < hands.count; k++) {
+        hands.getMatrixAt(k, grip);
+        oars.getMatrixAt(k, blade);
+        shaft.setFromMatrixColumn(blade, 0);
+        across.setFromMatrixColumn(grip, 0);
+        alignment = Math.min(alignment, shaft.dot(across));
+        lift = Math.min(lift, grip.elements[5]); // Vertical component of the back of the hand.
+      }
+    }
+    expect(alignment).toBeGreaterThan(.999);
+    expect(lift).toBeGreaterThan(.9);
+  });
 });
 
 it("the club's boats sit on the deck or in the water, bow toward -z, coloured and lit", () => {
@@ -206,6 +229,26 @@ it("the club's boats sit on the deck or in the water, bow toward -z, coloured an
     expect(max.x - min.x).toBeLessThan(2.8);
     expect(model.attributes.color.count).toBe(model.attributes.position.count);
     checkSurface(model);
+  }
+});
+
+it("keeps the racked sails in the boom track and every numeral on finite cloth", () => {
+  for (const skiff of [false, true]) {
+    const rig = rigPlan(skiff);
+    const axis = new Line3(new Vector3(...clubBoom(rig, 0)), new Vector3(...clubBoom(rig, rig.chord(0) + .06)));
+    for (let i = 0; i <= 20; i++) {
+      const foot = new Vector3(...clubCloth(rig, i / 20, 0));
+      const centre = axis.closestPointToPoint(foot, true, new Vector3());
+      expect(foot.distanceTo(centre)).toBeLessThan(.022);
+      expect(foot.y).toBeGreaterThan(centre.y);
+    }
+    // The long crossbar of a 7 used to extend past the mast on the narrower skiff.
+    for (const fine of [true, false]) for (const number of ["7012", "3456", "7897"]) {
+      const paint = new Paint(), builder = new MeshBuilder();
+      sail(paint, new Matrix4(), rig, 0xeeeeee, 0x174b96, number, 33, fine);
+      paint.graftInto(builder);
+      checkSurface(builder.build());
+    }
   }
 });
 
