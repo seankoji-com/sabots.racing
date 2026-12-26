@@ -47,6 +47,35 @@ it("is the same bird at the same time, so a replay sees what the race saw", () =
   expect(gullPose(3, 123.4, centre)).toEqual(gullPose(3, 123.4, centre));
 });
 
+it("folds the wings on recovery without stretching them or flipping the feather normals", () => {
+  const { mesh, update } = createGulls(new Scene());
+  const { position, normal } = mesh.geometry.attributes;
+  const lens = new Vector3(), body = new Vector3(), point = new Vector3();
+  const count = position.count / 6;
+  const previous = Array.from({ length: count }, () => new Vector3());
+  let folded = 1, extended = 0, smallestDot = 1;
+  for (let frame = 0; frame < 180; frame++) {
+    const time = frame / 60, pose = gullPose(0, time, centre);
+    body.set(pose.x, pose.y, -pose.z);
+    update(time, 1 / 60, centre, true, lens);
+    let reach = 0;
+    for (let i = 0; i < count; i++) {
+      reach = Math.max(reach, point.fromBufferAttribute(position, i).distanceTo(body));
+      point.fromBufferAttribute(normal, i);
+      if (frame) smallestDot = Math.min(smallestDot, previous[i].dot(point));
+      previous[i].copy(point);
+    }
+    folded = Math.min(folded, reach);
+    extended = Math.max(extended, reach);
+  }
+  // The tips of the 1.48 m wings also sweep back a little behind the shoulder.
+  expect(extended).toBeGreaterThan(.74);
+  expect(extended).toBeLessThan(.78);
+  expect(folded).toBeLessThan(extended - .06);
+  expect(folded).toBeGreaterThan(.6);
+  expect(smallestDot).toBeGreaterThan(.93);
+});
+
 it("fades the whole bird crossing the lens and brings it back without changing its flight", () => {
   const { mesh, update } = createGulls(new Scene());
   const bird = gullPose(0, 10, centre);

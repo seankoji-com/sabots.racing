@@ -97,7 +97,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const geometry = createWaterGrid(quality, study);
   const chop = createChop(quality, study);
   // How many times its width the sampler follows a pixel along the water.
-  const rippleReach = quality === "high" ? 4 : 1;
+  // Even on the tablet, keep some detail across the short axis of a grazing pixel.
+  const rippleReach = quality === "high" ? 4 : 2;
   const ripple = createRippleTexture(rippleReach);
   const foam = createFoamTexture();
   const wake = createWakeMask(quality);

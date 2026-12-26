@@ -199,10 +199,8 @@ export const waterFragment = /* glsl */ `
     // Ripples in three sizes, each running its own way at its own pace, so they pass through one another as real ones do.
     vec2 stepX = dFdx(p), stepY = dFdy(p);
     vec2 rippled = ripples(p + 7.3, normalize(wind + 0.59 * crosswind), 6.1, 0.86) * mix(.074, .106, smoothstep(12.0, 60.0, distanceToEye));
-    #ifdef HIGH_QUALITY
-      // The longest take over from the mesh's waves where those fade out.
-      rippled += ripples(p - 3.1, normalize(wind - 1.1 * crosswind), 24.0, 1.7) * mix(.023, .064, smoothstep(12.0, 38.0, distanceToEye));
-    #endif
+    // The longest take over from the mesh's waves where those fade out.
+    rippled += ripples(p - 3.1, normalize(wind - 1.1 * crosswind), 24.0, 1.7) * mix(.023, .064, smoothstep(12.0, 38.0, distanceToEye));
     // The short ones, until they are too small to tell apart, and the smallest, that crinkle the waves beside the boat.
     if (distanceToEye < 95.0) {
       rippled += ripplesNear(p, stepX, stepY, normalize(wind - .29 * crosswind), 2.22, .46) * .081 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
@@ -478,10 +476,9 @@ export const waterFragment = /* glsl */ `
     vec2 miss = halfway.xz / halfway.y - lean;
     float spread = 1.5 * rough * rough + 0.0016;
     float glare = exp(-0.5 * dot(miss, miss) / spread) / (6.2832 * spread);
-    #ifdef HIGH_QUALITY
-      // Where a pixel holds many ripples, one of them picked at random stands for the lot: now and then it is the one
-      // that throws the sun at the eye, which is what glitter is. On average it comes to the same light.
-      if (glare > 0.05 && unseen > 0.12) {
+    // Where a pixel holds many ripples, one of them picked at random stands for the lot: now and then it is the one
+    // that throws the sun at the eye, which is what glitter is. On average it comes to the same light.
+    if (glare > 0.05 && unseen > 0.12) {
       // The picture they are picked from is laid larger the further off it is, a power of two at a time, so that one of its
       // texels is always two or three pixels wide: a spark is then a short soft dash, as it is on water, and not a dot.
       float level = log2(max(narrow, 0.002) / 0.0021);
@@ -496,8 +493,7 @@ export const waterFragment = /* glsl */ `
       // Further off more of them share a pixel, and the sparks close up into a shimmer.
       float fine = mix(7.0, 1.8, smoothstep(16.0, 90.0, distanceToEye));
       glare = mix(glare, exp(-0.5 * fine * dot(facet, facet)) * fine / (6.2832 * spread), path * smoothstep(0.12, 0.4, unseen));
-      }
-    #endif
+    }
     float glancing = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(halfway, view)), 5.0);
     colour += sunLight * min(glare * glancing / (4.0 * max(view.y, 0.05) * pow(halfway.y, 4.0)), mix(5.0, 1.3, smoothstep(8.0, 40.0, distanceToEye))) * shadow;
 
