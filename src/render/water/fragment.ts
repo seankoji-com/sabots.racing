@@ -1,4 +1,5 @@
 import { RIDGE, washGLSL } from "./wash";
+import { ENTRY, HALF } from "../craft/pontoons";
 import { gustGLSL } from "./gust-map";
 import { leeGLSL } from "./lee-map";
 import { hullWaveGLSL, HULLS } from "./hull-wave";
@@ -66,8 +67,8 @@ export const waterFragment = /* glsl */ `
   uniform vec2 hullSpan;
   // Metres each has sailed.
   uniform float hullRun[${HULLS}];
-  // The passing powerboat's hull: its length and half its width.
-  uniform vec2 motorHull;
+  // Length, half beam and the offset of a catamaran's two hulls.
+  uniform vec3 motorHull;
   #include <fog_pars_fragment>
 
   // Foam covering the given fraction of the water, as lace that thins out as the amount falls. Further off,
@@ -320,6 +321,35 @@ export const waterFragment = /* glsl */ `
     #ifdef MOTOR
       // A powerboat's ridges are seen by the light on their faces, as every other wave is.
       raised += ${RIDGE} * wash.x;
+      // Pick up each bow separately, before taking the derivatives of
+      // the raised water. The white shoulder falls away along the hull.
+      vec2 motorDelta = p - motor.xy;
+      vec2 abeam = vec2(-motor.w, motor.z);
+      float along = dot(motorDelta, motor.zw);
+      float outboard = dot(motorDelta, abeam);
+      float fromBow = motorHull.x - along;
+      if (along > -1.0 && fromBow > -1.0 && abs(outboard) < motorHull.y + 2.5) {
+        float t = clamp(fromBow / motorHull.x, 0.0, 1.0);
+        float beam = motorHull.y * smoothstep(0.0, 0.5, t);
+        if (motorHull.z > 0.0) {
+          beam = ${HALF} * pow(sin(1.570796 * min(1.0, t / ${ENTRY})), 0.8)
+            * (1.0 - 0.1 * smoothstep(0.75, 1.0, t));
+        }
+        float side = abs(abs(outboard) - motorHull.z);
+        float off = max(side - beam, max(-along, -fromBow));
+        if (off < hullOff) {
+          hullOff = off;
+          lapping = 0.16;
+          course = motor.zw;
+          streamed = vec3(dot(p, course), outboard, along);
+        }
+        float shoulder = smoothstep(-0.4, 1.3, fromBow) * (1.0 - smoothstep(0.12, 0.66, t));
+        float ring = max(off, 0.0);
+        float crest = bump((ring - 0.31 * shoulder + 0.11 * rippled.y) / (0.24 + 0.32 * shoulder));
+        raised += 0.16 * shoulder * crest;
+        float white = 0.72 * exp(-ring * 5.0) + shoulder * (1.05 * crest + 0.36 * exp(-ring * 1.6));
+        churn = max(churn, white * smoothstep(-0.95, 0.0, along));
+      }
     #endif
     // The slope of the raised water, and which way is away from the nearest hull, read off the pixels alongside: that costs
     // nothing, where working each hull's shape out again a little to one side cost more than all the reflections.
@@ -528,26 +558,23 @@ export const waterFragment = /* glsl */ `
     }
     #ifdef MOTOR
     {
-      vec2 delta = p - motor.xy;
-      // The first ridges break as they leave her, and only their tops are white further off.
-      if (wash.x + wash.y > 0.0) {
-      // Torn by the churning under it into patches a metre or two across, with dark water between.
-      vec4 torn = textureLod(rippleMap, vec2(dot(delta, motor.zw) * 0.05 + time * 0.012, dot(delta, vec2(-motor.w, motor.z)) * 0.13), 0.0);
-      float patches = smoothstep(0.30, 0.62, 0.6 * torn.b + 0.4 * torn.a);
-      // The crest spills in one place and not the next, a few metres at a time, and what has spilled lies behind it in rags.
-      float from = length(delta);
-      vec4 spills = textureLod(rippleMap, p * vec2(0.043, 0.057) + 0.17, 0.0);
-      float spilling = mix(1.0, smoothstep(0.40, 0.66, 0.7 * spills.b + 0.3 * torn.b), smoothstep(5.0, 16.0, from));
-      wake += (0.30 + 1.5 * exp(-from / 18.0)) * smoothstep(mix(0.72, 0.36, spilling), 1.0, wash.x) * spilling * (0.30 + 1.0 * patches);
-      wake += wash.y * mix(1.9, 0.35 + 1.5 * patches, smoothstep(2.0, 12.0, length(delta)));
+      float boil = wash.y;
+      if (motorHull.z > 0.0 && along < 0.4 && along > -15.0) {
+        // Two frothing trails spread and meet several metres astern.
+        float nozzle = abs(abs(outboard) - motorHull.z);
+        float jets = (1.0 - smoothstep(0.35, 0.91 - 0.11 * along, nozzle)) * smoothstep(-0.4, 0.08, -along);
+        boil = mix(jets, boil, smoothstep(2.0, 15.0, -along));
       }
-      // White water thrown off her bow and along her sides.
-      float along = dot(delta, motor.zw);
-      if (along > -0.5 && along < motorHull.x + 1.0) {
-        float beside = abs(dot(delta, vec2(-motor.w, motor.z))) - motorHull.y * (1.0 - smoothstep(0.5, 1.0, along / motorHull.x));
-        hullOff = min(hullOff, max(beside, along - motorHull.x));
-        float thrown = 0.25 + 0.95 * (1.0 - clamp(along / motorHull.x, 0.0, 1.0));
-        churn = max(churn, 1.15 * (1.0 - smoothstep(0.35 * thrown, thrown, beside)) * (1.0 - smoothstep(motorHull.x, motorHull.x + 0.5, along)));
+      if (wash.x + boil > 0.0) {
+        // Torn by the churning under it into patches a metre or two across, with dark water between.
+        vec4 torn = textureLod(rippleMap, vec2(along * 0.05 + time * 0.012, outboard * 0.13), 0.0);
+        float patches = smoothstep(0.30, 0.62, 0.6 * torn.b + 0.4 * torn.a);
+        // The crest spills in one place and not the next, a few metres at a time, and what has spilled lies behind it in rags.
+        float from = length(motorDelta);
+        vec4 spills = textureLod(rippleMap, p * vec2(0.043, 0.057) + 0.17, 0.0);
+        float spilling = mix(1.0, smoothstep(0.40, 0.66, 0.7 * spills.b + 0.3 * torn.b), smoothstep(5.0, 16.0, from));
+        wake += (0.30 + 1.5 * exp(-from / 18.0)) * smoothstep(mix(0.72, 0.36, spilling), 1.0, wash.x) * spilling * (0.30 + 1.0 * patches);
+        wake += boil * mix(1.9, 0.35 + 1.5 * patches, smoothstep(2.0, 12.0, from));
       }
     }
     #endif

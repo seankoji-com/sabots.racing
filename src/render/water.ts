@@ -1,6 +1,7 @@
 import { difference, unit, wrap } from "../sim/math";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { passBeam, type Pass } from "../sim/wash";
+import { OFFSET } from "./craft/pontoons";
 import {
   ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter,
   LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, ReplaceStencilOp, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Vector2, Group, type Camera,
@@ -161,7 +162,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     floats: { value: Array.from({ length: FLOATS }, () => new Vector4()) },
     floatSizes: { value: Array.from({ length: FLOATS }, () => new Vector2()) },
     floatSpan: { value: new Vector2() },
-    motorHull: { value: new Vector2(1, 1) },
+    motorHull: { value: new Vector3(1, 1, 0) },
   };
   const patches: PatchState[] = [];
   let lastTime = 0;
@@ -326,7 +327,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       if (pass) {
         const f = unit(pass.heading);
         uniforms.motor.value.set(pass.x - f.x * pass.stern, -pass.z + f.z * pass.stern, f.x, -f.z);
-        uniforms.motorHull.value.set(2 * pass.stern, passBeam(pass));
+        uniforms.motorHull.value.set(2 * pass.stern, passBeam(pass), pass.kind === "RiverCat" ? OFFSET : 0);
       } else uniforms.motor.value.set(0, 0, 0, 0);
       show(true);
       uniforms.windStrength.value = Math.min(1.15, Math.max(0, wind.speed / 9));
@@ -355,7 +356,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
         uniforms.impacts.value[i].set(x, -z, radius, strength);
       }
       hulls.update(frame.boats, camera, time);
-      curls?.update(time);
+      curls?.update(time, pass, camera.position);
       uniforms.leeing.value = !!frame.lees && lees.update(frame.boats, wind.from, camera.position.x, camera.position.z);
       // The nearest few, which are all that are close enough to see where they meet the water.
       const away = (float: { x: number; z: number }) => Math.hypot(float.x - camera.position.x, -float.z - camera.position.z);

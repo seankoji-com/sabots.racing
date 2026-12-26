@@ -5,10 +5,14 @@ import {
   BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, ShaderMaterial, Vector3, type Color, type Scene, type Texture,
 } from "three";
 import { smoothstep } from "../sabot/dims";
+import { unit } from "../../sim/math";
+import type { Pass } from "../../sim/wash";
+import { breadth, OFFSET } from "../craft/pontoons";
 import { bowWave, HULLS, hullWaveGLSL, type createHullWater } from "./hull-wave";
 
 /** Places along the strip, from one quarter round the bow to the other, and up and over it. */
 const ALONG = 45, OVER = 7;
+const STRIP_INDICES = (ALONG - 1) * (OVER - 1) * 6;
 /**
  * The section of the crest: out from its line and up, as shares of its width and height. The water heaps up from the hull,
  * leans out over the top and curls down.
@@ -50,12 +54,13 @@ export function createBowCurls(
   scene: Scene, hulls: ReturnType<typeof createHullWater>, heightAt: (x: number, z: number, time: number) => number,
   look: { foam: Texture; sunDirection: Vector3; sunLight: Color; body: Color },
 ) {
-  const count = HULLS * ALONG * OVER;
+  // Reserve one strip on either side of each of the ferry's two bows.
+  const strips = HULLS + 4, count = strips * ALONG * OVER;
   const position = new BufferAttribute(new Float32Array(count * 3), 3).setUsage(DynamicDrawUsage);
   // Metres along her track, up and over the crest, how white it is and how solid.
   const crest = new BufferAttribute(new Float32Array(count * 4), 4).setUsage(DynamicDrawUsage);
   const index: number[] = [];
-  for (let hull = 0; hull < HULLS; hull++) for (let i = 0; i < ALONG - 1; i++) for (let j = 0; j < OVER - 1; j++) {
+  for (let hull = 0; hull < strips; hull++) for (let i = 0; i < ALONG - 1; i++) for (let j = 0; j < OVER - 1; j++) {
     const a = (hull * ALONG + i) * OVER + j, b = a + OVER;
     index.push(a, b, a + 1, a + 1, b, b + 1);
   }
@@ -123,10 +128,38 @@ export function createBowCurls(
   mesh.renderOrder = 2;
   mesh.userData.noReflect = true;
   scene.add(mesh);
+
+  // The RiverCat cuts two narrow furrows. The water climbs the shoulders
+  // and rolls away down both sides, lower inside the tunnel.
+  function twinBows(pass: Pass, time: number, shown: number) {
+    const f = unit(pass.heading);
+    for (let n = 0; n < 4; n++) {
+      const side = n < 2 ? -1 : 1, way = n % 2 ? 1 : -1;
+      const first = (HULLS + n) * ALONG * OVER;
+      for (let i = 0; i < ALONG; i++) {
+        const u = i / (ALONG - 1), t = 0.018 + 0.42 * u;
+        const ahead = pass.stern * (1 - 2 * t);
+        const track = pass.speed * pass.age + ahead;
+        const lump = lumps(0.5 * track, n * 1.9);
+        const strength = smoothstep(0, 0.105, u) * (1 - smoothstep(0.19, 1, u));
+        const wide = (0.14 + 0.55 * u) * (1 + 0.19 * lump);
+        const out = side * OFFSET + way * (breadth(t) + wide * 0.67);
+        const x = pass.x + f.x * ahead + f.z * out, z = pass.z + f.z * ahead - f.x * out;
+        const level = heightAt(x, z, time);
+        const height = strength * (side === way ? 0.32 : 0.19) * (1 + 0.37 * lump);
+        for (let j = 0; j < OVER; j++) {
+          const [away, up] = SECTION[j], k = first + i * OVER + j;
+          const shift = away * way * wide;
+          position.setXYZ(k, x + f.z * shift, level + up * Math.max(0.06, height), -z + f.x * shift);
+          crest.setXYZW(k, track * 0.76 + n * 0.16, j / (OVER - 1), 1.06 + 0.21 * lump, shown * strength);
+        }
+      }
+    }
+  }
   return {
     mesh,
     /** Call after the hulls' own update. */
-    update(time: number) {
+    update(time: number, pass: Pass | null, eye: Vector3) {
       let any = false;
       for (let hull = 0; hull < HULLS; hull++) {
         const state = hulls.states[hull], place = hulls.places[hull], speed = state.y;
@@ -166,9 +199,17 @@ export function createBowCurls(
           }
         }
       }
-      // Never hidden, only empty: put on the graphics card the first time a boat gathers way, it would cost that frame.
-      geometry.setDrawRange(0, any ? Infinity : 0);
-      if (any) position.needsUpdate = crest.needsUpdate = true;
+      let drawn = any ? HULLS : 0;
+      if (pass?.kind === "RiverCat") {
+        const shown = 1 - smoothstep(42, 74, Math.hypot(pass.x - eye.x, pass.z + eye.z));
+        if (shown > 0) {
+          twinBows(pass, time, shown);
+          drawn = strips;
+        }
+      }
+      // Keep the buffer resident when empty, ready for the first boat to gather way.
+      geometry.setDrawRange(0, drawn * STRIP_INDICES);
+      if (drawn) position.needsUpdate = crest.needsUpdate = true;
     },
     dispose() {
       scene.remove(mesh);

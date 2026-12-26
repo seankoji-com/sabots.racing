@@ -60,7 +60,7 @@ export class Yard {
   readonly screen = new Bucket();
 
   /** Adds the finished boat to `group`, leaving out materials nothing was made of. */
-  launch(group: Group) {
+  launch(group: Group, glassOpacity = 1) {
     const finish = (bucket: Bucket, roughness: number, metalness: number, opacity = 1, mirrored = true, tone = 1) => {
       if (bucket.empty) return;
       const geometry = bucket.build();
@@ -82,7 +82,7 @@ export class Yard {
     finish(this.matt, 0.74, 0);
     finish(this.metal, 0.22, 0.85, 1, false);
     // Glass is a tinted mirror for the sky: the tint is what colours the reflection.
-    finish(this.glass, 0.05, 0.85, 1, true, 7);
+    finish(this.glass, 0.05, 0.85, glassOpacity, true, 7);
     finish(this.screen, 0.06, 0.2, 0.34, false);
   }
 }
@@ -248,9 +248,25 @@ export function roof(b: Bucket, colour: number, plan: Plan, crown: number, squar
   });
 }
 
-/** Windows round a deckhouse: panes of dark glass between posts, at these turns. */
+/** Glaze a deckhouse right through. Leave the posts and the rubber seals
+ * opaque, so neither the opposite bank nor a passenger shows through them. */
 export function windows(yard: Yard, low: Plan, high: Plan, panes: readonly [number, number][], tint = 0x1b2a33, square = 5) {
-  for (const [from, to] of panes) wall(yard.glass, tint, low, high, from, to, 0.012, square, 0.08, 0.92);
+  const ordered = [...panes].sort(([a], [b]) => a - b);
+  const seal = 0x182325, paint = 0xe6e2d2;
+  wall(yard.gloss, paint, low, high, 0, 1, 0, square, 0, 0.065);
+  wall(yard.gloss, paint, low, high, 0, 1, 0, square, 0.935, 1);
+  for (const [i, [from, to]] of ordered.entries()) {
+    const next = ordered[i + 1]?.[0] ?? ordered[0][0] + 1;
+    wall(yard.gloss, paint, low, high, to, next, 0, square, 0.065, 0.935);
+    // The wide corner pillars show their unlit backs through the far glass.
+    if (next - to > 0.019) wall(yard.matt, 0x1d2d2f, low, high, to, next, -0.057, square, 0.06, 0.94);
+    const lip = Math.min(0.0014, 0.045 * (to - from));
+    wall(yard.matt, seal, low, high, from, from + lip, 0, square, 0.065, 0.935);
+    wall(yard.matt, seal, low, high, to - lip, to, 0, square, 0.065, 0.935);
+    wall(yard.matt, seal, low, high, from + lip, to - lip, 0, square, 0.065, 0.11);
+    wall(yard.matt, seal, low, high, from + lip, to - lip, 0, square, 0.89, 0.935);
+    wall(yard.glass, tint, low, high, from + lip, to - lip, 0, square, 0.11, 0.89);
+  }
 }
 
 // ── Fittings ────────────────────────────────────────────────────────────────

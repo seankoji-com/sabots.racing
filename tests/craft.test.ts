@@ -1,5 +1,5 @@
 // The powerboats, the rowing quads and the club's boats (src/render/craft).
-import { Box3, type BufferGeometry, Group, InstancedMesh, Line3, Matrix4, Mesh, Scene, Vector3 } from "three";
+import { Box3, type BufferGeometry, Group, InstancedMesh, Line3, Matrix4, Mesh, Raycaster, Scene, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { cabinLaunch, clubBoom, clubCloth, dinghy, rigPlan, supportRib } from "../src/render/craft/club-fleet";
 import { MeshBuilder } from "../src/render/environment/build";
@@ -86,6 +86,37 @@ it("starts and ends the leap with the whole fish underwater and a splash on each
 });
 
 describe("powerboats", () => {
+  it("leaves the cruiser pilot visible through the side window", () => {
+    const boat = cruiser();
+    boat.updateMatrixWorld();
+    const glass = boat.children.find(part => part instanceof Mesh && part.material.transparent);
+    expect(glass).toBeDefined();
+    for (const side of [-1, 1]) {
+      // A wall behind a pane of tinted glass hides the whole driver.
+      const ray = new Raycaster(new Vector3(side * 5, 1.89, 0.035), new Vector3(-side, 0, 0));
+      const hits = ray.intersectObject(boat);
+      expect(hits.map(hit => hit.object === glass)).toEqual([true, true]);
+    }
+  });
+
+  it("looks through both sides of the RiverCat saloon, past the window posts", () => {
+    const ferry = riverCat();
+    ferry.updateMatrixWorld();
+    const glass = ferry.children.find(part => part instanceof Mesh && part.material.transparent);
+    expect(glass).toBeDefined();
+    // Just over the seat backs, looking from one bank to the other.
+    let open = 0, solid = 0;
+    for (let i = 0; i < 61; i++) {
+      const ray = new Raycaster(new Vector3(5, 2.70, -5.4 + i * 0.18), new Vector3(-1, 0, 0));
+      const hits = ray.intersectObject(ferry);
+      expect(hits.length).toBeGreaterThanOrEqual(2);
+      if (hits[0].object !== glass) solid++;
+      else if (hits.every(hit => hit.object === glass)) open++;
+    }
+    expect(solid).toBeGreaterThan(3);
+    expect(open).toBeGreaterThan(28);
+  });
+
   // Half length and half width are the ones the race runs Sabots down with (traffic in src/sim/wash.ts).
   it.each([
     ["Speedboat", speedboat, 3.5], ["Cruiser", cruiser, 4.5], ["RiverCat", riverCat, 9.5],

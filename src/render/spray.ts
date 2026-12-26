@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Points, ShaderMateri
 import type { Boat } from "../sim/boat";
 import { radians, unit } from "../sim/math";
 import { passBeam, type Pass } from "../sim/wash";
+import { breadth, OFFSET } from "./craft/pontoons";
 import { SPRAY_RENDER_ORDER, windToward, type Quality } from "./frame";
 import type { WaterFrame, WaterView } from "./water";
 import { bowWave } from "./water/hull-wave";
@@ -152,6 +153,7 @@ export function createSpray(
   /** White water off a powerboat: sheets thrown out from either side of her bow, and the boil behind her propellers. */
   function plough(pass: Pass, dt: number, time: number) {
     const f = unit(pass.heading), length = 2 * pass.stern, beam = passBeam(pass);
+    const twin = pass.kind === "RiverCat";
     motorCarry += dt * (quality === "high" ? 760 : 160) * Math.min(1, pass.speed / 8);
     // The sailors' own spray always has room.
     const room = Math.floor(capacity * 0.6) - droplets.length;
@@ -160,18 +162,25 @@ export function createSpray(
     for (let i = 0; i < count; i++) {
       const astern = Math.random() < 0.35;
       const side = Math.random() < 0.5 ? -1 : 1;
-      const along = astern ? -pass.stern - Math.random() * 1.6 : pass.stern - length * (0.06 + 0.42 * Math.random() ** 2);
-      const out = astern ? (Math.random() - 0.5) * 1.6 * beam : side * beam * (0.55 + 0.5 * Math.random());
+      const back = astern ? 1 + Math.random() * 1.6 / length : 0.06 + (twin ? 0.29 : 0.42) * Math.random() ** 2;
+      const along = pass.stern - length * back;
+      // The ferry throws a thin fan off each fine bow and leaves two
+      // propeller boils. Keep the tunnel between the hulls clear.
+      const out = twin
+        ? side * (OFFSET + (astern ? 0.72 * (Math.random() - 0.5) : breadth(back) + 0.12 * Math.random()))
+        : astern ? (Math.random() - 0.5) * 1.6 * beam : side * beam * (0.55 + 0.5 * Math.random());
       // Starboard of a heading (x, z) is (z, −x) with z north.
       const x = pass.x + f.x * along + f.z * out, z = pass.z + f.z * along - f.x * out;
       const forward = pass.speed * (astern ? 0.1 : 0.45 + 0.2 * Math.random());
       const away = astern ? out * 0.5 : side * (1.1 + 1.5 * Math.random());
       droplets.push({
         x, y: heightAt(x, z, time) + 0.05, z: -z,
-        vx: f.x * forward + f.z * away, vy: (astern ? 1.7 : 3.3) * (0.25 + 0.75 * Math.random()), vz: -(f.z * forward - f.x * away),
+        vx: f.x * forward + f.z * away, vy: (astern ? 1.7 : twin ? 2.3 : 3.3) * (0.25 + 0.75 * Math.random()), vz: -(f.z * forward - f.x * away),
         age: 0, life: 0.35 + 0.45 * Math.random(), light: 0.35,
         // Mostly sheets too fine to pick the drops out of, with drops flung clear of them.
-        ...(!astern && Math.random() < 0.5 ? { size: 0.45 + 0.75 * Math.random(), veil: 0.5 } : { size: 0.05 + 0.13 * Math.random() ** 1.5 }),
+        ...(!astern && Math.random() < 0.28
+          ? { size: 0.065 + 0.07 * Math.random(), veil: 0.16 }
+          : { size: 0.017 + 0.044 * Math.random() ** 2 }),
       });
     }
   }

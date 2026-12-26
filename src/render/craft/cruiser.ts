@@ -2,7 +2,7 @@
 import { CylinderGeometry, Group, SphereGeometry, TorusGeometry } from "three";
 import { smoothstep } from "../sabot/dims";
 import { helmsman } from "./helmsman";
-import { band, capping, deck, framed, type Lines, mould, type Plan, pipe, railing, rod, roof, skin, transom, wall, well, Yard } from "./kit";
+import { band, capping, deck, type Lines, mould, type Plan, pipe, type Point, railing, rod, roof, skin, transom, wall, well, windows, Yard } from "./kit";
 
 const IVORY = 0xf1efe7, BLUE = 0x173e6d, BOTTOM = 0x5e2020, GRAPHITE = 0x171c21, STEEL = 0xc3ccd2, TEAK = 0xa87747, CREAM = 0xe4dccb;
 
@@ -40,7 +40,7 @@ export function cruiser() {
   // Portlights in the topsides.
   for (const side of [-1, 1]) for (const t of [0.26, 0.33, 0.4]) {
     const [x, y, z] = skin(lines, side, t, 0.74);
-    yard.glass.add(new SphereGeometry(1, 16, 8).scale(0.03, 0.085, 0.2).translate(x, y, z), 0x16222b);
+    matt.add(new SphereGeometry(1, 16, 8).scale(0.029, 0.085, 0.2).translate(x, y, z), 0x10212b);
     metal.add(new TorusGeometry(1, 0.1, 6, 24).rotateY(Math.PI / 2).scale(0.12, 0.09, 0.21).translate(x + side * 0.012, y, z), STEEL);
   }
 
@@ -53,13 +53,22 @@ export function cruiser() {
   const base = plan(0.98, 1.14, -1.72, 1.62), sill = plan(1.52, 1.12, -1.5, 1.6);
   const head = plan(2.14, 0.98, -0.78, 1.52), eave = plan(2.22, 1.06, -0.98, 1.98), top = plan(2.28, 1.02, -0.92, 1.94);
   wall(gloss, IVORY, base, sill);
-  wall(gloss, IVORY, sill, head);
-  // Recessed windows in alloy frames: the raked screen forward, then the side lights.
-  for (const [from, to] of [
+  // Leave the screen and side lights open to the helmsman at the wheel.
+  roof(matt, 0x34464a, head, 0);
+  const seat: Point = [0.45, 1.22, 0.15];
+  mould(matt, 0x192f38, [0, 1.54, -0.83], [1.62, 0.16, 0.34], 0);
+  mould(matt, TEAK, [0, 1.61, -0.64], [1.61, 0.055, 0.08], 0.012);
+  mould(matt, 0x172c3a, [seat[0], seat[1] + 0.14, seat[2] + 0.2], [0.46, 0.59, 0.09], 0.04, 0.08);
+  // The seated driver's hands are about 30 cm apart.
+  const wheel: Point = [seat[0], seat[1] + 0.28, seat[2] - 0.45];
+  matt.add(new TorusGeometry(0.15, 0.015, 6, 20).rotateX(-0.34).translate(...wheel), GRAPHITE);
+  rod(metal, STEEL, 0.017, [wheel[0] - 0.15, wheel[1], wheel[2]], [wheel[0] + 0.15, wheel[1], wheel[2]], 6);
+  rod(matt, GRAPHITE, 0.032, wheel, [wheel[0], 1.49, -0.71], 8);
+  windows(yard, sill, head, [
     [0.012, 0.105], [0.895, 0.988],
-    [0.128, 0.225], [0.237, 0.32], [0.332, 0.392],
-    [0.775, 0.872], [0.68, 0.763], [0.608, 0.668],
-  ]) framed(yard.glass, metal, 0xdfe4e6, sill, head, from, to);
+    [0.128, 0.193], [0.205, 0.298], [0.31, 0.392],
+    [0.807, 0.872], [0.702, 0.795], [0.608, 0.69],
+  ], 0x0e1a23);
   wall(gloss, IVORY, head, eave);
   wall(gloss, IVORY, eave, top);
   roof(gloss, IVORY, top, 0.07);
@@ -111,7 +120,7 @@ export function cruiser() {
   pipe(metal, STEEL, 0.022, [0, 1.47, -4.5], [0, 1.3, -4.52], [0, 1.18, -4.42]);
   pipe(metal, STEEL, 0.02, [-0.14, 1.24, -4.36], [0, 1.16, -4.44], [0.14, 1.24, -4.36]);
 
-  yard.launch(group);
-  helmsman(group, [0.45, 1.36, 0.15], { cap: BLUE, jacket: 0xf4f2ea, cuffs: BLUE });
+  yard.launch(group, 0.58);
+  helmsman(group, seat, { cap: BLUE, jacket: 0xf4f2ea, cuffs: BLUE });
   return group;
 }
