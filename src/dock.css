@@ -59,7 +59,8 @@ body.docked:not(.choosing) #scene {
 #ladder-open::after { content:"→" / ""; font-size:1.25em; font-weight:400 }
 #club { border:0 }
 #club svg { width:1.07em; stroke-width:1.6 }
-.club-links { display:grid; grid-template-columns:repeat(3,1fr); gap:.48em; margin-top:1.6vh }
+/* One column for each button shown: the iPad app hides "Two players" until a controller wakes. */
+.club-links { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:.48em; margin-top:1.6vh }
 .launch .club-links button {
   justify-content:center; background:#ffffff10; text-align:center;
   font-size:max(15px,.8em); border-radius:var(--radius); border:1px solid var(--line); padding:3px;
