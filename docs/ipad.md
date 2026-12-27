@@ -34,7 +34,7 @@ The iPad app wraps the website's production build with [Capacitor](https://capac
 | 26, or 16.4 to 18 with Stage Manager | The app keeps its scene size and the system scales the picture. |
 | 16.4 to 18 otherwise | Full screen. |
 
-In the iPadOS 27.2 iPad mini simulator, a window could be shrunk to a portrait 402 × 486, despite the orientations. `SceneDelegate.swift` therefore asks for a minimum window of 1050 × 700 points. In the same simulator, with a slightly narrower minimum of 1024 × 700, a window dragged smaller stayed at 1002 × 578 (all the room the desktop had), and with the iPad upright the app filled the screen in landscape. The 1050 × 700 value has not been tried in a simulator. The cost is that the app can't share the mini's screen side by side.
+In the iPadOS 27.2 iPad mini simulator, a window could be shrunk to a portrait 402 × 486, despite the orientations. `SceneDelegate.swift` therefore asks for a minimum window of 1050 × 700 points. With that, in the same simulator, a window dragged smaller stayed at 1002 × 578 (all the room the desktop had), and with the iPad upright the app filled the screen in landscape. A race with the touch controls ran, and came back paused after going to the background. The cost is that the app can't share the mini's screen side by side.
 
 The minimum is a preference, not a guarantee of landscape. A 13-inch iPad set to **More Space** is wide enough held upright for a window taller than it is wide, and Apple says rotation can resize a scene whatever the preference. So the page must work at any shape. `tests/e2e/window-sizes.spec.ts` checks the home screen, Settings, a race with touch controls and the finish card at 1002 × 578, 1133 × 744, 1050 × 1200 and 402 × 486.
 
