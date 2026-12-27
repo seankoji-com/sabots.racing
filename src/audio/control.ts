@@ -21,6 +21,7 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
     muted = localStorage.getItem(muteKey) === "true";
   } catch { /* Private browsing can disable storage. */ }
   let engine: AudioEngine | undefined;
+  let heard = false; // the engine has been running at least once
   let prev = snapshot(race());
   let levels: Partial<Mix["levels"] & { windPan: number }> = {};
   const cues: { tick: number; name: string }[] = [];
@@ -75,6 +76,9 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
     if (engine.context.state !== "running") void engine.context.resume().catch(() => {});
   }
   window.addEventListener("pointerdown", activate, { passive: true });
+  // A controller presses a button with click() alone, which raises no pointer or key event. Where a browser
+  // still wants a real gesture the engine waits suspended, and the next press or key starts it.
+  window.addEventListener("click", activate, { capture: true, passive: true });
   window.addEventListener("keydown", e => {
     if (e.metaKey || e.altKey || e.ctrlKey) return;
     activate();
@@ -104,7 +108,13 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
     },
     /** `rowing` is the scene time the rowing quads are drawn at, or null while they are not on the water. */
     update(camera: Camera, rowing: number | null = null) {
-      if (!engine || document.hidden || engine.context.state !== "running") return;
+      if (!engine || document.hidden) return;
+      if (engine.context.state !== "running") {
+        // Still waiting for the browser to allow sound: what is missed meanwhile must not play later.
+        if (!heard) prev = snapshot(race());
+        return;
+      }
+      heard = true;
       const start = performance.now();
       const state = race();
       right.set(1, 0, 0).applyQuaternion(camera.quaternion);
