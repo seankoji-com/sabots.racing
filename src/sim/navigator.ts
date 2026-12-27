@@ -4,8 +4,8 @@
 // a mark comes a degree nearer the wind or lies dead astern, and a learner who does as it says stalls or sails straight
 // off. So it picks a tack and keeps to it until the turn is done, and picks a way round and keeps to that. It only
 // watches: nothing here moves a boat, and the fleet's pilots (pilot.ts) never ask it.
-import { courseMark, headingTo, nearMark, type Boat } from "./boat";
-import { bearingTo, difference, unit, type Point } from "./math";
+import { courseMark, headingTo, markPoint, nearMark, type Boat } from "./boat";
+import { bearingTo, degrees, difference, distance, unit, type Point } from "./math";
 import { raceGuide, seenFromMark } from "./pilot";
 import type { RaceState } from "./race";
 
@@ -54,11 +54,19 @@ export interface CourseCue {
 }
 
 type Spot = { ahead: number; abeam: number };
-/** Where she passes her mark: level with it and to port, further out the wider she comes in, as she then cuts across. */
-const PASS: Spot = { ahead: -1, abeam: -3 };
-function passing(boat: Boat) {
-  const wide = Math.max(0, -seenFromMark(boat, boat).abeam - 4);
-  return nearMark(courseMark(boat), PASS.ahead, PASS.abeam - Math.min(1.5, 0.25 * wide));
+/** Metres off the buoy she goes round it. */
+const ROOM = 3.4;
+/**
+ * Where to steer to go round her mark with it on her right: along the edge of a circle round it. The same rule brings
+ * her in, past and round, from wherever she is, so the way never jumps from one spot to the next beside the buoy.
+ */
+function passing(boat: Boat): Point {
+  const mark = markPoint(courseMark(boat));
+  const metres = distance(boat.x, boat.z, mark), to = bearingTo(boat.x, boat.z, mark);
+  // Too close already: along the circle, and out from the buoy.
+  const wide = metres > ROOM ? degrees(Math.asin(ROOM / metres)) : 90 + 25 * (ROOM - metres);
+  const way = unit(to - Math.min(130, wide)), run = Math.max(5, Math.sqrt(Math.max(0, metres ** 2 - ROOM ** 2)));
+  return { x: boat.x + way.x * run, z: boat.z + way.z * run };
 }
 
 /** How close to her mark, metres, the straight line between two spots runs, and where. */
@@ -79,12 +87,12 @@ export const goingBack = (boat: Boat) => boat.markMissedTime !== undefined || bo
 function spotBehind(boat: Boat): Spot {
   const approach = headingTo(courseMark(boat));
   const here = seenFromMark(boat, boat);
-  let best: Spot = { ahead: -11, abeam: PASS.abeam }, least = Infinity;
+  let best: Spot = { ahead: -11, abeam: -3 }, least = Infinity;
   for (let swing = -90; swing <= 90; swing += 15) {
     const last = approach + swing;
     if (Math.abs(difference(last, boat.from)) < LAID + 3) continue;
     const run = unit(swing);
-    const spot = { ahead: PASS.ahead - 10 * run.z, abeam: PASS.abeam - 10 * run.x };
+    const spot = { ahead: -1 - 10 * run.z, abeam: -3 - 10 * run.x };
     if (spot.ahead > -5) continue;
     const metres = Math.hypot(spot.ahead - here.ahead, spot.abeam - here.abeam);
     const way = approach + Math.atan2(spot.abeam - here.abeam, spot.ahead - here.ahead) * 180 / Math.PI;
@@ -130,8 +138,7 @@ export function sailorGuide(state: RaceState, nav = state.nav): { target: Point;
     return { target: via ? wide ? nearMark(mark, near.ahead * wide, near.abeam * wide) : nearMark(mark, 0, CLEAR + 2) : nearMark(mark, nav.back.ahead, nav.back.abeam),
       line: "This way" };
   }
-  if (boat.roundStep === 0 && here.ahead < 0 || boat.roundStep === 1 && here.ahead < -1) return { target: passing(boat), line: "Pass here" };
-  return { target: raceGuide(state).target, line: "" };
+  return { target: passing(boat), line: here.ahead < 0 ? "Pass here" : "" };
 }
 
 const sign = (value: number) => value < 0 ? -1 : 1;
