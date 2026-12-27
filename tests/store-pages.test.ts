@@ -15,6 +15,7 @@ describe("App Store pages", () => {
   it("ships a support page with a way to get help", () => {
     const page = readFileSync("public/support.html", "utf8");
     expect(page).toContain("<title>Tom Tom: support</title>");
+    expect(page).toContain('<a href="mailto:tomtom@seankoji.com">tomtom@seankoji.com</a>');
     expect(page).toContain('href="https://github.com/seankoji-com/tom-tom/issues"');
     expect(page).toContain('href="privacy.html"');
   });
