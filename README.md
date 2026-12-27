@@ -22,6 +22,10 @@ Set the GitHub Actions secret `VERCEL_TOKEN` to a token with access to the `tom-
 
 The game sends no custom events, race data or names. The page address and referrer are sent without their query strings. Google also receives browser and device details and the IP address (from which it estimates an approximate location), and sets `_ga` cookies. Google signals and ad personalisation are off. Enhanced measurement is a setting on the GA4 property, not in this code. It was turned off on 23 December 2026, and must stay off to keep to page views only. The tag sends the page view as soon as it reads `js`, so `src/analytics.ts` queues its settings before that. [The privacy page](public/privacy.html) tells players this.
 
+## Windows app
+
+The same build also runs as a Windows program that works offline. [native/README.md](native/README.md) covers building and packaging it.
+
 ## iPad app
 
 The same game also ships as an iPad app through TestFlight. Push a tag such as `ipad-v1.0.0` on a commit in `main` to build and upload it. [docs/ipad.md](docs/ipad.md) covers the one-time Apple setup, releases and local builds.
