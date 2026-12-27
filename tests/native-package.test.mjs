@@ -40,6 +40,9 @@ describe("Windows package", () => {
     for (const bad of [{ machine: 0x14c }, { characteristics: 0x2022 }, { subsystem: 3 }])
       expect(() => checkExecutable(program(bad))).toThrow("AMD64 windowed");
     expect(() => checkExecutable(Buffer.from("\x7fELF"))).toThrow("AMD64 windowed");
+    const wild = program();
+    wild.writeUInt32LE(0xffffffff, 60); // a header offset far past the end of the file
+    expect(() => checkExecutable(wild)).toThrow("AMD64 windowed");
   });
 
   it("stages the game, and only the package layout carries the GDK files", async () => {
@@ -70,6 +73,9 @@ describe("Windows package", () => {
     const staged = join(dir, "out/TomTom/TomTom.exe");
     await expect(stage({ ...input, executable: staged })).rejects.toThrow("the stager empties");
     await expect(stage({ ...input, loader: join(dir, "missing.dll") })).rejects.toThrow("ENOENT");
+    await expect(stage({ ...input, loader: join(dir, "web") })).rejects.toThrow("not a file");
+    await writeFile(join(dir, "out/TomTom/a:b"), "dll"); // a legal name here that looks like a drive
+    await expect(stage({ ...input, loader: join(dir, "out/TomTom/a:b") })).rejects.toThrow("the stager empties");
     await expect(readFile(staged)).resolves.toEqual(program());
   });
 

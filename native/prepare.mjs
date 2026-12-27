@@ -16,7 +16,7 @@ await mkdir(out, { recursive: true });
 let bytes = await readFile(archive).catch(() => null);
 if (!bytes || sha256(bytes) !== SHA256) {
   const url = `https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${VERSION}/microsoft.web.webview2.${VERSION}.nupkg`;
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
   if (!response.ok) throw new Error(`WebView2 SDK download failed: ${response.status}`);
   bytes = Buffer.from(await response.arrayBuffer());
   if (sha256(bytes) !== SHA256) throw new Error(`WebView2 SDK hash mismatch: ${sha256(bytes)}`);

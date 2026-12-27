@@ -2,8 +2,8 @@
 // `layout/` is what the GDK's makepkg packs, `TomTom/` is the plain folder to hand to a friend.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -62,11 +62,14 @@ export async function stage({ executable, loader, licence, web, output, gdk = he
 
   const inventory = {};
   const folders = [[game, [...shared, ['READ ME.txt', join(here, '../READ ME.txt')]]], [layout, packaged]];
-  // Nothing is deleted until every input is present and none sits in a folder about to be emptied.
+  // Nothing is deleted until every input is a file that exists and none sits in a folder about to be emptied.
   for (const [, source] of folders.flatMap(([, files]) => files)) {
-    await access(source);
-    // path.relative ignores letter case on Windows, as its file system does.
-    if ([game, layout].some(directory => !/^(\.\.([\\/]|$)|[\\/]|[A-Za-z]:)/.test(relative(directory, source))))
+    if (!(await stat(source)).isFile()) throw new Error(`Input is not a file: ${source}`);
+    const outside = directory => {
+      const path = relative(directory, source); // ignores letter case on Windows, as its files do
+      return path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path);
+    };
+    if (![game, layout].every(outside))
       throw new Error(`Input is inside a folder the stager empties: ${source}`);
   }
   // Every run starts empty so that no stale file is shipped.
