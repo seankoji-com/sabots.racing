@@ -103,6 +103,7 @@ Press O, or the view button, to watch a lesson from above (heading and wind) or 
 | Steer | ← → | Helm pads |
 | Centre the rudder | Space or C | Centre |
 | Sheet in / ease | ↑ / ↓ | Sheet in / Ease |
+| Look to port or starboard | Hold Q or E, or both for astern | Swipe left or right on the water and hold |
 | Move your weight (balance drills) | W A S D | Fwd / Port / Stbd / Aft |
 | Raise or lower the centreboard (drills) | B | Board |
 | Turn the wind / change its strength (wind lab) | Q E / Z X | Wind ⟲ ⟳ / Lighter, Stronger |

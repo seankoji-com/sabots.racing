@@ -51,8 +51,8 @@ button:disabled{cursor:default}
 button svg{width:1.25em;height:1.25em;stroke:currentColor;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;fill:none}
 :focus-visible{outline:3px solid #1668d8;outline-offset:3px}
 #scene{position:fixed;inset:0;height:100%;width:100%;display:block}
-/* A drag can start on the water before the hidden tiller or rope captures it. */
-body:not(.touch,.docked,.reviewing) #scene{touch-action:pinch-zoom}
+/* A drag on the water looks round, or takes the hidden tiller or rope, so the page must not pan with it. */
+body:not(.docked,.reviewing) #scene{touch-action:pinch-zoom}
 /* The home screen's boat has run out of river and is put back up it: see src/cruise.ts. */
 #scene{transition:opacity .6s}
 #scene.fading{opacity:0}
