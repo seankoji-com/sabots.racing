@@ -57,7 +57,8 @@ import { fadeRaceLine, placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
-import { adaptForNativeApp } from "./native-app";
+import { adaptForNativeApp, inNativeApp } from "./native-app";
+import { loadingScreenDrawn } from "./loading-screen";
 import { startAnalytics } from "./analytics";
 import { createCruise } from "./cruise";
 
@@ -65,6 +66,7 @@ import { createCruise } from "./cruise";
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 
 startAnalytics();
+if (inNativeApp()) await loadingScreenDrawn();
 
 const params = new URLSearchParams(location.search);
 const telemetryEnabled =

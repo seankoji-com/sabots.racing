@@ -6,10 +6,28 @@
   <title>Tom Tom · Lane Cove Sabot Sailing</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M15 3v20H5z' fill='%23eef1f4' stroke='%23246986' stroke-width='1.5'/%3E%3Cpath d='M3 25h26l-3 4H7z' fill='%23e2562b'/%3E%3C/svg%3E">
   <link rel="preload" href="/environment/river-clouds.webp" as="image" crossorigin>
-  <script>if (location.protocol === "capacitor:") document.documentElement.classList.add("app-loading");</script>
+  <script>
+    if (location.protocol === "capacitor:") {
+      const page = document.documentElement.classList;
+      page.add("app-loading");
+      // Says so on the loading screen if the game can't load or start. Once the menu is up nothing shows this.
+      const failed = (event) => { if (event.target === window || event.target.tagName === "SCRIPT") page.add("app-failed"); };
+      addEventListener("error", failed, true);
+      addEventListener("unhandledrejection", failed);
+    }
+  </script>
   <link rel="stylesheet" href="/src/game.css">
 </head>
 <body class="docked">
+  <div id="loading">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M15 3v20H5z" fill="#eef1f4" stroke="#246986" stroke-width=".9"/><path d="M15.6 2v23" stroke="#246986" stroke-width=".9"/><path d="M3 25h26l-3 4H7z" fill="#e2562b"/></svg>
+    <div>
+      <p class="loading-name">Tom Tom</p>
+      <p class="loading-wait" aria-hidden="true">Getting the boat ready…</p>
+      <p role="status"></p>
+      <p role="alert">Sorry, Tom Tom couldn’t start. Close the app and open it again. If that doesn’t help, restart your iPad.</p>
+    </div>
+  </div>
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="sound" viewBox="0 0 32 32"><path d="M3 12h6l8-7v22l-8-7H3z" fill="currentColor"/><path d="M21 11q5 5 0 10m4-14q9 9 0 18" class="waves"/><path d="m22 12 7 8m0-8-7 8" class="muted"/></symbol>

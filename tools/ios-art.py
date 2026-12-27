@@ -52,7 +52,8 @@ def icon(size: int = 1024) -> Image.Image:
     return img
 
 
-def splash(size: int = 2732) -> Image.Image:
+def splash(size: int = 2048) -> Image.Image:
+    """iPadOS shows black instead of a launch screen over 25 MB, counted as width x height x 4 bytes."""
     img = Image.new("RGB", (size, size), SKY_BOTTOM)
     sabot(ImageDraw.Draw(img), size / 2, size / 2, size / 160)
     return img
@@ -60,9 +61,7 @@ def splash(size: int = 2732) -> Image.Image:
 
 def main() -> None:
     icon().save(ASSETS / "AppIcon.appiconset" / "AppIcon-512@2x.png", optimize=True)
-    art = splash()
-    for name in ("splash-2732x2732.png", "splash-2732x2732-1.png", "splash-2732x2732-2.png"):
-        art.save(ASSETS / "Splash.imageset" / name, optimize=True)
+    splash().save(ASSETS / "Splash.imageset" / "splash-2048x2048.png", optimize=True)
 
 
 if __name__ == "__main__":

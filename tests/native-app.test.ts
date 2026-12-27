@@ -62,15 +62,16 @@ describe("iPad app adjustments", () => {
 
     it("holds the menu back from the app's first paint until it is ready", () => {
       const html = readFileSync("index.html", "utf8");
-      const early = html.match(/<script>(.*app-loading.*)<\/script>/)!;
+      const early = html.match(/<script>([^<]*app-loading[^<]*)<\/script>/)!;
       expect(early.index).toBeLessThan(html.indexOf('rel="stylesheet"'));
-      const classesFor = (protocol: string) => {
-        const classes = new Set<string>();
-        new Function("location", "document", early[1])({ protocol }, { documentElement: { classList: classes } });
-        return [...classes];
+      const setUpBy = (protocol: string) => {
+        const classes = new Set<string>(), heard: string[] = [];
+        new Function("location", "document", "addEventListener", early[1])(
+          { protocol }, { documentElement: { classList: classes } }, (type: string) => heard.push(type));
+        return [...classes, ...heard];
       };
-      expect(classesFor("https:")).toEqual([]);
-      expect(classesFor("capacitor:")).toEqual(["app-loading"]);
+      expect(setUpBy("https:")).toEqual([]);
+      expect(setUpBy("capacitor:")).toEqual(["app-loading", "error", "unhandledrejection"]);
       expect([...open("capacitor:").classes]).toEqual(["native-app"]);
       // No browser here to load the page as the app: check that the game hides by this class and ends it.
       expect(readFileSync("src/game.css", "utf8")).toContain(".app-loading :is(#dock,#tools){visibility:hidden}");
