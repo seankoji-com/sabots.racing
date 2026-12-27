@@ -22,13 +22,14 @@ for (const size of SIZES) {
     const usable = async (...selectors: string[]) => {
       for (const selector of selectors) await page.locator(selector).click({ trial: true, timeout: 10_000 });
     };
-    const shot = (screen: string) => page.screenshot({ path: `.artifacts/screens/window-${size.width}x${size.height}-${screen}.png` });
+    // Finishing the animations first, so a dialog that is still fading in shows up.
+    const shot = (screen: string) => page.screenshot({ path: `.artifacts/screens/window-${size.width}x${size.height}-${screen}.png`, animations: "disabled" });
 
     await shot("home");
     await usable("#sail", "#settings", "#speaker");
     await page.locator("#settings").click();
-    await shot("settings");
     await usable("#volume", "#quality-toggle", "#resume");
+    await shot("settings");
     await page.locator("#resume").click();
 
     await startRiver(page);
@@ -53,6 +54,9 @@ for (const size of SIZES) {
     }, coursePoint(startLine.along + 12, 0));
     await expect(page.locator("#result")).toBeVisible({ timeout: 60_000 });
     await shot("finish");
+    // The result and boat names stay clear of the Skip button.
+    const [ribbon, skip] = await Promise.all(["#route-ribbon", "#route-play"].map((s) => page.locator(s).boundingBox()));
+    expect(ribbon!.x + ribbon!.width <= skip!.x || ribbon!.y + ribbon!.height <= skip!.y).toBe(true);
     for (const button of await page.locator("#result button:visible").all()) await button.click({ trial: true });
     expect(await page.locator("#result button:visible").count()).toBeGreaterThan(0);
   });

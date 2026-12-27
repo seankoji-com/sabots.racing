@@ -68,7 +68,7 @@
   #result #skill-stars strong { font-size: 15px; }
 }
 /* A phone on its side: the tabs and buttons stand in a column beside the map, so the map keeps the full height. */
-@media (max-height: 500px) {
+@media (max-height: 500px) and (orientation: landscape) {
   #result > div.card { display: flex; width: min(880px, 98vw); }
   #route { flex: 1; height: calc(100dvh - 26px); }
   #result #route-ribbon .trophy { display: none; }

@@ -21,9 +21,9 @@ describe("iPad window settings", () => {
   });
 
   it("asks for a landscape minimum window, wider than an upright 13-inch iPad as shipped", () => {
-    // Anchored to the start of a line, so a commented-out request doesn't count.
-    const size = read("ios/App/App/SceneDelegate.swift")
-      .match(/^\s*windowScene\.sizeRestrictions\?\.minimumSize = CGSize\(width: (\d+), height: (\d+)\)/m);
+    // Without its comments, so a commented-out request doesn't count.
+    const code = read("ios/App/App/SceneDelegate.swift").replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+    const size = code.match(/windowScene\.sizeRestrictions\?\.minimumSize = CGSize\(width: (\d+), height: (\d+)\)/);
     const [width, height] = [Number(size?.[1]), Number(size?.[2])];
     expect(width).toBeGreaterThan(1032);
     expect(height).toBeLessThanOrEqual(744); // the iPad mini held sideways
