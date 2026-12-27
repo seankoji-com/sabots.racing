@@ -63,7 +63,7 @@ test("on a short screen the next mark leaves the speed and steering cue clear", 
         tag.y >= panel!.y + panel!.height || tag.y + tag.height <= panel!.y).toBeTruthy();
     } else {
       // With no tag the cue says how far, unless it has a tack to ask for.
-      expect(await page.locator("#bearing").textContent()).toMatch(/\d+ m|Tack!/);
+      expect(await page.locator("#bearing").textContent()).toMatch(/\d+ m|Tack /);
     }
   }
 });

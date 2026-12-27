@@ -425,7 +425,7 @@ export function markReminder(boat: Boat) {
 export function missedMark(boat: Boat, goingBack = !!boat.wrongSide) {
   if (boat.markMissedTime === undefined || boat.phase !== 1 || boat.finished || boat.recover > 0) return "";
   const number = boat.leg % boat.course.marks.length + 1;
-  return goingBack ? `You missed buoy ${number}! Go back behind it and try again.`
+  return goingBack ? `You missed buoy ${number}! Go back and keep it on your right.`
     : `Sail past buoy ${number} with it on your right.`;
 }
 

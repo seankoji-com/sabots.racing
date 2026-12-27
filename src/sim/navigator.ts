@@ -129,6 +129,9 @@ function wayBack(boat: Boat, last: Nav | undefined): Spot | undefined {
   return ahead < -5 && lays || ahead < -14 || Math.hypot(ahead - back.ahead, abeam - back.abeam) < 2 ? undefined : back;
 }
 
+/** Metres from the boat at which a sign on the water would only cover her own sail. */
+const AT_HAND = 7;
+
 /** Where the sailor is heading now. `line` is said on the water there. */
 export function sailorGuide(state: RaceState, nav = state.nav): { target: Point; line: string } {
   const { boat } = state;
@@ -140,10 +143,12 @@ export function sailorGuide(state: RaceState, nav = state.nav): { target: Point;
     const wide = near.gap < CLEAR && near.gap > 0.05 ? (CLEAR + 2) / near.gap : 0;
     const past = Math.hypot(near.ahead - here.ahead, near.abeam - here.abeam) < 1;
     const via = near.gap < CLEAR && !past;
-    return { target: via ? wide ? nearMark(mark, near.ahead * wide, near.abeam * wide) : nearMark(mark, 0, CLEAR + 2) : nearMark(mark, nav.back.ahead, nav.back.abeam),
-      line: "This way" };
+    const target = !via ? nearMark(mark, nav.back.ahead, nav.back.abeam)
+      : wide ? nearMark(mark, near.ahead * wide, near.abeam * wide) : nearMark(mark, 0, CLEAR + 2);
+    return { target, line: distance(boat.x, boat.z, target) > AT_HAND ? "This way" : "" };
   }
-  return { target: passing(boat), line: here.ahead < 0 && Math.hypot(here.ahead, here.abeam) < 30 ? "Pass here" : "" };
+  const target = passing(boat), metres = distance(boat.x, boat.z, target);
+  return { target, line: here.ahead < 0 && metres > AT_HAND && metres < 30 ? "Pass here" : "" };
 }
 
 const sign = (value: number) => value < 0 ? -1 : 1;
@@ -159,8 +164,13 @@ export function navigate(state: RaceState, last: Nav | undefined): { nav: Nav; c
   const off = difference(boat.heading, boat.from), direct = difference(target, boat.from);
   let { side, settled, turning } = old ?? { side: sign(off) as -1 | 1, settled: true, turning: 0 as Nav["turning"] };
   let aim = target;
+  if (Math.abs(difference(target, boat.heading)) <= ON_COURSE && Math.abs(off) >= NO_GO) {
+    // Already sailing straight at it, however close to the wind: nothing to turn for.
+    side = sign(off) as -1 | 1;
+    settled = true;
+    turning = 0;
   // Before the start she only has the line to reach, and a club race leaves the tacks to the sailor.
-  if (boat.phase !== 0 && state.startMode !== "club") {
+  } else if (boat.phase !== 0 && state.startMode !== "club") {
     // She was on the tack asked for and is going about of her own accord: on a beat either will do, so go with her.
     const about = off * side <= -NO_GO || off * side < 30 && boat.steer * side < -0.5;
     if (settled && about && Math.abs(direct) < LAID) side = -side as -1 | 1, settled = false;

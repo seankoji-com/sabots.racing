@@ -449,7 +449,7 @@ export function syncHud(
     const metres = Math.ceil(Math.hypot(boat.x - point.x, boat.z - point.z));
     const marked = !challenge && boat.phase !== 0 && document.getElementById("target-tag")?.hidden === false;
     if (gybe && !challenge && Math.abs(boat.steer) > 0.15) course = boat.steer < 0 ? "← Keep turning · port" : "Keep turning · starboard →";
-    else if (cue?.tack) course = delta < 0 ? "← Tack! Hold it · port" : "Tack! Hold it · starboard →";
+    else if (cue?.tack) course = delta < 0 ? "← Tack left! Hold it" : "Tack right! Hold it →";
     else course = [cue?.stalled && cue.turn && Math.abs(boat.steer) > 0.15 ? turn.replace("Left", "Keep turning").replace("Right", "Keep turning") : turn,
       cue?.stalled ? "Fill the sail" : cue?.upwind ? "Sail upwind" : marked ? "" : metres + " m", club ? bearingText(target) : ""]
       .filter(Boolean).join(" · ");

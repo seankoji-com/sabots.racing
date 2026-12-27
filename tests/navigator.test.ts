@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { trimBand } from "../src/coach/manoeuvre";
 import { coachingTip, countdownText } from "../src/hud";
-import { courseMark, headingTo, missedMark, nearMark, sprintCourse } from "../src/sim/boat";
+import { courseMark, finishLine, headingTo, missedMark, nearMark, sprintCourse } from "../src/sim/boat";
 import { difference } from "../src/sim/math";
 import { courseCue, navigate, sailorGuide } from "../src/sim/navigator";
 import { applyEvent, createRace, LIVE_PHYSICS, stepRace, type Assistance, type Key, type RaceState } from "../src/sim/race";
@@ -127,6 +127,28 @@ describe("the cue", () => {
     }
   });
 
+  it("asks for no turn when she is already sailing at the open finish line, close to the wind as she may be", () => {
+    const state = start("expert");
+    while (state.countdown > 0) stepRace(state);
+    const { boat } = state;
+    Object.assign(boat, { phase: 2, leg: 3, speed: 1.6, steer: 0 });
+    const { centre, heading } = finishLine(boat.course);
+    let tried = 0;
+    for (const off of [44, 50, -44, -50]) for (const metres of [4, 9, 11]) {
+      const way = boat.from + off;
+      // Only from the side of the line she finishes from.
+      if (Math.abs(difference(way, heading)) > 60) continue;
+      Object.assign(boat, { heading: (way + 360) % 360, tack: off > 0 ? "port" : "starboard",
+        x: centre.x - metres * Math.sin(way * Math.PI / 180), z: centre.z - metres * Math.cos(way * Math.PI / 180) });
+      for (const side of [-1, 1] as const) {
+        state.nav = { leg: 203, side, settled: true, turning: 0 };
+        expect(courseCue(state).turn, `${off} degrees off, ${metres} m`).toBe(0);
+        tried++;
+      }
+    }
+    expect(tried).toBeGreaterThan(5);
+  });
+
   it("goes along with a sailor who tacks of her own accord on a beat", () => {
     const state = start("club");
     obey(state, { push: 0, rest: 0 }, 60, () => state.boat.phase === 1);
@@ -164,10 +186,11 @@ describe("a buoy passed on the wrong side", () => {
     const state = justMissed("club", 0, 3, 3, 40);
     expect(state.boat.markMissedTime).toBeDefined();
     expect(countdownText(state)).toBe("MISSED IT!");
-    expect(missedMark(state.boat)).toBe("You missed buoy 1! Go back behind it and try again.");
-    expect(sailorGuide(state).line).toBe("This way");
+    expect(missedMark(state.boat)).toBe("You missed buoy 1! Go back and keep it on your right.");
+    // The sign shows where to go, and goes once she is so near that it would only cover her sail.
+    expect(sailorGuide(justMissed("club", 0, 10, 8)).line).toBe("This way");
     // What went wrong comes first; how to turn for it follows once that has been read.
-    expect(coachingTip(state)).toBe("You missed buoy 1! Go back behind it and try again.");
+    expect(coachingTip(state)).toBe("You missed buoy 1! Go back and keep it on your right.");
   });
 
   it("is over once she has rounded it", () => {
