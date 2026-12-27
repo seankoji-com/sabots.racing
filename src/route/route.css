@@ -57,7 +57,7 @@
   /* Upright, the map takes the height the narrow card leaves free. */
   #route { height: clamp(240px, 100dvh - 330px, 520px); }
   /* The ribbon stops short of the compass and the Skip button below it, however tall it wraps. */
-  #route-ribbon { max-width: calc(100% - 128px); }
+  #route-ribbon { max-width: calc(100% - 150px); }
   #result #route-play { right: 10px; top: 84px; }
   #result-actions { margin-left: 0; width: 100%; justify-content: center; }
   #result-tabs, #result-tabs > [role=tablist] { justify-content: center; }
