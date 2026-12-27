@@ -196,7 +196,7 @@ export function raceAdvice(state: RaceState, coachLine = "") {
   if (state.announcementTime > 0) return state.announcement;
   if (boat.phase === 0 && raceGuide(state).line === "Return")
     return "Come back behind the yellow buoys, then cross the start line.";
-  if (boat.phase !== 0 && !boat.recover && !gybing(state)) {
+  if (boat.phase !== 0 && !state.freeSail && !boat.recover && !gybing(state)) {
     // Being stuck in the wind, or on the wrong side of it, comes before anything about the course.
     const { turn, tack, stalled } = courseCue(state);
     const key = turn < 0 ? "Hold ←" : "Hold →";

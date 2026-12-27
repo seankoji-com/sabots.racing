@@ -107,6 +107,8 @@ function spotBehind(boat: Boat): Spot {
   }
   return best;
 }
+/** Metres she slips downwind while she turns to sail in. */
+const SLIP = 4;
 /** Metres to keep off the buoy on the way back. */
 const CLEAR = 3;
 
@@ -120,7 +122,10 @@ function wayBack(boat: Boat, last: Nav | undefined): Spot | undefined {
   if (!fresh && !last?.back) return undefined;
   const back = fresh ? spotBehind(boat) : last!.back!;
   const { ahead, abeam } = seenFromMark(boat, boat);
-  const lays = Math.abs(difference(bearingTo(boat.x, boat.z, passing(boat)), boat.from)) >= LAID;
+  // From where the turn in will leave her, that is: she slips downwind through it.
+  const slip = unit(boat.from + 180);
+  const after = { ...boat, x: boat.x + SLIP * slip.x, z: boat.z + SLIP * slip.z };
+  const lays = Math.abs(difference(bearingTo(after.x, after.z, passing(after)), boat.from)) >= LAID;
   return ahead < -5 && lays || ahead < -14 || Math.hypot(ahead - back.ahead, abeam - back.abeam) < 2 ? undefined : back;
 }
 
@@ -138,7 +143,7 @@ export function sailorGuide(state: RaceState, nav = state.nav): { target: Point;
     return { target: via ? wide ? nearMark(mark, near.ahead * wide, near.abeam * wide) : nearMark(mark, 0, CLEAR + 2) : nearMark(mark, nav.back.ahead, nav.back.abeam),
       line: "This way" };
   }
-  return { target: passing(boat), line: here.ahead < 0 ? "Pass here" : "" };
+  return { target: passing(boat), line: here.ahead < 0 && Math.hypot(here.ahead, here.abeam) < 30 ? "Pass here" : "" };
 }
 
 const sign = (value: number) => value < 0 ? -1 : 1;
@@ -156,8 +161,9 @@ export function navigate(state: RaceState, last: Nav | undefined): { nav: Nav; c
   let aim = target;
   // Before the start she only has the line to reach, and a club race leaves the tacks to the sailor.
   if (boat.phase !== 0 && state.startMode !== "club") {
-    // She was on the tack asked for and has gone about of her own accord: on a beat either will do.
-    if (settled && off * side <= -NO_GO && Math.abs(direct) < CLOSE) side = -side as -1 | 1;
+    // She was on the tack asked for and is going about of her own accord: on a beat either will do, so go with her.
+    const about = off * side <= -NO_GO || off * side < 30 && boat.steer * side < -0.5;
+    if (settled && about && Math.abs(direct) < CLOSE) side = -side as -1 | 1, settled = false;
     else if (direct * side <= -LAID) side = -side as -1 | 1, settled = false;
     else if (settled && direct * side >= 0 && direct * side < GIVEN_UP) {
       const metres = Math.hypot(point.x - boat.x, point.z - boat.z);
