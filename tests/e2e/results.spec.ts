@@ -35,3 +35,19 @@ test("return to the same results during replay and at the end", async ({ page })
   await page.locator("#sheet-open").click();
   expect(await page.locator("#sheet-race").textContent()).toBe(sheet);
 });
+
+for (const [width, height] of [[390, 844], [320, 568]]) {
+  test(`replay leaves the boat clear at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await finish(page);
+    await page.locator("#watch").click();
+    const notes = page.locator("#review-notes");
+    await expect(notes).toHaveJSProperty("open", false);
+    await notes.locator("summary").click();
+    await expect(notes).toHaveJSProperty("open", true);
+    const panel = (await notes.boundingBox())!;
+    const controls = (await page.locator("#review-playback").boundingBox())!;
+    expect(panel.y + panel.height).toBeLessThanOrEqual(controls.y);
+    expect(controls.y + controls.height).toBeLessThanOrEqual(height);
+  });
+}
