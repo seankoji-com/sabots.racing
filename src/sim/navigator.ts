@@ -139,8 +139,8 @@ export function sailorGuide(state: RaceState, nav = state.nav): { target: Point;
   const { boat } = state;
   if (boat.phase !== 1) return raceGuide(state);
   const mark = courseMark(boat), here = seenFromMark(boat, boat);
-  // No sign asks her on while a powerboat is about to run her down.
-  const danger = !!state.wrecks && !!state.pass && !state.pass.seen && crossingRisk(state.pass, boat, velocity(boat));
+  // No sign asks her on while a powerboat is about to run her down, or while she has a penalty to turn.
+  const danger = !!state.sailors[0].penalty || !!state.wrecks && !!state.pass && !state.pass.seen && crossingRisk(state.pass, boat, velocity(boat));
   if (nav?.back) {
     // Straight there, or by way of a point wide of the buoy.
     const near = closest(here, nav.back);

@@ -155,7 +155,8 @@ const turnLabel = (turn: number) => turn < 0 ? "← Left · port" : "Right · st
 const led = ({ assistance, startMode }: RaceState) => assistance !== "expert" && startMode !== "club";
 
 /** The words for the turn round a mark stay up for a while. She may have made it by then, and need the other way. */
-const outOfDate = (state: RaceState) => state.announcement === "Turn to starboard round the mark." && courseCue(state).turn < 0;
+const outOfDate = (state: RaceState) => state.announcement === "Turn to starboard round the mark." &&
+  (courseCue(state).turn < 0 || !!gybing(state));
 
 /**
  * On her way back to a mark, the turn she is asked for would take her stern through the wind with the sheet out: the
@@ -208,6 +209,8 @@ export function raceAdvice(state: RaceState, coachLine = "") {
         "Keep turning to " + (penalty.direction < 0 ? "port" : "starboard") + ". " + remaining + "° to go.";
       return "Penalty turn. " + turn;
     }
+    const boom = gybeAhead(state);
+    if (boom) return boom;
     if (state.announcementTime > 0 && !outOfDate(state)) return state.announcement;
   }
   if (state.countdown > 0) return startTip(state);
@@ -216,6 +219,8 @@ export function raceAdvice(state: RaceState, coachLine = "") {
       return "Go back across the line. Turn round and finish between the yellow buoys.";
     if (raceGuide(state).line === "Return") return "Keep going until you have room to turn round.";
   }
+  const boom = gybeAhead(state);
+  if (boom) return boom;
   if (state.announcementTime > 0 && !outOfDate(state)) return state.announcement;
   if (boat.phase === 0 && raceGuide(state).line === "Return")
     return "Come back behind the yellow buoys, then cross the start line.";
@@ -223,8 +228,6 @@ export function raceAdvice(state: RaceState, coachLine = "") {
     // Being stuck in the wind, or on the wrong side of it, comes before anything about the course.
     const { turn, tack, stalled } = courseCue(state);
     const key = turn < 0 ? "Hold ←" : "Hold →";
-    const boom = gybeAhead(state);
-    if (boom) return boom;
     if (justMissed(state)) return missedMark(boat);
     if (tack && led(state)) return `Time to tack! ${key} until the sail fills on the other side.`;
     if (stalled && turn && (led(state) || !tacking(boat))) return `No wind in the sail! ${key} until it fills.`;
@@ -432,7 +435,8 @@ export function syncHud(
   const gust = state.gusts && state.wind.speed > 0 ? boat.wind / (state.wind.speed * (1 - .55 * boat.windShadow)) : 1;
   const scale = state.wind.responsive ? 1 : localSpeedScale(gust, boat.windShadow);
   const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state), state.assistance,
-    state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : (penalty?.cleared && penalty.direction ? boat.heading + 90 * penalty.direction : cue ? cue.stalled ? boat.heading + Math.max(-170, Math.min(170, cue.delta)) : null : wayOut(boat)) ?? undefined,
+    !challenge && penalty?.cleared && penalty.direction ? boat.heading + 90 * penalty.direction
+      : state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : (cue ? cue.stalled ? boat.heading + Math.max(-170, Math.min(170, cue.delta)) : null : wayOut(boat)) ?? undefined,
     !!state.gusts || boat.windShadow > 0.05, gybe);
   const air = windNote(state, gust);
   const note = byId("wind-note");
@@ -525,7 +529,7 @@ export function syncHud(
     }
   }
   if (!challenge && state.highlights && state.tick < state.highlights.until &&
-      !boat.recover && state.announcementTime <= 0 && !state.sailors[0].penalty && !state.pass && boat.trimState === "drawing") {
+      !boat.recover && state.announcementTime <= 0 && !state.sailors[0].penalty && !state.pass && !gybeAhead(state) && boat.trimState === "drawing") {
     tip = state.highlights.cheer;
   }
   if (state.freeSail) {

@@ -1,6 +1,6 @@
 // A learner who does only what the screen says must get round the buoys, and back to one she has missed.
 import { describe, expect, it } from "vitest";
-import { trimBand } from "../src/coach/manoeuvre";
+import { gybing, trimBand } from "../src/coach/manoeuvre";
 import { coachingTip, countdownText } from "../src/hud";
 import { courseMark, finishLine, headingTo, missedMark, nearMark, sprintCourse } from "../src/sim/boat";
 import { difference } from "../src/sim/math";
@@ -110,10 +110,26 @@ describe("the message and the cue", () => {
     stepRace(state);
     expect(courseCue(state).turn).toBe(1);
     expect(coachingTip(state)).toContain("sheet in first");
+    // Nor does an announcement hide it: touching the buoy says its own words for a while.
+    state.announcement = "Keep clear of the mark and round it again.";
+    state.announcementTime = 2;
+    expect(coachingTip(state)).toContain("sheet in first");
+    state.announcementTime = 0;
     // With the sheet in there is nothing to warn of, and the way back is said again.
     boat.sheet = 0.4;
     expect(coachingTip(state)).toContain("buoy 3");
   });
+});
+
+it("does not go on asking for a turn to starboard once she is gybing the other way", () => {
+  const state = justMissed("club", 2, -5, -3);
+  const { boat } = state;
+  Object.assign(boat, { heading: (boat.from - 165 + 360) % 360, tack: "starboard", steer: -0.8, sheet: 0.5, markMissedTime: undefined, wrongSide: false });
+  boat.boom = -Math.abs(boat.boom);
+  state.announcement = "Turn to starboard round the mark.";
+  state.announcementTime = 2;
+  expect(gybing(state)).not.toBeNull();
+  expect(coachingTip(state)).toContain("Gybing!");
 });
 
 describe("the cue", () => {
@@ -263,6 +279,11 @@ describe("a buoy passed on the wrong side", () => {
     state.pass = { kind: "Cruiser", x: boat.x + 12 * Math.sin(way), z: boat.z + 12 * Math.cos(way), heading: (boat.heading + 180) % 360,
       speed: 8, leg: 0, age: 3, stern: 5, seen: false, clean: false } as RaceState["pass"];
     expect(coachingTip(state)).toContain("Keep clear");
+    expect(sailorGuide(state).line).toBe("");
+    // Nor while she has a penalty to turn first.
+    state.pass = null;
+    expect(sailorGuide(state).line).toBe("This way");
+    state.sailors[0].penalty = { degrees: 0, direction: 0, cleared: true };
     expect(sailorGuide(state).line).toBe("");
   });
 
