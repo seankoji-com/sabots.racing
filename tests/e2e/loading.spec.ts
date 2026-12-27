@@ -69,6 +69,10 @@ for (const broken of ["start", "first draw", "end of the first frame"] as const)
     await watchGraphics(page, broken);
     await openAsApp(page);
     await expect(page.getByRole("alert")).toContainText("Tom Tom couldn’t start");
+    // Resizing redraws the scene, which must not pass for the game running.
+    await page.setViewportSize({ width: 900, height: 700 });
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("alert")).toBeVisible();
     await expect(page.locator(".loading-wait")).toBeHidden();
     await expect(page.locator("#dock")).toBeHidden();
   });

@@ -57,7 +57,7 @@ import { fadeRaceLine, placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
-import { adaptForNativeApp, inNativeApp } from "./native-app";
+import { adaptForNativeApp, endLoading, inNativeApp } from "./native-app";
 import { loadingScreenDrawn } from "./loading-screen";
 import { startAnalytics } from "./analytics";
 import { createCruise } from "./cruise";
@@ -1253,7 +1253,8 @@ function frame(now: number) {
   else reviewMap.close();
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+// If the first frame fails, the iPad app's loading screen stays up to say so.
+requestAnimationFrame((now) => { frame(now); endLoading(); });
 
 document.querySelector("#practise")!.addEventListener("click", () => {
   if (!review.state) return;
@@ -1316,8 +1317,7 @@ for (const control of document.querySelectorAll("#review, #voice, #ghost, #resul
 for (const link of document.querySelectorAll<HTMLAnchorElement>("#credit a")) {
   link.addEventListener("click", () => link.blur());
 }
-// A second frame comes only if nothing in the first one failed.
-adaptForNativeApp(() => frames > 1);
+adaptForNativeApp();
 
 // Test and replay hook for Playwright. Not part of gameplay.
 declare global {
