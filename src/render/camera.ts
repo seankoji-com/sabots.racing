@@ -49,9 +49,11 @@ export interface Ride {
 export class ChaseCamera {
   readonly camera: PerspectiveCamera;
   heading = 96;
-  /** Degrees the view is turned from ahead, in [−180, 180), easing toward where the held Q and E keys look. */
+  /** Degrees the view is turned from ahead, in [−180, 180), easing toward where the held Q and E keys or a swipe look. */
   viewOffset = 0;
   private readonly glancing = new Set<"q" | "e">();
+  /** Where a finger swiped across the water looks, in degrees from ahead (src/swipe-glance.ts). */
+  swiped = 0;
   /** Current extra height used to see over a rival between the camera and Tom Tom. */
   lift = 0;
   private readonly chase = new Spring(4.2);
@@ -78,14 +80,15 @@ export class ChaseCamera {
     else this.glancing.delete(key);
   }
 
-  /** Where the held keys point the view, in degrees from ahead. */
+  /** Where the held keys, or else the swiping finger, point the view, in degrees from ahead. */
   get glanceTarget() {
     const port = this.glancing.has("q"), starboard = this.glancing.has("e");
-    return port && starboard ? 180 : port ? -90 : starboard ? 90 : 0;
+    return port && starboard ? 180 : port ? -90 : starboard ? 90 : this.swiped;
   }
 
   reset(boat: Boat) {
     this.viewOffset = 0;
+    this.swiped = 0;
     this.glancing.clear();
     this.glanced.snap(0);
     this.snapping = true;

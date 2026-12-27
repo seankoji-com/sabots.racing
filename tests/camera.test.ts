@@ -145,10 +145,26 @@ describe("glancing round with Q and E", () => {
     expect(view.viewOffset).toBeLessThan(20);
   });
 
-  it("forgets a held glance when the race restarts", () => {
+  it("looks where a finger swipes, unless a key is held", () => {
+    const boat = makeBoat();
+    const view = new ChaseCamera(1);
+    view.reset(boat);
+    view.swiped = -60;
+    expect(off(settle(view, boat), -60)).toBeLessThan(1);
+    view.glance("e", true);
+    expect(off(settle(view, boat), 90)).toBeLessThan(1);
+    view.glance("e", false);
+    view.swiped = 0;
+    expect(off(settle(view, boat), 0)).toBeLessThan(1);
+  });
+
+  it("forgets a held glance or swipe when the race restarts", () => {
     const boat = makeBoat();
     const view = new ChaseCamera(1);
     view.glance("q", true);
+    view.reset(boat);
+    expect(settle(view, boat)).toBe(0);
+    view.swiped = 60;
     view.reset(boat);
     expect(settle(view, boat)).toBe(0);
   });

@@ -3,6 +3,7 @@ import { Matrix4, Quaternion, Texture, Vector3, WebGLRenderer, type Material, ty
 import { bindCouch } from "./couch";
 import { bindClubhouse, recordFinish, storageKey } from "./clubhouse";
 import { bindGamepad } from "./gamepad";
+import { bindSwipeGlance } from "./swipe-glance";
 import { bindTouchHelm } from "./touch-helm";
 import { sailingOptions } from "./sailing-options";
 import { Playback } from "./replay/playback";
@@ -592,6 +593,7 @@ const helmActive = () =>
 bindGamepad(analogueSink, displayedRace, pause, helmActive);
 bindTouchHelm(analogueSink, displayedRace, helmActive, () => ladder?.run?.lesson === true,
   () => ladder?.run?.coached === true);
+bindSwipeGlance(canvas, degrees => { chase.swiped = degrees; hudClock = Infinity; }, helmActive);
 
 /**
  * Coach lessons can be watched from above (heading and wind) or close behind (boom and sailor). Each step
