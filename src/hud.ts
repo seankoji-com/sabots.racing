@@ -148,6 +148,9 @@ export function coachingTip(state: RaceState, coachLine = "") {
 const turnLabel = (turn: number) => turn < 0 ? "← Left · port" : "Right · starboard →";
 
 /** A traffic instruction takes the place of the course arrow while it is on screen. */
+/** She has only just sailed past her mark on the wrong side: say so before anything about how to get back. */
+const justMissed = ({ boat }: RaceState) => !!boat.wrongSide && boat.time - (boat.markMissedTime ?? -Infinity) < 3.5;
+
 export function raceAdvice(state: RaceState, coachLine = "") {
   const { boat } = state;
   if (state.mode !== "sailing") return "";
@@ -200,6 +203,7 @@ export function raceAdvice(state: RaceState, coachLine = "") {
     // Being stuck in the wind, or on the wrong side of it, comes before anything about the course.
     const { turn, tack, stalled } = courseCue(state);
     const key = turn < 0 ? "Hold ←" : "Hold →";
+    if (justMissed(state)) return missedMark(boat);
     if (tack) return `Time to tack! ${key} until the sail fills on the other side.`;
     if (stalled && turn) return `No wind in the sail! ${key} until it fills.`;
   }
@@ -520,11 +524,11 @@ export function syncHud(
   const missed = missedMark(boat, goingBack);
   const reminder = !challenge && !state.freeSail && !state.sailors[0].penalty && state.mode === "sailing" ? markReminder(boat) || missed : "";
   if (reminder) {
-    setText(byId("stage-label"), goingBack ? "Go back" : "Round again");
+    setText(byId("stage-label"), reminder === missed && goingBack ? "Go back" : "Round again");
     // Keep the instruction in the stage card while traffic or recovery needs the message.
     const washing = state.pass || (state.washFeedback && boat.time < state.washFeedback.until);
     // So does the way out of the wind: she can't go back anywhere until the sail fills. And the boom, as it comes over.
-    const turning = !!gybe || !!cue && (cue.tack || cue.stalled && cue.turn !== 0);
+    const turning = !!gybe || !!cue && !justMissed(state) && (cue.tack || cue.stalled && cue.turn !== 0);
     if (!tip || tip.includes("round it again") || (!washing && !turning && state.announcementTime <= 0)) tip = reminder;
   }
   message.classList.toggle("mark-hit", !!reminder && tip === reminder);

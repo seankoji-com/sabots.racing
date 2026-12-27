@@ -1038,7 +1038,10 @@ function frame(now: number) {
     if (projected.z < 1 && projected.z > 0 && Math.abs(projected.x) < .95 && Math.abs(projected.y) < .68) {
       guide.hidden = false;
       if (guide.textContent !== (line ?? "")) guide.textContent = line ?? "";
-      guide.style.left = (50 + projected.x * 50) + "%";
+      // Kept whole on the screen, and under the chevron where both stand over the same line.
+      const half = guide.offsetWidth / 2 + 6;
+      guide.style.left = Math.min(innerWidth - half, Math.max(half, (1 + projected.x) * innerWidth / 2)) + "px";
+      guide.classList.toggle("under", line === "Start" || line === "Finish");
       guide.style.top = (50 - projected.y * 50) + "%";
     }
   }

@@ -115,7 +115,8 @@ describe("the cue", () => {
     for (const rival of state.rivals) rival.x += 500;
     for (const off of [60, 40, 15, 3, -10, -35]) {
       for (const steer of [-1, 0]) {
-        Object.assign(boat, { heading: (boat.from + off + 360) % 360, steer });
+        // (The miss itself is said first; here that has been read.)
+        Object.assign(boat, { heading: (boat.from + off + 360) % 360, steer, wrongSide: false });
         const cue = courseCue(state);
         expect(cue.turn, `${off} degrees off, rudder ${steer}`).toBe(-1);
         if (off > 0) expect(cue.tack).toBe(true);
@@ -165,6 +166,8 @@ describe("a buoy passed on the wrong side", () => {
     expect(countdownText(state)).toBe("MISSED IT!");
     expect(missedMark(state.boat)).toBe("You missed buoy 1! Go back behind it and try again.");
     expect(sailorGuide(state).line).toBe("This way");
+    // What went wrong comes first; how to turn for it follows once that has been read.
+    expect(coachingTip(state)).toBe("You missed buoy 1! Go back behind it and try again.");
   });
 
   it("is over once she has rounded it", () => {
