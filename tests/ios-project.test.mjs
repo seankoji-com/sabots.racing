@@ -7,22 +7,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const read = (path) => readFileSync(path, "utf8");
 
-/** Swift source without its comments, read once through: block comments nest, and `//` inside one means nothing. */
-function uncomment(swift) {
-  let depth = 0;
-  let line = false;
-  let code = "";
-  for (const [token] of swift.matchAll(/\/\*|\*\/|\/\/|[\s\S]/g)) {
-    if (token === "\n") line = false;
-    if (line) continue;
-    if (token === "/*") depth++;
-    else if (depth) { if (token === "*/") depth--; }
-    else if (token === "//") line = true;
-    else code += token;
-  }
-  return code;
-}
-
 // These read the source. How a window really resizes and rotates needs a simulator or an iPad
 // (docs/ipad.md); tests/e2e/window-sizes.spec.ts checks the page at those sizes.
 describe("iPad window settings", () => {
@@ -37,13 +21,10 @@ describe("iPad window settings", () => {
   });
 
   it("asks for a landscape minimum window, wider than an upright 13-inch iPad as shipped", () => {
-    // A commented-out request doesn't count.
-    for (const hidden of ["/* b /* c */ minimumSize */", "// minimumSize", "/*\n/* c */\nminimumSize // off */"]) {
-      expect(uncomment(`a ${hidden}`).trim()).toBe("a");
-    }
-    expect(uncomment("a // /*\nminimumSize")).toBe("a \nminimumSize");
-    const code = uncomment(read("ios/App/App/SceneDelegate.swift"));
-    const size = code.match(/windowScene\.sizeRestrictions\?\.minimumSize = CGSize\(width: (\d+), height: (\d+)\)/);
+    const swift = read("ios/App/App/SceneDelegate.swift");
+    // With no block comments in the file, matching from the start of a line skips a commented-out request.
+    expect(swift).not.toContain("/*");
+    const size = swift.match(/^[ \t]*windowScene\.sizeRestrictions\?\.minimumSize = CGSize\(width: (\d+), height: (\d+)\)/m);
     const [width, height] = [Number(size?.[1]), Number(size?.[2])];
     expect(width).toBeGreaterThan(1032);
     expect(height).toBeLessThanOrEqual(744); // the iPad mini held sideways
