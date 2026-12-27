@@ -6,6 +6,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
+        // Built with the iOS 27 SDK, a window can be resized even with UIRequiresFullScreen and
+        // landscape-only orientations (docs/ipad.md). This keeps it landscape and big enough to
+        // race in. 1050 points is wider than any iPad held upright, so there it fills the screen.
+        windowScene.sizeRestrictions?.minimumSize = CGSize(width: 1050, height: 700)
 
         window = UIWindow(windowScene: windowScene)
         window?.rootViewController = GameViewController()
