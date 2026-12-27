@@ -48,7 +48,7 @@ function chance(seed: number) {
 export function snapshot(race: RaceState) {
   const b = race.boat;
   return {
-    tick: race.tick, countdown: race.countdown, log: race.log.length,
+    tick: race.tick, countdown: race.countdown, log: (race.logStart ?? 0) + race.log.length,
     sheet: b.sheet, boomSide: Math.sign(b.boom), trim: b.trimState,
     board: b.boardRaised, luffTicks: 0, recovering: b.recover > 0, steerAnchor: b.steer,
     rivalFinishes: race.rivals.map(r => r.finished), sheetTravel: 0, ropeRun: 0, slapPhase: 0,
@@ -118,7 +118,7 @@ export function mixRace(
   // Announcements retain the exact tick even when a frame spans several steps.
   let heardGybe = false;
   const hitRowerTicks = new Map<number, number>();
-  for (let i = prev.log; i < race.log.length; i++) {
+  for (let i = Math.max(0, prev.log - (race.logStart ?? 0)); i < race.log.length; i++) {
     const entry = race.log[i];
     const { signal, tick } = entry;
     if (signal === "gybe" || signal === "crash-gybe") {
@@ -213,16 +213,19 @@ export function mixRace(
   }
   // A powerboat is heard well before it is close: loud alongside, a murmur at the far end of its pass.
   const motor = race.pass && traffic && race.mode === "sailing" ? MOTORS[race.pass.kind] : null;
+  const sea = race.voyage?.sea;
+  const seaNoise = sea ? .045 * Math.min(1, sea.fetch / 1800) + .09 * sea.swell : 0;
+  const revs = race.pass?.service ? unit(race.pass.speed / 8) : 1;
   const levels = {
     wind: 0.045 + 0.38 * wind * wind, wash: 0.48 * speed ** 1.45 + (race.assistance ? 0.09 * unit(Math.abs(b.trimPitch ?? 0) / 8) : 0),
-    wake: speed * 0.32 + (next.recovering ? 0.62 : 0), lap: 0.13,
+    wake: speed * 0.32 + (next.recovering ? 0.62 : 0), lap: 0.13 + seaNoise,
     luff: 0.58 * luff, rope: 0.30 * next.ropeRun,
     creak: sailing ? 0.40 * unit((b.sheetLoad - 0.55) / 0.24) : 0,
     // A rudder held hard over at speed drags and hums.
     hum: sailing ? 0.22 * unit((Math.abs(b.steer) - 0.6) / 0.4) * unit((b.speed - 1.3) / 0.8) : 0,
     // The rush of a stronger breeze, heard from upwind just before it arrives.
     gust: sailing ? 0.3 * unit(gustComing(race) * 5) : 0,
-    motor: motor && traffic ? motor.level / (1 + (traffic.distance / 30) ** 2) : 0,
+    motor: motor && traffic ? motor.level * (.35 + .65 * revs) / (1 + (traffic.distance / (pass?.service === "F1" ? 65 : 30)) ** 2) : 0,
   };
   const rivals = race.rivals.map((rival, i) => {
     const { pan, distance } = positions[i];
@@ -234,7 +237,8 @@ export function mixRace(
     windHz: 310 + 1850 * wind * wind, washHz: 1250 + speed * 2400,
     flutterHz: 6 + luff * 3 + wind * 3, clothHz: 650 + 1100 * luff,
     creakHz: 195 + 170 * b.sheetLoad, wakeHz: next.recovering ? 370 : 175 + speed * 150,
-    motorHz: motor?.hz ?? MOTORS.Speedboat.hz, motorPan: motor && traffic ? Math.max(-1, Math.min(1, traffic.pan)) * 0.85 : 0,
+    motorHz: (pass?.service === "F1" ? 40 : motor?.hz ?? MOTORS.Speedboat.hz) * (.72 + .28 * revs),
+    motorPan: motor && traffic ? Math.max(-1, Math.min(1, traffic.pan)) * 0.85 : 0,
   };
 }
 export type Mix = ReturnType<typeof mixRace>;

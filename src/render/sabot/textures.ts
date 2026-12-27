@@ -10,7 +10,10 @@ export function makeCanvas(width: number, height: number) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  return [canvas, canvas.getContext("2d")!] as const;
+  // Keep the source artwork on the CPU. The browser can discard a
+  // GPU-backed 2D canvas in the same reset that loses the WebGL context,
+  // leaving Three with a transparent sail when it re-uploads this atlas.
+  return [canvas, canvas.getContext("2d", { willReadFrequently: true })!] as const;
 }
 
 export function finish(canvas: HTMLCanvasElement): Texture {

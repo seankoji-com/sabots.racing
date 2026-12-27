@@ -23,6 +23,9 @@ export interface Pass extends Point {
   speed: number;
   age: number;
   stern: number;
+  /** Half-beam and route of a scheduled harbour vessel. */
+  beam?: number;
+  service?: string;
   seen: boolean;
   clean: boolean;
 }
@@ -35,7 +38,7 @@ const traffic = {
 };
 
 /** Half the width of a powerboat's hull, metres. */
-export const passBeam = (pass: Pick<Pass, "kind">) => traffic[pass.kind].beam;
+export const passBeam = (pass: Pick<Pass, "kind" | "beam">) => pass.beam ?? traffic[pass.kind].beam;
 
 /** Seconds a wrecked Sabot is shown flying apart before her race is over. */
 export const WRECK_SECONDS = 4.5;
@@ -207,10 +210,26 @@ export const LOOKOUT_SECONDS = 4;
  * True when a Sabot is in a powerboat's path ahead of her bow: close enough, and near enough her track, that the
  * skipper sounds the horn. A Sabot abeam or astern is no concern of hers.
  */
-export function inPathAhead(pass: Pass, boat: Point) {
-  const { stern, beam } = traffic[pass.kind];
+export function inPathAhead(pass: Pass, boat: Point & Partial<Pick<Boat, "heading" | "speed">>) {
+  if (pass.service && pass.speed < .3) return false;
+  const stern = pass.service ? pass.stern : traffic[pass.kind].stern, beam = passBeam(pass);
   const { along, across } = passFrame(pass, boat.x, boat.z);
   const ahead = along - stern;
+  if (pass.service) {
+    // Give the helm time to react, turn a dinghy in light air and sail
+    // across half the ferry's beam at about 1 m/s. Use closing speed
+    // to allow more distance on reciprocal courses, and less when the
+    // ferry is slowing for a wharf. Watch converging tracks as well.
+    if (ahead <= 0) return false;
+    const angle = radians((boat.heading ?? 0) - pass.heading);
+    const speed = boat.speed ?? 0;
+    const closing = pass.speed - speed * Math.cos(angle);
+    if (closing <= 0) return false;
+    const seconds = Math.max(0, ahead - SABOT_HALF) / closing;
+    if (seconds > 5.5 + beam) return false;
+    const atBow = across + speed * Math.sin(angle) * seconds;
+    return Math.abs(atBow) < beam + 3 || (seconds < LOOKOUT_SECONDS && Math.abs(across) < beam + 3);
+  }
   return ahead > 0 && ahead < Math.max(12, pass.speed * LOOKOUT_SECONDS) && Math.abs(across) < beam + 3;
 }
 
@@ -235,7 +254,7 @@ export function crossingRisk(pass: Pass, boat: Point, velocity: Point) {
 
 /** True when any part of the Sabot's hull is inside the powerboat's. */
 export function runDown(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
-  const { stern, beam } = traffic[pass.kind];
+  const stern = pass.service ? pass.stern : traffic[pass.kind].stern, beam = passBeam(pass);
   const bow = unit(boat.heading);
   for (const along of [-SABOT_HALF, 0, SABOT_HALF]) {
     const at = passFrame(pass, boat.x + bow.x * along, boat.z + bow.z * along);
@@ -249,7 +268,7 @@ export function runDown(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
 /**
  * The Sabot is run down: thrown along the powerboat's course and away from its side, spinning, and out of the race.
  */
-function wreck(state: RaceState, b: RaceState["boat"], pass: Pass) {
+export function wreck(state: RaceState, b: RaceState["boat"], pass: Pass) {
   const f = unit(pass.heading);
   const { across } = passFrame(pass, b.x, b.z);
   const out = Math.sign(across) || 1;
@@ -268,7 +287,8 @@ function wreck(state: RaceState, b: RaceState["boat"], pass: Pass) {
       signal: "wreck", gybeBoat: state.rivals.indexOf(b) + 1 });
     return;
   }
-  const text = `CRASH! ${pass.kind === "RiverCat" ? "The RiverCat" : "A " + pass.kind.toLowerCase()} ran you down. Your Sabot is wrecked. Race over!`;
+  const text = state.freeSail ? "Collision! The rescue crew is on the way."
+    : `CRASH! ${pass.kind === "RiverCat" ? "The RiverCat" : "A " + pass.kind.toLowerCase()} ran you down. Your Sabot is wrecked. Race over!`;
   state.log.push({ tick: state.tick, text, signal: "wreck", gybeBoat: 0 });
   state.announcement = text;
   state.announcementTime = WRECK_SECONDS + 1;

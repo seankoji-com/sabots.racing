@@ -12,6 +12,7 @@ const ab = new Vector3();
 const ac = new Vector3();
 const normal = new Vector3();
 const centre = new Vector3();
+const UP = new Vector3(0, 1, 0), EAST = new Vector3(1, 0, 0);
 
 export class MeshBuilder {
   // Optional per-corner normals on curved panels, keyed by the original vertex
@@ -51,6 +52,21 @@ export class MeshBuilder {
   quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, tone: ColorRepresentation, outward?: Vector3) {
     this.tri(a, b, c, tone, outward);
     this.tri(a, c, d, tone, outward);
+  }
+
+  /** Open-ended rectangular rail or girder between two joints. */
+  bar(a: Vector3, d: Vector3, w: number, tone: ColorRepresentation, depth = w) {
+    const v = d.clone().sub(a).normalize();
+    const u = v.clone().cross(Math.abs(v.y) > .99 ? EAST : UP).normalize().multiplyScalar(.5 * w);
+    const n = v.cross(u).normalize().multiplyScalar(.5 * depth);
+    const points = (p: Vector3) => [
+      p.clone().add(u).add(n), p.clone().sub(u).add(n), p.clone().sub(u).sub(n), p.clone().add(u).sub(n),
+    ];
+    const p = points(a), q = points(d);
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      this.quad(p[i], p[j], q[j], q[i], tone);
+    }
   }
 
   /**

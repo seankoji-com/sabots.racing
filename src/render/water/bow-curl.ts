@@ -200,7 +200,8 @@ export function createBowCurls(
         }
       }
       let drawn = any ? HULLS : 0;
-      if (pass?.kind === "RiverCat") {
+      // Scheduled harbour ferries carry spray of their own (../harbour/traffic.ts).
+      if (pass?.kind === "RiverCat" && !pass.service) {
         const shown = 1 - smoothstep(42, 74, Math.hypot(pass.x - eye.x, pass.z + eye.z));
         if (shown > 0) {
           twinBows(pass, time, shown);

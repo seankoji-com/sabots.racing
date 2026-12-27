@@ -4,10 +4,10 @@ import { demTile } from "./inputs.mjs";
 import { decodePng } from "./png.mjs";
 
 /** Loads every tile covering `extent` at `zoom` and returns a bilinear sampler in local metres. */
-export function loadDem(extent, zoom) {
+export function loadDem(extent, zoom, tileBytes = demTile) {
   const tiles = new Map();
   for (const { x, y } of tilesFor(extent, zoom)) {
-    const png = decodePng(demTile(`dem-${zoom}-${x}-${y}.png`));
+    const png = decodePng(tileBytes(`dem-${zoom}-${x}-${y}.png`));
     if (png.width !== 256 || png.height !== 256) throw new Error("unexpected tile size");
     tiles.set(x + "/" + y, png);
   }

@@ -6,11 +6,13 @@ import { bindGamepad } from "./gamepad";
 import { bindSwipeGlance } from "./swipe-glance";
 import { bindTouchHelm } from "./touch-helm";
 import { sailingOptions } from "./sailing-options";
+import type { HarbourView } from "./render/harbour";
+import { openChart, sailed } from "./harbour/navigation";
 import { Playback } from "./replay/playback";
 import { brief } from "./briefing";
 import { createConfetti } from "./celebrate";
 import { saveStars } from "./stars";
-import { courseSave, finishLine, finishPin, resetToCourse, markPoint, PROTOTYPE_COURSE, steadyWind } from "./sim/boat";
+import { courseSave, finishLine, finishPin, markPoint, PROTOTYPE_COURSE, steadyWind } from "./sim/boat";
 import { bindAudio } from "./audio/control";
 import { bindBoatyard, savedBoat } from "./boatyard";
 import { bindLadder } from "./challenges/ladder";
@@ -255,6 +257,7 @@ sharpButton.addEventListener("click", () => {
 
 function precompileScene() {
   void compile(world.scene).then(() => {
+    if (renderer.getContext().isContextLost()) return;
     reportFailedPrograms();
     uploadTextures();
   }).catch(() => {});
@@ -286,7 +289,7 @@ let environmentReady = false;
 world.environment.ready.then(
   (data) => {
     const mask = data.manifest.sections.shoreMask;
-    water.setShore({
+    if (!race.voyage) water.setShore({
       data: data.shoreMask, width: mask.width, height: mask.height, west: mask.west, south: mask.south, cell: mask.cell,
       distanceRange: mask.distanceRange,
     });
@@ -356,7 +359,8 @@ let dressed: FleetBoat[] | null = null;
 let artBoat: FleetBoat | undefined;
 let ownDressed = selected;
 function labelBoat(boat: FleetBoat) {
-  canvas.setAttribute("aria-label", `${boat.name}, sail ${boat.sail}, sailing on the Lane Cove River`);
+  const waterway = race.voyage ? "Sydney Harbour" : "the Lane Cove River";
+  canvas.setAttribute("aria-label", `${boat.name}, sail ${boat.sail}, sailing on ${waterway}`);
 }
 labelBoat(selected);
 
@@ -436,12 +440,25 @@ let pending: InputEvent[] = [];
 let replaying = false;
 let practice = false;
 let finishTick = Infinity;
-let onBank = (_x: number, _z: number) => false;
+let harbour: HarbourView | undefined;
+let opening: Promise<HarbourView> | undefined;
+let onRiverBank = (_x: number, _z: number) => false;
+const onBank = (x: number, z: number) => race.voyage ? race.voyage.chart.distance(x, z) < .3 : onRiverBank(x, z);
+async function openHarbour() {
+  try {
+    opening ??= import("./render/harbour").then(({ prepareHarbour }) => prepareHarbour(world, water, quality));
+    harbour = await opening;
+    return harbour.chart;
+  } catch (error) {
+    opening = undefined;
+    throw error;
+  }
+}
 const sailing = sailingOptions(assistance => {
   if (!docked && !ladder.run && !review.state && !replaying && race.mode === "sailing") {
     pending.push({ type: "assist", assistance, tick: race.tick });
   }
-}, freeWind => restart(undefined, { startMode: "learn", freeWind }));
+}, (freeWind, freeFrom) => restart(undefined, { startMode: "learn", freeWind, freeFrom }), openHarbour);
 
 // Keep scores and ghosts separate for each route and the pre-wash game. The sprint's moved to -31 with its own finish
 // line; each number of laps and the long river course keep their own.
@@ -493,7 +510,8 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   practice = false;
   finishTick = Infinity;
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
-  raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
+  const freeFrom = options ? options.freeFrom : raceOptions.freeFrom;
+  raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, freeFrom, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
     physics: script ? options?.physics : LIVE_PHYSICS, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true,
     freshApproach: script ? options?.freshApproach : true };
@@ -501,11 +519,13 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
   if (race.outing) {
+    if (!script && freeFrom !== undefined) harbour!.launch(race, freeFrom);
     try {
       const speed = Number(localStorage.getItem(speedKey()));
       if (Number.isFinite(speed) && speed > 0) race.outing.peak = speed;
     } catch { /* Session only. */ }
   } else syncRivalViews(race);
+  labelBoat(ownDressed);
   // Scripted replays and art checks keep the boats as they were, so their pictures compare.
   if (!script) views.forEach((view, i) => pickSailors(view, i === 0));
   poseSailed();
@@ -549,6 +569,10 @@ const inputSink: InputSink = {
     chase.glance("e", false);
     if (docked || optionsPanel.open || ladder.menu) return;
     if (ladder.run) ladder.retry();
+    else if (race.voyage) {
+      pause();
+      endVoyage(true);
+    }
     else raceAgain();
   },
 };
@@ -638,8 +662,10 @@ function pause() {
   voice.clear();
   document.querySelector("#options-title")!.textContent = docked ? "Settings" : review.state ? "Replay paused" : "Sailing paused";
   document.querySelector("#resume")!.textContent = docked ? "Done" : review.state ? "Resume replay" : "Keep sailing";
-  document.querySelector("#retry")!.textContent = ladder.run ? "Retry" : race.freeSail ? "Relaunch" : "Restart race";
-  document.querySelector<HTMLElement>("#course-map")!.hidden = docked || !!race.freeSail || !!ladder.run || !!review.state || race.boat.finished;
+  document.querySelector("#retry")!.textContent = ladder.run ? "Retry" : race.voyage ? "Start over" : race.freeSail ? "Relaunch" : "Restart race";
+  const courseMap = document.querySelector<HTMLElement>("#course-map")!;
+  courseMap.hidden = docked || !!race.freeSail && !race.voyage || !!ladder.run || !!review.state || race.boat.finished && !race.voyage;
+  courseMap.textContent = race.voyage ? "Harbour chart" : "Course map";
   document.querySelector<HTMLElement>("#skills")!.hidden = docked || !!review.state;
   daylight.parentElement!.hidden = !docked;
   sailing.pause(docked || (!ladder.run && !review.state && !replaying && race.mode === "sailing"));
@@ -651,20 +677,49 @@ function home() {
   showDock(true);
   document.querySelector<HTMLButtonElement>("#sail")!.focus({ preventScroll: true });
 }
+/** R sits beside the glance keys. Never let a stray press erase the
+ * passage. Starting over ends this trip, including its log and clock. */
+function endVoyage(startAgain: boolean) {
+  const dialog = document.querySelector<HTMLDialogElement>("#end-voyage")!;
+  if (!race.voyage || dialog.open) return;
+  dialog.querySelector("h2")!.textContent = startAgain ? "Start a new sail?" : "End this sail?";
+  dialog.querySelector("p")!.textContent = "You’ve sailed " + sailed(race.voyage.metres) +
+    ". This trip will end. Every new sail starts at Lane Cove Sailing Club.";
+  dialog.querySelector<HTMLButtonElement>("[value=end]")!.textContent = startAgain ? "Start over" : "End sail";
+  // Form submission is synchronous. Waiting for a queued close event
+  // would let the next key go to the old trip or its pause menu.
+  dialog.querySelector("form")!.onsubmit = event => {
+    event.preventDefault();
+    const finish = event.submitter?.getAttribute("value") === "end";
+    dialog.close();
+    optionsPanel.close();
+    if (!finish) return;
+    if (startAgain) raceAgain();
+    else home();
+  };
+  dialog.showModal();
+}
 const boatyard = bindBoatyard(selected, boat => showBoat(boat, sailing.assistance === "fun"), boat => {
   selected = boat;
   clubSeries = loadSeries();
   home();
 });
-document.querySelector("#course-map")!.addEventListener("click", () => brief(race.wind, race.startMode === "club", undefined, race));
+document.querySelector("#course-map")!.addEventListener("click", () => {
+  if (race.voyage) openChart(race);
+  else brief(race.wind, race.startMode === "club", undefined, race);
+});
 document.querySelector("#pause")!.addEventListener("click", pause);
 document.querySelector("#settings")!.addEventListener("click", pause);
-document.querySelector("#home")!.addEventListener("click", home);
+document.querySelector("#home")!.addEventListener("click", () => {
+  if (race.voyage && (race.voyage.metres > 100 || race.tick * TICK > 60)) endVoyage(false);
+  else home();
+});
 document.querySelector("#finish-home")!.addEventListener("click", home);
 document.querySelector("#sail")!.addEventListener("click", () => launchRace(false));
 document.querySelector("#club")!.addEventListener("click", () => launchRace(true));
 document.querySelector("#resume")!.addEventListener("click", () => optionsPanel.close());
 document.querySelector("#retry")!.addEventListener("click", () => {
+  if (race.voyage && !ladder.run) return endVoyage(true);
   optionsPanel.close();
   inputSink.restart();
 });
@@ -705,12 +760,6 @@ function step() {
   stepRace(race, TICK);
   telemetry?.onRaceTick(race);
   if (race.freeSail) {
-    if (onBank(race.boat.x, race.boat.z)) {
-      resetToCourse(race.boat);
-      race.announcement = "Shallow water! Back beside the first buoy.";
-      race.announcementTime = 3;
-      jump = true;
-    }
     recorded.length = 0;
     return;
   }
@@ -790,6 +839,19 @@ let boatMs = 0;
 /** Rolling average of the CPU time spent in renderer.render: handing the frame's draws to the GPU, in milliseconds. */
 let renderMs = 0;
 let lastDrawnTick = 0;
+let graphicsLost = false;
+canvas.addEventListener("webglcontextlost", event => {
+  event.preventDefault();
+  graphicsLost = true;
+  sound.soften(true);
+});
+canvas.addEventListener("webglcontextrestored", () => {
+  graphicsLost = false;
+  water.invalidateReflectCache();
+  previous = performance.now();
+  resized = true;
+  resetPacing();
+});
 const protest = document.querySelector<HTMLElement>("#protest")!;
 const protestText = document.querySelector<HTMLElement>("#protest-text")!;
 const guide = document.querySelector<HTMLElement>("#guide")!;
@@ -798,7 +860,7 @@ const windArrows = createWindArrows(world.scene);
 const gulls = createGulls(world.scene);
 const fish = createFish(world.scene);
 world.environment.ready.then((data) => {
-  onBank = (x, z) => data.ground(x, z) > -0.3;
+  onRiverBank = (x, z) => data.ground(x, z) > -0.3;
   groundAt = (x, z) => data.ground(x, z);
   windArrows.setLand(onBank);
 }, () => {});
@@ -842,12 +904,19 @@ if (telemetryEnabled) {
 }
 
 function drawScene() {
+  if (graphicsLost) return;
   water.reflect(renderer, chase.camera);
   if (picture) picture.draw(world.scene, chase.camera);
   else renderer.render(world.scene, chase.camera);
 }
 
 function frame(now: number) {
+  // Keep the voyage in place while the GPU is unavailable. A graphics
+  // reset must not sail the boat blind or restart an hours-long outing.
+  if (graphicsLost) {
+    requestAnimationFrame(frame);
+    return;
+  }
   // The local multiplayer game renders its own scene. The dock is drawn no more than 60 times a second, 30 on low quality.
   if (docked && (couch.isOpen || (!resized && !jump && now - previous < (quality === "high" ? 15 : 32)))) {
     requestAnimationFrame(frame);
@@ -901,7 +970,7 @@ function frame(now: number) {
     // preserving every fixed step, placing and replay pose.
     // A wreck plays out in real time before the fleet is run out.
     const waiting = !ladder.run && race.mode === "sailing" && race.boat.finished && (wreckAge(race, race.boat) ?? Infinity) >= wreckDuration(race.boat);
-    accumulator += waiting ? Math.min(dt * 15, 0.25) : dt * timeScale;
+    accumulator += race.voyage && !ladder.run ? dt : waiting ? Math.min(dt * 15, 0.25) : dt * timeScale;
   }
   // Even in fast-forward, cap work at 250 ms (15 ticks). Keep the fractional tick
   // so slower screens don't lose race time or fall behind the sail animation.
@@ -945,8 +1014,8 @@ function frame(now: number) {
   const boats = [shown.boat, ...rivals];
   // From here until it is drawn the race stands between its last two ticks; `drawnTick` is when, in ticks.
   const drawnTick = glide.place(shown, boats, preview ? cruiseClock / TICK : review.state ? review.fraction : Math.max(0, accumulator / TICK), shown.pass);
-  const sceneTime = preview && reducedMotion.matches ? 0 : review.state ? drawnTick * TICK : elapsed;
-  const sceneDt = review.state ? Math.min(0.25, Math.abs(drawnTick - lastDrawnTick) * TICK) : dt;
+  const sceneTime = preview && reducedMotion.matches ? 0 : review.state || shown.voyage ? drawnTick * TICK : elapsed;
+  const sceneDt = review.state || shown.voyage ? Math.min(0.25, Math.abs(drawnTick - lastDrawnTick) * TICK) : dt;
   lastDrawnTick = drawnTick;
   const heading = review.orbitHeading();
   const overhead = !preview && heading === undefined && !debugCam && lessonView() === "overhead";
@@ -965,6 +1034,7 @@ function frame(now: number) {
     chase.update(wreckAt === null ? shown.boat : { ...shown.boat, ...wreckView(shown.boat, wreckAt) },
       studio ? dt * studio.smoothing : dt, rivals, docked || ladder.run ? 0 : shown.countdown, {
         heave: water.heightAt(shown.boat.x, shown.boat.z, sceneTime),
+        harbour: shown.voyage,
         gust: shown.boat.wind / shown.wind.speed,
         // A little space beside the mast keeps the next mark visible over the bow. Fixed views take none.
         side: debugCam || overhead ? 0 : Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7),
@@ -1070,16 +1140,19 @@ function frame(now: number) {
   const waterFrame: WaterFrame = {
     impacts,
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
-    time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
+    time: sceneTime, dt: sceneDt, wind: { speed: shown.voyage?.sea.speed ?? shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
+    voyage: shown.voyage,
     pass: preview || ladder.run ? null : shown.pass, rowingTime,
-    floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))), ...world.environment.moored(),
+    floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))),
+      ...(shown.voyage ? harbour!.moored : world.environment.moored()),
       ...(rowingTime === null ? [] : ROWING_LANES.map(lane => ({ ...rowingPose(rowerTime, lane), length: 5, beam: .24 }))),
       // A capsized or wrecked hull lies in the water as a buoy does, and the ripples lap round it.
       ...boats.filter(boat => boat.wreck || boat.recover > 0).map(({ x, z, heading }) => ({ x, z, heading, length: 1.25, beam: 0.7 }))],
     gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK, lees: !preview && !ladder.run && castsShadows(shown),
   };
   chase.camera.updateMatrixWorld();
-  traffic.update(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime, chase.camera, impacts);
+  traffic.update(shown.voyage ? null : waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime, chase.camera, impacts);
+  harbour?.update(shown.voyage, shown.boat, sceneTime, chase.camera);
   if (studio) {
     waterFrame.waveScale = studio.waveScale;
     studio.styleBoat(views[0]);
