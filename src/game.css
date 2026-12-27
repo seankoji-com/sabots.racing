@@ -230,6 +230,9 @@ dialog h3{margin:18px 0 8px;font:400 var(--heading)/1.15 var(--display)}
 /* And an arrow says there is more to scroll to, until there isn't. */
 .options-scroll.more::after{content:"▾ More" / "";height:44px;display:grid;place-items:end center;color:var(--gold);font-size:14px;font-weight:850;
   background:linear-gradient(#0b1f3900,#0b1f39 55%)}
+/* The iPad app only: App Review wants the privacy policy within the app (guideline 5.1.1). */
+#app-links{margin:0;display:flex;gap:24px}
+#app-links a{color:inherit;display:grid;align-items:center;min-height:44px}
 #options details{text-align:left}
 #options dl{margin:0}
 #options summary{padding:4px 0}

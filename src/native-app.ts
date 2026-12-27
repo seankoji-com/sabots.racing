@@ -8,7 +8,7 @@ export function inNativeApp(loc: Pick<Location, "protocol"> = location): boolean
   return loc.protocol === "capacitor:";
 }
 
-/** The page a credit link should open: Safari cannot open capacitor:// pages from the app. */
+/** The page a link should open: Safari cannot open capacitor:// pages from the app. */
 export function creditHref(href: string, loc: Pick<Location, "protocol"> = location): string {
   if (!inNativeApp(loc)) return href;
   const url = new URL(href, "capacitor://localhost/");
@@ -30,8 +30,9 @@ export function adaptForNativeApp(): void {
   if (!inNativeApp()) return;
   // A long press anywhere would otherwise select text or raise the iOS callout mid-race.
   document.documentElement.classList.add("native-app");
-  for (const link of document.querySelectorAll<HTMLAnchorElement>("#credit a")) {
+  for (const link of document.querySelectorAll<HTMLAnchorElement>("#credit a, #app-links a")) {
     link.href = creditHref(link.getAttribute("href") ?? link.href);
   }
+  document.getElementById("app-links")!.hidden = false;
   hideUntilController(document.getElementById("couch-open")!);
 }

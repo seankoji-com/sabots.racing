@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { creditHref } from "../src/native-app";
 
 // App Store Connect links to these two pages by URL, so they must keep their paths.
 describe("App Store pages", () => {
@@ -16,5 +17,14 @@ describe("App Store pages", () => {
     expect(page).toContain("<title>Tom Tom: support</title>");
     expect(page).toContain('href="https://github.com/seankoji-com/tom-tom/issues"');
     expect(page).toContain('href="privacy.html"');
+  });
+
+  it("links the privacy policy and support from the app's Settings, hidden on the website", () => {
+    const links = readFileSync("index.html", "utf8").match(/<p id="app-links" hidden>.*<\/p>/)?.[0];
+    expect(links).toContain('href="privacy.html"');
+    expect(links).toContain('href="support.html"');
+    const app = { protocol: "capacitor:" };
+    expect(creditHref("privacy.html", app)).toBe("https://tomtom.seankoji.com/privacy.html");
+    expect(creditHref("support.html", app)).toBe("https://tomtom.seankoji.com/support.html");
   });
 });
