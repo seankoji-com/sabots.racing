@@ -1030,7 +1030,7 @@ function frame(now: number) {
   const finishing = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
   fadeRaceLine(finishRibbon, finishing, dt);
   if (finishing) placeRaceLine(finishRibbon, finishLine(shown.boat.course));
-  const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishing ? route?.target : null;
+  const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishing || shown.boat.phase === 1 ? route?.target : null;
   guide.hidden = true;
   if (!preview && (ladder.run || line) && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
     chase.camera.updateMatrixWorld();

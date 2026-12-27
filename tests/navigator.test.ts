@@ -84,6 +84,38 @@ describe("a learner who follows the cue", () => {
   }, 30_000);
 });
 
+/** The way a line tells the sailor to turn: −1 left, 1 right, 0 for a line that does not say. */
+const says = (line: string) => /Hold →|to starboard round|turning to starboard/.test(line) ? 1 : /Hold ←|turning to port/.test(line) ? -1 : 0;
+
+describe("the message and the cue", () => {
+  it("never ask for opposite turns, all the way round a race and back to a missed buoy", () => {
+    for (const level of ["fun", "club", "expert"] as const) {
+      for (const state of [start(level), justMissed(level, 0, 3, 3), justMissed(level, 2, 10, 8, 40)]) {
+        obey(state, { push: 0, rest: 0 }, 130, () => {
+          if (state.countdown <= 0 && !state.boat.finished) {
+            const asked = says(coachingTip(state)), { turn } = courseCue(state);
+            if (asked && turn && asked !== turn) throw new Error(`${level} ${state.tick}: "${coachingTip(state)}", cue ${turn}`);
+          }
+          return state.boat.finished;
+        });
+      }
+    }
+  }, 30_000);
+
+  it("warn her to sheet in before a turn back to a buoy that would gybe her", () => {
+    const state = justMissed("club", 2, 10, 8);
+    const { boat } = state;
+    Object.assign(boat, { heading: (boat.from + 177) % 360, tack: "port", sheet: 1, steer: 0 });
+    boat.boom = Math.abs(boat.boom);
+    stepRace(state);
+    expect(courseCue(state).turn).toBe(1);
+    expect(coachingTip(state)).toContain("sheet in first");
+    // With the sheet in there is nothing to warn of, and the way back is said again.
+    boat.sheet = 0.4;
+    expect(coachingTip(state)).toContain("buoy 3");
+  });
+});
+
 describe("the cue", () => {
   it("keeps to one way round when her course lies dead astern, however she wobbles", () => {
     const state = justMissed("club", 1, 8, 5);
