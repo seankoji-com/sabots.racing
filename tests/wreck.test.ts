@@ -43,6 +43,8 @@ describe("powerboat traffic on the full river course", () => {
     state.boat.x = state.buoys[2].x - 3;
     state.boat.z = state.buoys[2].z;
     state.boat.markHitTime = state.boat.time;
+    // On her way back round it, with no tack to make first: that would be said instead.
+    state.boat.heading = 120;
     state.pass = headOn(state, "RiverCat");
     expect(coachingTip(state, "Sheet in")).toContain("RiverCat ferry!");
     state.pass.seen = true;

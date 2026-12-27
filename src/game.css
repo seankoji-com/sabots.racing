@@ -101,6 +101,7 @@ body.feel :is(#windclock,#bearing,#guide,#sail-guide){display:none!important}
   box-shadow:inset 4px 0 var(--gold),var(--soft)}
 /* The name of the line or buoy being sailed for, on the water; in a lesson, a small gold pointer. */
 #guide{transform:translate(-50%,-100%);text-align:center;color:var(--text);font-size:15px;font-weight:850;line-height:1}
+#guide.under{transform:translate(-50%,6px)}
 #guide:not(:empty){background:var(--glass);border:1px solid var(--line);border-radius:99px;padding:6px 11px}
 #guide:empty::after{content:"";display:block;width:14px;height:14px;border:solid var(--gold);border-width:0 4px 4px 0;transform:rotate(45deg)}
 /* The next mark: a mint chevron and the distance to it. */
@@ -307,6 +308,8 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .crew-trim #tiller{right:12px}
 #tiller svg{display:block;width:100%;height:100%;overflow:visible}
 .tiller-track{fill:none;stroke:#e8f1fb;stroke-opacity:.5;stroke-width:15;stroke-linecap:round}
+.tiller-push{fill:none;stroke:var(--gold);stroke-width:21;stroke-linecap:round;opacity:0;transition:opacity .15s}
+[data-push=left] .tiller-push[data-side=left],[data-push=right] .tiller-push[data-side=right]{opacity:1}
 .tiller-mid{stroke:#fff;stroke-width:3;stroke-linecap:round;opacity:.55}
 .tiller-arm line{stroke:#8a5a2b;stroke-width:9;stroke-linecap:round}
 .tiller-grip{fill:#fffef7;stroke:var(--ink);stroke-width:3}

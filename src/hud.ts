@@ -3,9 +3,10 @@ import { drawMinimap } from "./minimap";
 import { controlNames } from "./input";
 import { gybing, tacking, trimBand, wayOut } from "./coach/manoeuvre";
 import { dirtyAirLine } from "./coach/rules";
-import { courseHeading, courseMark, coursePosition, fromLine, markReminder, roundings, startLine, type Boat } from "./sim/boat";
+import { courseHeading, courseMark, coursePosition, fromLine, markReminder, missedMark, roundings, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
-import { raceGuide, sailingHeading } from "./sim/pilot";
+import { courseCue } from "./sim/navigator";
+import { raceGuide } from "./sim/pilot";
 import { CLEAN_ANGLE, crossingRisk, washTurn, wreckDuration } from "./sim/wash";
 import { boatName, localSpeedScale, playerSeats, racePlace, type RaceState } from "./sim/race";
 import { lineSides, velocity } from "./sim/rules";
@@ -147,6 +148,30 @@ export function coachingTip(state: RaceState, coachLine = "") {
 const turnLabel = (turn: number) => turn < 0 ? "← Left · port" : "Right · starboard →";
 
 /** A traffic instruction takes the place of the course arrow while it is on screen. */
+/**
+ * Whether the sailor is told when to tack and how to get out of the wind. On Hard and in a club race that is hers to
+ * judge: she is shown where the mark lies and told what has gone wrong, and not ordered about.
+ */
+const led = ({ assistance, startMode }: RaceState) => assistance !== "expert" && startMode !== "club";
+
+/** The words for the turn round a mark stay up for a while. She may have made it by then, and need the other way. */
+const outOfDate = (state: RaceState) => state.announcement === "Turn to starboard round the mark." &&
+  (courseCue(state).turn < 0 || !!gybing(state));
+
+/**
+ * On her way back to a mark, the turn she is asked for would take her stern through the wind with the sheet out: the
+ * warning to sheet in comes before she is told anything else, while there is time for it.
+ */
+function gybeAhead(state: RaceState) {
+  const { boat } = state;
+  if (boat.phase !== 1 || boat.markMissedTime === undefined && boat.markHitTime === undefined) return "";
+  const { turn, delta } = courseCue(state), off = difference(boat.heading, boat.from);
+  return turn && turn === Math.sign(off) && Math.abs(off) + Math.abs(delta) > 180 ? gybeWarning(state) : "";
+}
+
+/** She has only just sailed past her mark on the wrong side: say so before anything about how to get back. */
+const justMissed = ({ boat }: RaceState) => !!boat.wrongSide && boat.time - (boat.markMissedTime ?? -Infinity) < 3.5;
+
 export function raceAdvice(state: RaceState, coachLine = "") {
   const { boat } = state;
   if (state.mode !== "sailing") return "";
@@ -184,7 +209,9 @@ export function raceAdvice(state: RaceState, coachLine = "") {
         "Keep turning to " + (penalty.direction < 0 ? "port" : "starboard") + ". " + remaining + "° to go.";
       return "Penalty turn. " + turn;
     }
-    if (state.announcementTime > 0) return state.announcement;
+    const boom = gybeAhead(state);
+    if (boom) return boom;
+    if (state.announcementTime > 0 && !outOfDate(state)) return state.announcement;
   }
   if (state.countdown > 0) return startTip(state);
   if (boat.phase === 2 && !boat.recover) {
@@ -192,9 +219,19 @@ export function raceAdvice(state: RaceState, coachLine = "") {
       return "Go back across the line. Turn round and finish between the yellow buoys.";
     if (raceGuide(state).line === "Return") return "Keep going until you have room to turn round.";
   }
-  if (state.announcementTime > 0) return state.announcement;
+  const boom = gybeAhead(state);
+  if (boom) return boom;
+  if (state.announcementTime > 0 && !outOfDate(state)) return state.announcement;
   if (boat.phase === 0 && raceGuide(state).line === "Return")
     return "Come back behind the yellow buoys, then cross the start line.";
+  if (boat.phase !== 0 && !state.freeSail && !boat.recover && !gybing(state)) {
+    // Being stuck in the wind, or on the wrong side of it, comes before anything about the course.
+    const { turn, tack, stalled } = courseCue(state);
+    const key = turn < 0 ? "Hold ←" : "Hold →";
+    if (justMissed(state)) return missedMark(boat);
+    if (tack && led(state)) return `Time to tack! ${key} until the sail fills on the other side.`;
+    if (stalled && turn && (led(state) || !tacking(boat))) return `No wind in the sail! ${key} until it fills.`;
+  }
   if (boat.phase === 1 && !boat.recover) {
     const mark = courseMark(boat);
     const first = boat.course.marks[0];
@@ -224,7 +261,7 @@ export function raceAdvice(state: RaceState, coachLine = "") {
       return `${pass.kind} wash! Cross the white waves bow first.`;
     }
   }
-  return markReminder(boat) || gybeWarning(state) || coachLine || dirtyAirLine(state);
+  return markReminder(boat) || missedMark(boat) || gybeWarning(state) || coachLine || dirtyAirLine(state);
 }
 
 /** Share of the breeze a sail upwind has to take before the sailor is told. */
@@ -302,6 +339,8 @@ export function countdownText(state: RaceState) {
   if (state.boat.wreck) return (state.tick - state.boat.wreck.tick) / 60 < 2.2 ? "CRASH!" : "";
   if (state.boat.markHitTime !== undefined && state.boat.time - state.boat.markHitTime < 2 &&
       markReminder(state.boat)) return "MARK HIT!";
+  if (state.boat.markMissedTime !== undefined && state.boat.time - state.boat.markMissedTime < 2 &&
+      missedMark(state.boat)) return "MISSED!";
   if (state.countdown > 0) return state.countdown <= 5 ? String(Math.ceil(state.countdown)) : "";
   // The race clock restarts at the horn. A boat called back for starting early is told that instead.
   return state.boat.time < 1.2 && !state.boat.finished && !state.sailors[0].recalled ? "GO!" : "";
@@ -372,6 +411,8 @@ export function syncHud(
   document.body.classList.toggle("crew-trim", state.assistance === "fun");
   // Through a gybe the sheet is held in for the boom, not trimmed for speed: the gold band and the words say so.
   const gybe = gybing(state);
+  const cue = challenge || state.freeSail ? null : courseCue(state);
+  const { penalty } = state.sailors[0];
   const { start, end } = trimBand(state);
   const band = byId("good-trim");
   band.style.top = start * 100 + "%";
@@ -394,7 +435,8 @@ export function syncHud(
   const gust = state.gusts && state.wind.speed > 0 ? boat.wind / (state.wind.speed * (1 - .55 * boat.windShadow)) : 1;
   const scale = state.wind.responsive ? 1 : localSpeedScale(gust, boat.windShadow);
   const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state), state.assistance,
-    state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : wayOut(boat) ?? undefined,
+    !challenge && penalty?.cleared && penalty.direction ? boat.heading + 90 * penalty.direction
+      : state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : (cue ? cue.stalled ? boat.heading + Math.max(-170, Math.min(170, cue.delta)) : null : wayOut(boat)) ?? undefined,
     !!state.gusts || boat.windShadow > 0.05, gybe);
   const air = windNote(state, gust);
   const note = byId("wind-note");
@@ -404,36 +446,39 @@ export function syncHud(
   byId("speed-card").classList.toggle("full-speed", ratio === 1);
   windSector ??= bindWindSector(byId("windclock"));
   windSector(boat, true);
-  const bearing = byId("bearing");
+  /** The course label, written once at the end. */
+  let course = "";
   const advice = challenge ? "" : raceAdvice(state, coachLine);
   const traffic = typeof advice === "string" ? null : advice;
   document.body.classList.toggle("prestart", prestart);
-  if (lesson || (coached && !coached.goal)) setText(bearing, "");
-  else if (boat.wreck && state.mode === "sailing" && (state.tick - boat.wreck.tick) / 60 < wreckDuration(boat)) setText(bearing, "Race over");
-  else if (boat.finished) setText(bearing, state.mode === "sailing" ? "Fast-forwarding the fleet" : "Race complete");
-  else if (traffic) setText(bearing, traffic.bearing);
-  else if (challenge && !challenge.goal) setText(bearing, "Hold your reach");
+  if (lesson || (coached && !coached.goal)) course = "";
+  else if (boat.wreck && state.mode === "sailing" && (state.tick - boat.wreck.tick) / 60 < wreckDuration(boat)) course = "Race over";
+  else if (boat.finished) course = state.mode === "sailing" ? "Fast-forwarding the fleet" : "Race complete";
+  else if (traffic) course = traffic.bearing;
+  // The turn is all that counts until it is done: the way to the mark can wait.
+  else if (penalty && !challenge) course = !penalty.cleared || !penalty.direction ? "Penalty turn"
+    : penalty.direction < 0 ? "← Keep turning · port" : "Keep turning · starboard →";
+  else if (challenge && !challenge.goal) course = "Hold your reach";
   else if (prestart) {
     const gap = -lineSides(boat).mostForward;
     const closing = coursePosition(velocity(boat)).along;
     const eta = closing > .25 && gap >= 0 ? ` · ~${(gap / closing).toFixed(1)} s` : "";
-    setText(bearing, gap < 0 ? "Over line" : `${gap.toFixed(1)} m to line${eta}`);
+    course = gap < 0 ? "Over line" : `${gap.toFixed(1)} m to line${eta}`;
   }
   else {
-    const point = challenge?.goal ?? raceGuide(state).target;
-    const target = bearingTo(boat.x, boat.z, point);
     // Head to wind the way out comes first, the same way the wind clock says; the course again once the sail fills.
-    const out = challenge ? null : wayOut(boat);
-    const aim = out ?? (challenge || club || boat.phase === 0 ? target : sailingHeading(boat, point));
-    const delta = difference(aim, boat.heading);
-    const turn = Math.abs(delta) <= 5 ? Math.abs(boat.steer) > 0.08 ? "Centre the rudder" : "Straight ahead"
+    const point = cue?.point ?? challenge?.goal ?? raceGuide(state).target;
+    const target = cue?.target ?? bearingTo(boat.x, boat.z, point);
+    const delta = cue?.delta ?? difference(target, boat.heading);
+    const turn = (cue ? cue.turn === 0 : Math.abs(delta) <= 5) ? Math.abs(boat.steer) > 0.08 ? "Centre the rudder" : "Straight ahead"
       : turnLabel(delta);
     const metres = Math.ceil(Math.hypot(boat.x - point.x, boat.z - point.z));
     const marked = !challenge && boat.phase !== 0 && document.getElementById("target-tag")?.hidden === false;
-    if (gybe && !challenge && Math.abs(boat.steer) > 0.15) setText(bearing, boat.steer < 0 ? "← Keep turning · port" : "Keep turning · starboard →");
-    else setText(bearing, [out !== null && Math.abs(delta) > 5 && Math.abs(boat.steer) > 0.15 ? turn.replace("Left", "Keep turning").replace("Right", "Keep turning") : turn,
-      out !== null ? "Fill the sail" : aim !== target ? "Sail upwind" : marked ? "" : metres + " m", club ? bearingText(target) : ""]
-      .filter(Boolean).join(" · "));
+    if (gybe && !challenge && Math.abs(boat.steer) > 0.15) course = boat.steer < 0 ? "← Keep turning · port" : "Keep turning · starboard →";
+    else if (cue?.tack && led(state)) course = delta < 0 ? "← Tack left! Hold it" : "Tack right! Hold it →";
+    else course = [cue?.stalled && cue.turn && Math.abs(boat.steer) > 0.15 ? turn.replace("Left", "Keep turning").replace("Right", "Keep turning") : turn,
+      cue?.stalled ? "Fill the sail" : cue?.upwind ? "Sail upwind" : marked ? "" : metres + " m", club ? bearingText(target) : ""]
+      .filter(Boolean).join(" · ");
   }
   const prompt = lesson ? lessonPrompt(challenge.index, boat) : undefined;
   // Coached lessons: a recent checkpoint line, else a warning, else the coach's instruction (guided) or the step name.
@@ -484,7 +529,7 @@ export function syncHud(
     }
   }
   if (!challenge && state.highlights && state.tick < state.highlights.until &&
-      !boat.recover && state.announcementTime <= 0 && !state.sailors[0].penalty && !state.pass && boat.trimState === "drawing") {
+      !boat.recover && state.announcementTime <= 0 && !state.sailors[0].penalty && !state.pass && !gybeAhead(state) && boat.trimState === "drawing") {
     tip = state.highlights.cheer;
   }
   if (state.freeSail) {
@@ -494,24 +539,37 @@ export function syncHud(
     setText(byId("race-place"), ((state.outing?.peak ?? 0) * 1.944).toFixed(1) + " kn");
     setText(byId("clock-label"), "Wash stars");
     setText(byId("clock"), "★ " + state.cleanCrossings);
-    if (!traffic?.danger) setText(bearing, "Buoys found · " + state.outing!.visited.length + "/" + boat.course.marks.length);
+    if (!traffic?.danger) course = "Buoys found · " + state.outing!.visited.length + "/" + boat.course.marks.length;
     tip = traffic?.danger ? traffic.line : boat.wreck?.kind === "RiverCat" ? coachingTip(state)
       : state.announcementTime > 0 ? state.announcement : state.washFeedback && boat.time < state.washFeedback.until
       ? state.washFeedback.clean ? "Nice! Bow first through the wash." : "Turn into the white waves next time."
       : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : gybeWarning(state);
   } else if (practice) setText(byId("stage-label"), "Practice");
-  const reminder = !challenge && !state.sailors[0].penalty && state.mode === "sailing" ? markReminder(boat) : "";
+  // Said and shown together: back behind the buoy while the marker leads her there, then past it.
+  const goingBack = !!boat.wrongSide || !!state.nav?.back;
+  const missed = missedMark(boat, goingBack);
+  const reminder = !challenge && !state.freeSail && !state.sailors[0].penalty && state.mode === "sailing" ? markReminder(boat) || missed : "";
   if (reminder) {
-    setText(byId("stage-label"), "Round again");
+    setText(byId("stage-label"), reminder === missed && goingBack ? "Go back" : "Round again");
     // Keep the instruction in the stage card while traffic or recovery needs the message.
     const washing = state.pass || (state.washFeedback && boat.time < state.washFeedback.until);
-    if (!tip || tip.includes("round it again") || (!washing && state.announcementTime <= 0)) tip = reminder;
+    // So does the way out of the wind: she can't go back anywhere until the sail fills. And the boom, as it comes over.
+    const turning = !!gybe || !!gybeAhead(state) || !!cue && !justMissed(state) && (cue.tack && led(state) || cue.stalled && cue.turn !== 0);
+    if (!tip || tip.includes("round it again") || (!washing && !turning && state.announcementTime <= 0)) tip = reminder;
   }
   message.classList.toggle("mark-hit", !!reminder && tip === reminder);
   if (coached) syncLessonPanels(state, coached);
   message.classList.toggle("cheer", /^(Finished in |Good start!|\w+ mark rounded!|Lap \d!|Last turn!|Nice |Nice!)/.test(tip));
   message.hidden = !tip;
   setText(message, controlNames(tip));
+  // The touch tiller shows a gold patch on the side to push. It is a tiller: pushed left, the boat turns right.
+  const wants = /^Hold →|^Steer right/.test(tip) && prestart || key === "ArrowRight" || course.includes("→") ? "left"
+    : /^Hold ←|^Steer left/.test(tip) && prestart || key === "ArrowLeft" || course.startsWith("←") ? "right" : "";
+  const tiller = byId("tiller");
+  if (tiller.dataset.push !== wants) tiller.dataset.push = wants;
+  // There the arrows would point the opposite way to the push.
+  setText(byId("bearing"), document.body.classList.contains("touch")
+    ? course.replace("← Left", "Turn left").replace("Right", "Turn right").replace("Centre the rudder", "Let go").replace("← ", "").replace(" →", "") : course);
 
   const result = byId("result");
   if (state.mode === "finished" && !challenge) {

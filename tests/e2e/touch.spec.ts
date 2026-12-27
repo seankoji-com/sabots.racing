@@ -143,3 +143,40 @@ test("?touch=1 and ?touch=0 pin the controls", async ({ page }) => {
   await page.touchscreen.tap(200, 200);
   expect(await page.evaluate(() => document.body.classList.contains("touch"))).toBe(false);
 });
+
+test("a buoy passed on the wrong side is called out, and the label, the message and the gold patch agree on the way back", async ({ page }) => {
+  await page.goto("/?touch=1");
+  await startRiver(page);
+  await page.waitForFunction(() => window.__tomtom?.frames() > 10);
+  // Racing up to the first buoy, with it on her left.
+  await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    const buoy = state.buoys.find((b) => b.radius > 0.4)!;
+    const heading = 90, along = { x: Math.sin(heading * Math.PI / 180), z: Math.cos(heading * Math.PI / 180) };
+    state.countdown = 0;
+    state.sailors[0].recalled = false;
+    for (const rival of state.rivals) rival.x += 400;
+    Object.assign(state.boat, { phase: 1, leg: 0, heading, speed: 2, tack: "port", markAngle: undefined,
+      x: buoy.x - 5 * along.x + 4 * along.z, z: buoy.z - 5 * along.z - 4 * along.x });
+  });
+  await expect(page.locator("#countdown")).toHaveText("MISSED!", { timeout: 15_000 });
+  await expect(page.locator("#stage-label")).toHaveText("Go back");
+  // A tiller goes the other way: pushed left, the boat turns right.
+  const seen = await page.evaluate(async () => {
+    const wrong: string[] = [];
+    let turns = 0;
+    for (let i = 0; i < 80; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const label = document.querySelector("#bearing")!.textContent!, message = document.querySelector("#message")!.textContent!;
+      const push = document.querySelector<HTMLElement>("#tiller")!.dataset.push;
+      const right = /right|starboard/i.test(label), left = /left|port/i.test(label);
+      if (right || left) turns++;
+      if ((right ? "left" : left ? "right" : "") !== push) wrong.push(label + " / push " + push);
+      const asked = /Push the tiller (left|right)/.exec(message)?.[1];
+      if (asked && push && asked !== push) wrong.push(message + " / push " + push);
+    }
+    return { wrong, turns };
+  });
+  expect(seen.wrong).toEqual([]);
+  expect(seen.turns).toBeGreaterThan(5);
+});

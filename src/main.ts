@@ -51,7 +51,7 @@ import { configureRenderer, createWorld } from "./render/world";
 import {
   applyEvent, castsShadows, CLUB_RIVALS, createRace, LIVE_PHYSICS, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
-import { raceGuide } from "./sim/pilot";
+import { sailorGuide } from "./sim/navigator";
 import { wreckAge, wreckDuration } from "./sim/wash";
 import { fadeRaceLine, placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
@@ -494,7 +494,8 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
-    physics: script ? options?.physics : LIVE_PHYSICS, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
+    physics: script ? options?.physics : LIVE_PHYSICS, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true,
+    freshApproach: script ? options?.freshApproach : true };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
@@ -729,7 +730,7 @@ function step() {
   // so act on the moment of finishing, not on every tick afterwards.
   if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null && race.startMode === "learn") {
     // The ghost and personal best are learn-mode races, which always start the same way.
-    if (!practice) ghost.save({ assistance: raceOptions.assistance, player: raceOptions.player, riverCat: race.riverCat, trafficRoll: race.trafficRoll, wrecks: race.wrecks, physics: race.physics, finishTime: race.boat.finishTime, events: recorded });
+    if (!practice) ghost.save({ assistance: raceOptions.assistance, player: raceOptions.player, riverCat: race.riverCat, trafficRoll: race.trafficRoll, wrecks: race.wrecks, physics: race.physics, freshApproach: race.boat.freshApproach, finishTime: race.boat.finishTime, events: recorded });
     // Scripted replays (the test hook) don't count as Toby's personal best.
     if (!practice && !replaying && (best === null || race.boat.finishTime < best)) {
       best = race.boat.finishTime;
@@ -1021,7 +1022,7 @@ function frame(now: number) {
   studio?.cameraOffset();
   // Mark the actual aiming point on the water. The bearing remains useful when it goes off screen.
   const racing = !shown.freeSail && !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
-  const route = racing ? raceGuide(shown) : null;
+  const route = racing ? sailorGuide(shown) : null;
   const line = route?.line;
   // The line has its own distance before the start.
   targetArrow.update(racing && !debugCam ? arrowTarget(shown.boat) : null, chase.camera, sceneTime, shown.boat.phase ? shown.boat : undefined);
@@ -1029,7 +1030,7 @@ function frame(now: number) {
   const finishing = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
   fadeRaceLine(finishRibbon, finishing, dt);
   if (finishing) placeRaceLine(finishRibbon, finishLine(shown.boat.course));
-  const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishing ? route?.target : null;
+  const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishing || shown.boat.phase === 1 ? route?.target : null;
   guide.hidden = true;
   if (!preview && (ladder.run || line) && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
     chase.camera.updateMatrixWorld();
@@ -1037,7 +1038,10 @@ function frame(now: number) {
     if (projected.z < 1 && projected.z > 0 && Math.abs(projected.x) < .95 && Math.abs(projected.y) < .68) {
       guide.hidden = false;
       if (guide.textContent !== (line ?? "")) guide.textContent = line ?? "";
-      guide.style.left = (50 + projected.x * 50) + "%";
+      // Kept whole on the screen, and under the chevron where both stand over the same line.
+      const half = guide.offsetWidth / 2 + 6;
+      guide.style.left = Math.min(innerWidth - half, Math.max(half, (1 + projected.x) * innerWidth / 2)) + "px";
+      guide.classList.toggle("under", line === "Start" || line === "Finish");
       guide.style.top = (50 - projected.y * 50) + "%";
     }
   }

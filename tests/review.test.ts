@@ -144,3 +144,15 @@ it("keeps the fastest valid, size-bounded log and handles denied storage", () =>
   const blocked = () => { throw Error("storage unavailable"); };
   expect(storeBest(null, race, { getItem: blocked, setItem: blocked })).toEqual(race);
 });
+
+it("remembers that a best race was sailed with a fresh approach to a missed mark, and never says so of an older one", () => {
+  const events: InputEvent[] = [{ tick: 3, type: "down", key: "ArrowUp" }];
+  const kept = new Map<string, string>();
+  const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+  storeBest(null, { finishTime: 90, events, physics: 7 }, storage);
+  expect(loadBest(storage)!.freshApproach).toBeUndefined();
+  expect(ghostPlayback(loadBest(storage)!).state.boat.freshApproach).toBeUndefined();
+  storeBest(null, { finishTime: 80, events, physics: 7, freshApproach: true }, storage);
+  expect(loadBest(storage)).toMatchObject({ finishTime: 80, physics: 7, freshApproach: true });
+  expect(ghostPlayback(loadBest(storage)!).state.boat.freshApproach).toBe(true);
+});

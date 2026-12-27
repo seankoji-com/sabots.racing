@@ -308,6 +308,15 @@ export interface Boat {
   markScraped?: boolean;
   /** Stays set until the sailor completes a clean rounding. */
   markHitTime?: number;
+  /** When she sailed past her next mark on the wrong side of it. Stays set until she has rounded it. */
+  markMissedTime?: number;
+  /** She is past it on that side now, and not yet back behind it. */
+  wrongSide?: boolean;
+  /**
+   * Coming back behind the mark starts the rounding afresh, however she got there (see RaceOptions.freshApproach).
+   * Older recordings make her unwind every wrong turn first.
+   */
+  freshApproach?: boolean;
   /** Old recordings depend on the original drag and helm. */
   carrySpeed?: boolean;
   /** Physics 6 rudder (src/sim/helm.ts): more bite when slow, and it eases back to the middle instead of snapping. */
@@ -412,6 +421,14 @@ export function markReminder(boat: Boat) {
     : `Round buoy ${number} again. Keep it on your right.`;
 }
 
+/** What a sailor who passed her mark on the wrong side is told, until she has rounded it: the way back, then the way past. */
+export function missedMark(boat: Boat, goingBack = !!boat.wrongSide) {
+  if (boat.markMissedTime === undefined || boat.phase !== 1 || boat.finished || boat.recover > 0) return "";
+  const number = boat.leg % boat.course.marks.length + 1;
+  return goingBack ? `You missed buoy ${number}! Go back and keep it on your right.`
+    : `Sail past buoy ${number} with it on your right.`;
+}
+
 export function raceTarget(boat: Boat): Point {
   if (boat.phase === 0) return coursePoint(startLine.along + 2, boat.lane);
   if (boat.phase === 2) {
@@ -462,6 +479,13 @@ export function followMark(boat: Boat): boolean {
   }
   if (boat.markAngle === undefined) boat.markAngle = bearing > 0 ? bearing - FULL_TURN : bearing;
   else boat.markAngle += bearing - boat.markAngle - FULL_TURN * Math.round((bearing - boat.markAngle) / FULL_TURN);
+  // Back behind the mark she is on its approach again, and owes it no turns from the last try.
+  if (boat.freshApproach && ahead < -1) boat.markAngle = bearing > 0 ? bearing - FULL_TURN : bearing;
+  // Below this she is past the mark with it on her left.
+  const wrong = ahead > 1 && boat.markAngle < -1.5 * Math.PI;
+  if (wrong && !boat.wrongSide) boat.markMissedTime = boat.time;
+  // Until she is back behind it: then another pass on the wrong side is another miss.
+  if (wrong || ahead < -1) boat.wrongSide = wrong;
   if (touching && !boat.markScraped) {
     const progressed = boat.roundStep > 0 || boat.markAngle > 0;
     boat.markScraped = true;
@@ -528,14 +552,16 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
   // from the last top mark) need never take her that far to its starboard side: once she has come round past its
   // starboard beam she has rounded it, however close she stays or whichever way she then heads.
   const unwound = !free || boat.markAngle! > -Math.PI;
-  const gates = unwound && near && boat.roundStep === 2 && ahead > 1.6 && abeam > 1.7;
+  // Having touched it she starts again from its approach side. Older recordings could score the gates regardless.
+  const clean = !boat.freshApproach || !boat.markScraped;
+  const gates = unwound && near && clean && boat.roundStep === 2 && ahead > 1.6 && abeam > 1.7;
   // A boat through the first two gates that swings wide of the last one is left to it while she is still coming
   // back in toward the mark, so a rounding the gates would score is scored on the same tick as before when she
   // goes straight on; one that swings out and then turns back in is scored by the gate, later, as it always was.
   const from = fromMark(mark, before.along, before.across);
   const comingIn = boat.roundStep === 2 && ahead > 1.6 && markDistance < Math.hypot(from.ahead, from.abeam);
   const round = free && !boat.markScraped && boat.markAngle! > 0 && (abeam > 1.7 || boat.markAngle! > Math.PI / 2) && !comingIn;
-  if (unwound && near && boat.roundStep === 0 && ahead >= -5 && ahead <= 0 && abeam < -1.45) {
+  if (unwound && near && clean && boat.roundStep === 0 && ahead >= -5 && ahead <= 0 && abeam < -1.45) {
     boat.roundStep = 1;
   } else if (near && boat.roundStep === 1 && ahead > 2.5 && abeam < 0.6) {
     boat.roundStep = 2;
@@ -544,6 +570,8 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
     boat.markAngle = undefined;
     boat.markScraped = false;
     boat.markHitTime = undefined;
+    boat.markMissedTime = undefined;
+    boat.wrongSide = undefined;
     boat.leg += 1;
     if (boat.leg >= roundings(boat.course)) {
       boat.phase = 2;
@@ -668,6 +696,8 @@ export function resetToCourse(boat: Boat) {
   // She is lifted back before her mark, so her turn round it starts again from there.
   boat.markAngle = undefined;
   boat.markScraped = false;
+  boat.markMissedTime = undefined;
+  boat.wrongSide = undefined;
   const home = finishLine(boat.course).centre, at = markPoint(mark);
   const reset =
     boat.phase === 0

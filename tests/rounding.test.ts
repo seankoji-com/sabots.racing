@@ -149,6 +149,57 @@ describe("rounding a mark", () => {
     expect(said.filter(call => call.includes("rounded"))).toEqual([]);
   });
 
+  it("counts a boat that comes back behind the buoy and rounds it properly, whatever she did before", () => {
+    // Past it on the wrong side, across its bow and back down its port side: she owes a whole turn.
+    const wound: Track = [[-12, 3], [12, 3], [12, -5], [-6, -5]];
+    const again: Track = [[-6, -5], [0, -4], [5, 0], [4, 5]];
+    const live = racer();
+    live.freshApproach = true;
+    sail(live, TOP_MARK, wound);
+    expect(live.leg).toBe(0);
+    expect(live.markMissedTime).toBeDefined();
+    expect(sail(live, TOP_MARK, again).some(call => call.includes("rounded"))).toBe(true);
+    expect(live.leg).toBe(1);
+    // A race recorded before this sails the same track and is still not round, as it was not then.
+    const recorded = racer();
+    sail(recorded, TOP_MARK, wound);
+    sail(recorded, TOP_MARK, again);
+    expect(recorded.leg).toBe(0);
+  });
+
+  it("does not let the gates score a buoy she touched, until she has come round to it again", () => {
+    // Her hull leans on it all the way past, and she carries straight on through the gates.
+    const past = (boat: Boat) => {
+      sail(boat, TOP_MARK, [[-6, -2], [-1, -1.8]]);
+      boat.touchingBuoy = 2;
+      sail(boat, TOP_MARK, [[-1, -1.8], [1, -1.8]]);
+      boat.touchingBuoy = undefined;
+      sail(boat, TOP_MARK, [[1, -1.8], [4.4, -2.6], [5, 4]]);
+    };
+    const live = racer();
+    live.freshApproach = true;
+    past(live);
+    expect(live.leg).toBe(0);
+    // A race recorded before this was scored there, and still is.
+    const recorded = racer();
+    past(recorded);
+    expect(recorded.leg).toBe(1);
+    expect(markReminder(live)).toContain("round buoy 1 again");
+    sail(live, TOP_MARK, [[5, 4], [-8, 6], [-8, -4], [4.4, -2.6], [5, 4]]);
+    expect(live.leg).toBe(1);
+  });
+
+  it("still does not count the wrong side, or a boat that never gets back behind the buoy", () => {
+    const wrong = racer();
+    wrong.freshApproach = true;
+    sail(wrong, TOP_MARK, [[-12, 3], [6, 3], [6, 12], [-12, 12], [-12, 3], [6, 3]]);
+    expect(wrong.leg).toBe(0);
+    const ahead = racer();
+    ahead.freshApproach = true;
+    sail(ahead, TOP_MARK, [[-12, 3], [6, 3], [6, -6], [2, -6], [6, -6], [6, 6]]);
+    expect(ahead.leg).toBe(0);
+  });
+
   it("follows a boat's turn through ticks where the race does not score it", () => {
     // A penalty turn or righting skips the check; the bearing is still followed, so the wrong-way pass is not lost.
     const boat = racer();

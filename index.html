@@ -169,7 +169,7 @@
   <div id="protest" class="hud" aria-hidden="true" hidden><svg viewBox="0 0 24 20" aria-hidden="true">
     <path d="m2 2 8 4m12-4-8 4M6 17q6-6 12 0" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
     <path d="M5 6h4v4H5zm10 0h4v4h-4z" fill="currentColor"/></svg><span id="protest-text">Oi!</span></div>
-  <div id="guide" aria-hidden="true"></div>
+  <div id="guide" class="hud" aria-hidden="true"></div>
   <div id="countdown" class="hud" aria-hidden="true" hidden></div>
   <div id="bearing" class="hud card">Steer</div>
   <div id="message" role="status" class="hud card" hidden></div>
@@ -223,6 +223,8 @@
     aria-label="Tiller. Drag it left to turn right, right to turn left. Let go to centre the rudder.">
     <svg viewBox="-92 -100 184 108" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
       <path class="tiller-track" d="M-57.8 -68.9A90 90 0 0 1 57.8 -68.9"/>
+      <path class="tiller-push" data-side="left" d="M-57.8 -68.9A90 90 0 0 1 -26.3 -86.1"/>
+      <path class="tiller-push" data-side="right" d="M26.3 -86.1A90 90 0 0 1 57.8 -68.9"/>
       <line class="tiller-mid" x1="0" y1="-97" x2="0" y2="-83"/>
       <g class="tiller-ghost" style="display:none"><circle cy="-90" r="13"/></g>
       <g class="tiller-arm"><line x1="0" y1="4" x2="0" y2="-90"/><circle class="tiller-grip" cy="-90" r="14"/></g>
