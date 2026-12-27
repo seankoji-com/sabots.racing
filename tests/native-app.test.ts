@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { creditHref, hideUntilController, inNativeApp } from "../src/native-app";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { adaptForNativeApp, creditHref, hideUntilController, inNativeApp } from "../src/native-app";
 
 const app = { protocol: "capacitor:" };
 const web = { protocol: "https:" };
@@ -30,5 +30,46 @@ describe("iPad app adjustments", () => {
     expect(button.hidden).toBe(true);
     events.dispatchEvent(new Event(wake));
     expect(button.hidden).toBe(false);
+  });
+
+  describe("on the page", () => {
+    /** The page's own elements, as index.html has them, with only what adaptForNativeApp touches. */
+    function open(protocol: string, pads: unknown[] = []) {
+      const page = {
+        "couch-open": { hidden: false }, "app-links": { hidden: true },
+        link: { href: "privacy.html", getAttribute: () => "privacy.html" }, classes: new Set<string>(), window: new EventTarget(),
+      };
+      vi.stubGlobal("location", { protocol });
+      vi.stubGlobal("window", page.window);
+      vi.stubGlobal("navigator", { getGamepads: () => pads });
+      vi.stubGlobal("document", {
+        documentElement: { classList: page.classes },
+        querySelectorAll: (selector: string) => selector.includes("#app-links a") ? [page.link] : [],
+        getElementById: (id: "couch-open" | "app-links") => page[id],
+      });
+      adaptForNativeApp();
+      return page;
+    }
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("changes nothing on the website", () => {
+      const page = open("https:");
+      expect(page["couch-open"].hidden).toBe(false);
+      expect(page["app-links"].hidden).toBe(true);
+      expect(page.link.href).toBe("privacy.html");
+    });
+
+    it("shows the privacy link and hides Two players in the app until a key wakes it", () => {
+      const page = open("capacitor:", [null, null]);
+      expect(page["app-links"].hidden).toBe(false);
+      expect(page.link.href).toBe("https://tomtom.seankoji.com/privacy.html");
+      expect(page["couch-open"].hidden).toBe(true);
+      page.window.dispatchEvent(new Event("keydown"));
+      expect(page["couch-open"].hidden).toBe(false);
+    });
+
+    it("keeps Two players when a gamepad connected while the game loaded", () => {
+      expect(open("capacitor:", [null, { id: "pad" }])["couch-open"].hidden).toBe(false);
+    });
   });
 });

@@ -8,7 +8,7 @@ export function inNativeApp(loc: Pick<Location, "protocol"> = location): boolean
   return loc.protocol === "capacitor:";
 }
 
-/** The page a link should open: Safari cannot open capacitor:// pages from the app. */
+/** The page a link should open: no browser can open the app's capacitor:// pages. */
 export function creditHref(href: string, loc: Pick<Location, "protocol"> = location): string {
   if (!inNativeApp(loc)) return href;
   const url = new URL(href, "capacitor://localhost/");
@@ -34,5 +34,6 @@ export function adaptForNativeApp(): void {
     link.href = creditHref(link.getAttribute("href") ?? link.href);
   }
   document.getElementById("app-links")!.hidden = false;
-  hideUntilController(document.getElementById("couch-open")!);
+  // A gamepad pressed while the game was loading has already connected, and won't say so again.
+  if (!navigator.getGamepads().some(Boolean)) hideUntilController(document.getElementById("couch-open")!);
 }
