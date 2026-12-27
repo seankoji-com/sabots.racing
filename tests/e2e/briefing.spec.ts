@@ -81,7 +81,9 @@ test("the boatshed previews both routes and pause shows the race without moving 
   await page.keyboard.press("c");
   await page.waitForFunction(() => window.__tomtom.state().pass?.kind === "Speedboat", undefined, { timeout: 60000 });
   await expect(page.locator("#stage-label")).toHaveText("Turn 1 of 3");
-  await expect(page.locator("#guide")).toBeHidden();
+  // On the way to a buoy the only marker on the water is the one for the side to pass it on, once she is near.
+  const marker = page.locator("#guide");
+  if (await marker.isVisible()) await expect(marker).toHaveText("Pass here");
   await page.locator("#pause").click();
   const paused = await tick();
   await page.locator("#course-map").click();

@@ -62,7 +62,8 @@ test("on a short screen the next mark leaves the speed and steering cue clear", 
       expect(tag.x + tag.width <= panel!.x || tag.x >= panel!.x + panel!.width ||
         tag.y >= panel!.y + panel!.height || tag.y + tag.height <= panel!.y).toBeTruthy();
     } else {
-      expect(await page.locator("#bearing").textContent()).toMatch(/\d+ m/);
+      // With no tag the cue says how far, unless it has a tack to ask for.
+      expect(await page.locator("#bearing").textContent()).toMatch(/\d+ m|Tack!/);
     }
   }
 });
@@ -155,7 +156,9 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-phone-reach.png" });
   await page.evaluate(() => { window.__tomtom.state().boat.heading = 30; });
   await expect(card).not.toHaveClass(/fast/);
-  await expect(page.locator("#trim-action")).toHaveText("Turn away");
+  // In a race the message says which way out of the wind, so nothing beside the boom does.
+  await expect(page.locator("#message")).toContainText(/No wind in the sail!|Time to tack!/);
+  await expect(page.locator("#trim-action")).toBeHidden();
   await reach();
   await expect(card).toHaveClass(/fast/, { timeout: 30000 });
   await page.keyboard.press("r");

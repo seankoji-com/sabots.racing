@@ -421,11 +421,11 @@ export function markReminder(boat: Boat) {
     : `Round buoy ${number} again. Keep it on your right.`;
 }
 
-/** What a sailor who passed her mark on the wrong side is told, until she has rounded it. */
-export function missedMark(boat: Boat) {
+/** What a sailor who passed her mark on the wrong side is told, until she has rounded it: the way back, then the way past. */
+export function missedMark(boat: Boat, goingBack = !!boat.wrongSide) {
   if (boat.markMissedTime === undefined || boat.phase !== 1 || boat.finished || boat.recover > 0) return "";
   const number = boat.leg % boat.course.marks.length + 1;
-  return boat.wrongSide ? `You missed buoy ${number}! Go back behind it and try again.`
+  return goingBack ? `You missed buoy ${number}! Go back behind it and try again.`
     : `Sail past buoy ${number} with it on your right.`;
 }
 
@@ -552,14 +552,16 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
   // from the last top mark) need never take her that far to its starboard side: once she has come round past its
   // starboard beam she has rounded it, however close she stays or whichever way she then heads.
   const unwound = !free || boat.markAngle! > -Math.PI;
-  const gates = unwound && near && boat.roundStep === 2 && ahead > 1.6 && abeam > 1.7;
+  // Having touched it she starts again from its approach side. Older recordings could score the gates regardless.
+  const clean = !boat.freshApproach || !boat.markScraped;
+  const gates = unwound && near && clean && boat.roundStep === 2 && ahead > 1.6 && abeam > 1.7;
   // A boat through the first two gates that swings wide of the last one is left to it while she is still coming
   // back in toward the mark, so a rounding the gates would score is scored on the same tick as before when she
   // goes straight on; one that swings out and then turns back in is scored by the gate, later, as it always was.
   const from = fromMark(mark, before.along, before.across);
   const comingIn = boat.roundStep === 2 && ahead > 1.6 && markDistance < Math.hypot(from.ahead, from.abeam);
   const round = free && !boat.markScraped && boat.markAngle! > 0 && (abeam > 1.7 || boat.markAngle! > Math.PI / 2) && !comingIn;
-  if (unwound && near && boat.roundStep === 0 && ahead >= -5 && ahead <= 0 && abeam < -1.45) {
+  if (unwound && near && clean && boat.roundStep === 0 && ahead >= -5 && ahead <= 0 && abeam < -1.45) {
     boat.roundStep = 1;
   } else if (near && boat.roundStep === 1 && ahead > 2.5 && abeam < 0.6) {
     boat.roundStep = 2;

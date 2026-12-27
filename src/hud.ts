@@ -382,7 +382,8 @@ export function syncHud(
   document.body.classList.toggle("crew-trim", state.assistance === "fun");
   // Through a gybe the sheet is held in for the boom, not trimmed for speed: the gold band and the words say so.
   const gybe = gybing(state);
-  const cue = challenge ? null : courseCue(state);
+  const cue = challenge || state.freeSail ? null : courseCue(state);
+  const { penalty } = state.sailors[0];
   const { start, end } = trimBand(state);
   const band = byId("good-trim");
   band.style.top = start * 100 + "%";
@@ -405,7 +406,7 @@ export function syncHud(
   const gust = state.gusts && state.wind.speed > 0 ? boat.wind / (state.wind.speed * (1 - .55 * boat.windShadow)) : 1;
   const scale = state.wind.responsive ? 1 : localSpeedScale(gust, boat.windShadow);
   const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state), state.assistance,
-    state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : (cue ? cue.stalled ? boat.heading + cue.delta : null : wayOut(boat)) ?? undefined,
+    state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : (cue ? cue.stalled ? boat.heading + Math.max(-170, Math.min(170, cue.delta)) : null : wayOut(boat)) ?? undefined,
     !!state.gusts || boat.windShadow > 0.05, gybe);
   const air = windNote(state, gust);
   const note = byId("wind-note");
@@ -424,6 +425,9 @@ export function syncHud(
   else if (boat.wreck && state.mode === "sailing" && (state.tick - boat.wreck.tick) / 60 < wreckDuration(boat)) course = "Race over";
   else if (boat.finished) course = state.mode === "sailing" ? "Fast-forwarding the fleet" : "Race complete";
   else if (traffic) course = traffic.bearing;
+  // The turn is all that counts until it is done: the way to the mark can wait.
+  else if (penalty && !challenge) course = !penalty.cleared || !penalty.direction ? "Penalty turn"
+    : penalty.direction < 0 ? "← Keep turning · port" : "Keep turning · starboard →";
   else if (challenge && !challenge.goal) course = "Hold your reach";
   else if (prestart) {
     const gap = -lineSides(boat).mostForward;
@@ -433,7 +437,7 @@ export function syncHud(
   }
   else {
     // Head to wind the way out comes first, the same way the wind clock says; the course again once the sail fills.
-    const point = cue?.point ?? challenge!.goal!;
+    const point = cue?.point ?? challenge?.goal ?? raceGuide(state).target;
     const target = cue?.target ?? bearingTo(boat.x, boat.z, point);
     const delta = cue?.delta ?? difference(target, boat.heading);
     const turn = (cue ? cue.turn === 0 : Math.abs(delta) <= 5) ? Math.abs(boat.steer) > 0.08 ? "Centre the rudder" : "Straight ahead"
@@ -511,14 +515,16 @@ export function syncHud(
       ? state.washFeedback.clean ? "Nice! Bow first through the wash." : "Turn into the white waves next time."
       : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : gybeWarning(state);
   } else if (practice) setText(byId("stage-label"), "Practice");
-  const missed = missedMark(boat);
+  // Said and shown together: back behind the buoy while the marker leads her there, then past it.
+  const goingBack = !!boat.wrongSide || !!state.nav?.back;
+  const missed = missedMark(boat, goingBack);
   const reminder = !challenge && !state.freeSail && !state.sailors[0].penalty && state.mode === "sailing" ? markReminder(boat) || missed : "";
   if (reminder) {
-    setText(byId("stage-label"), reminder === missed ? "Go back" : "Round again");
+    setText(byId("stage-label"), goingBack ? "Go back" : "Round again");
     // Keep the instruction in the stage card while traffic or recovery needs the message.
     const washing = state.pass || (state.washFeedback && boat.time < state.washFeedback.until);
-    // So does the way out of the wind: she can't go back anywhere until the sail fills.
-    const turning = !gybe && !!cue && (cue.tack || cue.stalled && cue.turn !== 0);
+    // So does the way out of the wind: she can't go back anywhere until the sail fills. And the boom, as it comes over.
+    const turning = !!gybe || !!cue && (cue.tack || cue.stalled && cue.turn !== 0);
     if (!tip || tip.includes("round it again") || (!washing && !turning && state.announcementTime <= 0)) tip = reminder;
   }
   message.classList.toggle("mark-hit", !!reminder && tip === reminder);

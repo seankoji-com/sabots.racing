@@ -4,7 +4,7 @@ import { trimBand } from "../src/coach/manoeuvre";
 import { coachingTip, countdownText } from "../src/hud";
 import { courseMark, headingTo, missedMark, nearMark, sprintCourse } from "../src/sim/boat";
 import { difference } from "../src/sim/math";
-import { courseCue, sailorGuide } from "../src/sim/navigator";
+import { courseCue, navigate, sailorGuide } from "../src/sim/navigator";
 import { applyEvent, createRace, LIVE_PHYSICS, stepRace, type Assistance, type Key, type RaceState } from "../src/sim/race";
 
 /** How the learner steers: seconds a key is held at a time and then let go (0 holds it until the cue changes). */
@@ -143,18 +143,18 @@ describe("the cue", () => {
     expect(head).toBeGreaterThan(20);
   });
 
-  it("only watches: a race sails the same with it or without", () => {
-    const sail = (blind: boolean) => {
-      const state = start("expert");
-      for (let i = 0; i < 2400; i++) {
-        if (blind) state.nav = undefined;
-        if (i === 300) applyEvent(state, { tick: i, type: "down", key: "ArrowLeft" });
-        if (i === 330) applyEvent(state, { tick: i, type: "up", key: "ArrowLeft" });
+  it("only watches: asking it changes nothing in the race, wherever the boat is", () => {
+    for (const state of [start("expert"), start("fun"), justMissed("club", 0, 3, 3), justMissed("club", 2, 10, 8, 40)]) {
+      for (let i = 0; i < 1500; i++) {
         stepRace(state);
+        if (i % 25) continue;
+        const before = structuredClone(state);
+        navigate(state, state.nav);
+        navigate(state, undefined);
+        sailorGuide(state);
+        expect(state).toEqual(before);
       }
-      return [state.boat, ...state.rivals].map(({ x, z, heading, leg }) => ({ x, z, heading, leg }));
-    };
-    expect(sail(true)).toEqual(sail(false));
+    }
   });
 });
 

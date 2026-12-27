@@ -167,6 +167,28 @@ describe("rounding a mark", () => {
     expect(recorded.leg).toBe(0);
   });
 
+  it("does not let the gates score a buoy she touched, until she has come round to it again", () => {
+    // Her hull leans on it all the way past, and she carries straight on through the gates.
+    const past = (boat: Boat) => {
+      sail(boat, TOP_MARK, [[-6, -2], [-1, -1.8]]);
+      boat.touchingBuoy = 2;
+      sail(boat, TOP_MARK, [[-1, -1.8], [1, -1.8]]);
+      boat.touchingBuoy = undefined;
+      sail(boat, TOP_MARK, [[1, -1.8], [4.4, -2.6], [5, 4]]);
+    };
+    const live = racer();
+    live.freshApproach = true;
+    past(live);
+    expect(live.leg).toBe(0);
+    // A race recorded before this was scored there, and still is.
+    const recorded = racer();
+    past(recorded);
+    expect(recorded.leg).toBe(1);
+    expect(markReminder(live)).toContain("round buoy 1 again");
+    sail(live, TOP_MARK, [[5, 4], [-8, 6], [-8, -4], [4.4, -2.6], [5, 4]]);
+    expect(live.leg).toBe(1);
+  });
+
   it("still does not count the wrong side, or a boat that never gets back behind the buoy", () => {
     const wrong = racer();
     wrong.freshApproach = true;
