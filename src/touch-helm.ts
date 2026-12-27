@@ -264,13 +264,14 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
 
   const pointer = (el: HTMLElement, down: (e: PointerEvent) => void, move: (e: PointerEvent) => void, up: (e: PointerEvent) => void) => {
     el.addEventListener("contextmenu", (e) => e.preventDefault());
-    el.addEventListener("pointerdown", (e) => {
+    const grab = (e: PointerEvent) => {
       e.preventDefault();
       if (!active()) return;
       el.setPointerCapture(e.pointerId);
       el.classList.add("active");
       down(e);
-    });
+    };
+    el.addEventListener("pointerdown", grab);
     el.addEventListener("pointermove", (e) => { if (el.hasPointerCapture(e.pointerId)) move(e); });
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
       el.addEventListener(type, (e) => {
@@ -278,9 +279,15 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
         if (el !== tillerEl || !helm.holdingTiller) el.classList.remove("active");
       });
     }
+    return grab;
   };
-  pointer(tillerEl, (e) => helm.grabTiller(e.pointerId, e.clientX, state()), (e) => helm.moveTiller(e.pointerId, e.clientX),
+  const grabTiller = pointer(tillerEl, (e) => helm.grabTiller(e.pointerId, e.clientX, state()), (e) => helm.moveTiller(e.pointerId, e.clientX),
     (e) => helm.releaseTiller(e.pointerId));
+  // The touch that restores the controls still targets the water. Hit-test again after bindInputMode shows them.
+  document.querySelector<HTMLCanvasElement>("#scene")!.addEventListener("pointerdown", (e) => {
+    if ((e.pointerType === "touch" || e.pointerType === "pen") &&
+        tillerEl.contains(document.elementFromPoint(e.clientX, e.clientY))) grabTiller(e);
+  });
   pointer(ropeEl, (e) => helm.grabRope(e.pointerId, e.clientY, e.timeStamp, state()), (e) => {
     const before = helm.ropeGoal;
     helm.moveRope(e.pointerId, e.clientY, e.timeStamp);

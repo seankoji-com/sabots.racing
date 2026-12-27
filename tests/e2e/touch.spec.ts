@@ -155,6 +155,23 @@ test("switches to the keyboard on a sailing key and back to touch on a tap", asy
   expect(errors).toEqual([]);
 });
 
+test("the first drag after a sailing key steers the hidden tiller", async ({ page }) => {
+  await page.goto("/");
+  await startRiver(page);
+  const box = (await page.locator("#tiller").boundingBox())!;
+  const grip = { id: 1, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("#tiller")).toBeHidden();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip] });
+  await expect(page.locator("#tiller")).toBeVisible();
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...grip, x: grip.x - 120 }] });
+  const steer = () => page.evaluate(() => window.__tomtom.state().boat.steer);
+  await expect.poll(steer).toBeGreaterThan(0.8);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(steer).toBe(0);
+});
+
 test("?touch=1 and ?touch=0 pin the controls", async ({ page }) => {
   await page.goto("/?touch=1");
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);
