@@ -2,10 +2,10 @@ import { drawMinimap } from "./minimap";
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
 import { controlNames } from "./input";
 import { gybing, tacking, trimBand, wayOut } from "./coach/manoeuvre";
-import { courseCue } from "./coach/course-cue";
 import { dirtyAirLine } from "./coach/rules";
 import { courseHeading, courseMark, coursePosition, fromLine, markReminder, missedMark, roundings, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
+import { courseCue } from "./sim/navigator";
 import { raceGuide } from "./sim/pilot";
 import { CLEAN_ANGLE, crossingRisk, washTurn, wreckDuration } from "./sim/wash";
 import { boatName, localSpeedScale, playerSeats, racePlace, type RaceState } from "./sim/race";
@@ -436,7 +436,7 @@ export function syncHud(
     const point = cue?.point ?? challenge!.goal!;
     const target = cue?.target ?? bearingTo(boat.x, boat.z, point);
     const delta = cue?.delta ?? difference(target, boat.heading);
-    const turn = Math.abs(delta) <= 5 ? Math.abs(boat.steer) > 0.08 ? "Centre the rudder" : "Straight ahead"
+    const turn = (cue ? cue.turn === 0 : Math.abs(delta) <= 5) ? Math.abs(boat.steer) > 0.08 ? "Centre the rudder" : "Straight ahead"
       : turnLabel(delta);
     const metres = Math.ceil(Math.hypot(boat.x - point.x, boat.z - point.z));
     const marked = !challenge && boat.phase !== 0 && document.getElementById("target-tag")?.hidden === false;
@@ -533,7 +533,7 @@ export function syncHud(
   if (tiller.dataset.push !== wants) tiller.dataset.push = wants;
   // There the arrows would point the opposite way to the push.
   setText(byId("bearing"), document.body.classList.contains("touch")
-    ? course.replace("← Left", "Turn left").replace("Right", "Turn right").replace("← ", "").replace(" →", "") : course);
+    ? course.replace("← Left", "Turn left").replace("Right", "Turn right").replace("Centre the rudder", "Let go").replace("← ", "").replace(" →", "") : course);
 
   const result = byId("result");
   if (state.mode === "finished" && !challenge) {

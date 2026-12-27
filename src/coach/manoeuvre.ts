@@ -6,8 +6,7 @@ import { difference } from "../sim/math";
 import type { RaceState } from "../sim/race";
 
 /** Degrees either side of the wind in which a sail gives no drive, and the closest a Sabot is sailed to it. */
-export const NO_GO = 43;
-const CLOSE_HAULED = 54;
+const NO_GO = 43, CLOSE_HAULED = 54;
 /** The boom is over once it lies this far out on the new side, radians, or most of the way to where the sheet lets it. */
 const OVER = 0.26;
 /** Rudder, of 1, that counts as turning rather than holding a course. */
@@ -15,13 +14,12 @@ const TURNING = 0.15;
 
 /**
  * Head to wind or nearly: the heading to turn to, or null when she is sailing. The way she is already turning, so a tack is
- * carried through; with the rudder let go, the short way out. `side` (−1 or 1) is the side of the wind her course lies on
- * when she has to tack to it: then that is the way, rudder or none, so a sailor who lets go half way is not sent back.
+ * carried through; with the rudder let go, the short way out.
  */
-export function wayOut({ heading, from, steer }: Pick<Boat, "heading" | "from" | "steer">, side = 0): number | null {
+export function wayOut({ heading, from, steer }: Pick<Boat, "heading" | "from" | "steer">): number | null {
   const off = difference(heading, from);
   if (Math.abs(off) >= NO_GO) return null;
-  const way = side ? side : Math.abs(steer) > TURNING ? Math.sign(steer) : Math.sign(off) || 1;
+  const way = Math.abs(steer) > TURNING ? Math.sign(steer) : Math.sign(off) || 1;
   return from + way * CLOSE_HAULED;
 }
 

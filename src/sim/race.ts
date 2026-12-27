@@ -13,6 +13,7 @@ import { KEY_KICK, latchCourse, setStartPose } from "./helm";
 import { checkBuoy, hullImpact, rowerImpact, wreckImpact } from "./impact";
 import { rowerContact, ROWING_LANES, rowingPose, rowingVelocity } from "./rowers";
 import { difference, unit } from "./math";
+import { navigate, type Nav } from "./navigator";
 import { fleetInput } from "./pilot";
 import {
   advancePenalty, between, capsuleContact, dot, giveWay, inMarkZone, isTacking, lineSides,
@@ -163,6 +164,8 @@ export interface RaceState {
   rivals: RaceBoat[];
   /** Indexed by fleet position: Tom Tom, then rivals in entry order. */
   sailors: SailorRules[];
+  /** What the sailor was last asked to do (src/sim/navigator.ts). It is only shown to her: nothing sails by it. */
+  nav?: Nav;
   encounters: Encounter[];
   buoys: { x: number; z: number; radius: number }[];
   held: Set<Key>;
@@ -470,6 +473,13 @@ export function sailOnAfterRace(state: RaceState, dt = TICK) {
 
 /** One fixed simulation step. */
 export function stepRace(state: RaceState, dt = TICK) {
+  sailTick(state, dt);
+  const { boat } = state;
+  if (state.mode !== "sailing" || state.freeSail || boat.finished || boat.course === PROTOTYPE_COURSE) return;
+  state.nav = navigate(state, state.nav).nav;
+}
+
+function sailTick(state: RaceState, dt: number) {
   state.tick += 1;
   if (state.mode !== "sailing") return;
   const club = state.startMode === "club";

@@ -310,6 +310,8 @@ export interface Boat {
   markHitTime?: number;
   /** When she sailed past her next mark on the wrong side of it. Stays set until she has rounded it. */
   markMissedTime?: number;
+  /** She is past it on that side now, and not yet back behind it. */
+  wrongSide?: boolean;
   /**
    * Coming back behind the mark starts the rounding afresh, however she got there (see RaceOptions.freshApproach).
    * Older recordings make her unwind every wrong turn first.
@@ -419,16 +421,12 @@ export function markReminder(boat: Boat) {
     : `Round buoy ${number} again. Keep it on your right.`;
 }
 
-/** Metres behind her mark, on its approach side, at which a boat that missed it can start her rounding again. */
-export const BEHIND_MARK = 3;
-
 /** What a sailor who passed her mark on the wrong side is told, until she has rounded it. */
 export function missedMark(boat: Boat) {
   if (boat.markMissedTime === undefined || boat.phase !== 1 || boat.finished || boat.recover > 0) return "";
   const number = boat.leg % boat.course.marks.length + 1;
-  const { along, across } = coursePosition(boat);
-  return fromMark(courseMark(boat), along, across).ahead > -BEHIND_MARK ? `You missed buoy ${number}! Go back behind it.`
-    : `Now sail past buoy ${number} with it on your right.`;
+  return boat.wrongSide ? `You missed buoy ${number}! Go back behind it and try again.`
+    : `Sail past buoy ${number} with it on your right.`;
 }
 
 export function raceTarget(boat: Boat): Point {
@@ -484,7 +482,10 @@ export function followMark(boat: Boat): boolean {
   // Back behind the mark she is on its approach again, and owes it no turns from the last try.
   if (boat.freshApproach && ahead < -1) boat.markAngle = bearing > 0 ? bearing - FULL_TURN : bearing;
   // Below this she is past the mark with it on her left.
-  if (ahead > 1 && boat.markAngle < -1.5 * Math.PI) boat.markMissedTime ??= boat.time;
+  const wrong = ahead > 1 && boat.markAngle < -1.5 * Math.PI;
+  if (wrong && !boat.wrongSide) boat.markMissedTime = boat.time;
+  // Until she is back behind it: then another pass on the wrong side is another miss.
+  if (wrong || ahead < -1) boat.wrongSide = wrong;
   if (touching && !boat.markScraped) {
     const progressed = boat.roundStep > 0 || boat.markAngle > 0;
     boat.markScraped = true;
@@ -568,6 +569,7 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
     boat.markScraped = false;
     boat.markHitTime = undefined;
     boat.markMissedTime = undefined;
+    boat.wrongSide = undefined;
     boat.leg += 1;
     if (boat.leg >= roundings(boat.course)) {
       boat.phase = 2;
@@ -693,6 +695,7 @@ export function resetToCourse(boat: Boat) {
   boat.markAngle = undefined;
   boat.markScraped = false;
   boat.markMissedTime = undefined;
+  boat.wrongSide = undefined;
   const home = finishLine(boat.course).centre, at = markPoint(mark);
   const reset =
     boat.phase === 0

@@ -51,7 +51,7 @@ import { configureRenderer, createWorld } from "./render/world";
 import {
   applyEvent, castsShadows, CLUB_RIVALS, createRace, LIVE_PHYSICS, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
-import { raceGuide } from "./sim/pilot";
+import { sailorGuide } from "./sim/navigator";
 import { wreckAge, wreckDuration } from "./sim/wash";
 import { fadeRaceLine, placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
@@ -1022,7 +1022,7 @@ function frame(now: number) {
   studio?.cameraOffset();
   // Mark the actual aiming point on the water. The bearing remains useful when it goes off screen.
   const racing = !shown.freeSail && !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
-  const route = racing ? raceGuide(shown) : null;
+  const route = racing ? sailorGuide(shown) : null;
   const line = route?.line;
   // The line has its own distance before the start.
   targetArrow.update(racing && !debugCam ? arrowTarget(shown.boat) : null, chase.camera, sceneTime, shown.boat.phase ? shown.boat : undefined);

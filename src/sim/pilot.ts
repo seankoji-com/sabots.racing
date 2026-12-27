@@ -1,5 +1,5 @@
 import {
-  BEHIND_MARK, courseHeading, courseMark, coursePoint, coursePosition, fromLine, fromMark, linePoint, headingTo, nearMark, raceProgress, raceTarget, startLine,
+  courseHeading, courseMark, coursePoint, coursePosition, fromLine, fromMark, linePoint, headingTo, nearMark, raceProgress, raceTarget, startLine,
   steerToHeading, waitingHeading, type Boat, type BoatInput,
 } from "./boat";
 import { bearingTo, clamp, difference, radians, unit, type Point } from "./math";
@@ -22,7 +22,7 @@ export function sailingHeading(boat: Boat, target: Point) {
 }
 
 /** Where a point is from the boat's mark, measured the way boats reach that mark (fromMark). */
-function seenFromMark(boat: Boat, point: Point) {
+export function seenFromMark(boat: Boat, point: Point) {
   const { along, across } = coursePosition(point);
   return fromMark(courseMark(boat), along, across);
 }
@@ -54,40 +54,6 @@ function roundingTarget(boat: Boat) {
     return nearMark(mark, 6, track);
   }
   return target;
-}
-
-/** Closest to the wind the last leg back to a missed mark is laid, with a little in hand over close-hauled. */
-const LAID = 60;
-
-/**
- * Where a sailor who passed her mark on the wrong side should head: back behind it, wide of the buoy, to a spot from
- * which she can lay it in one go, then past it with it on her right. The fleet's pilots never need it.
- */
-function wayBack(boat: Boat): Point {
-  const mark = courseMark(boat);
-  const approach = headingTo(mark);
-  const entrance = nearMark(mark, -1, -3.6);
-  const { ahead, abeam } = seenFromMark(boat, boat);
-  const lays = Math.abs(difference(bearingTo(boat.x, boat.z, entrance), boat.from)) >= closeHauled;
-  if (ahead < -12 || ahead < -BEHIND_MARK && lays) return entrance;
-  // The last leg follows the approach, or bears away from it as far as the wind asks.
-  let last = approach;
-  for (let swing = 0; swing <= 90; swing += 5) {
-    const way = [approach + swing, approach - swing].find(heading => Math.abs(difference(heading, boat.from)) >= LAID);
-    if (way !== undefined) { last = way; break; }
-  }
-  const run = unit(last - approach);
-  const start = { ahead: -1 - 9 * run.z, abeam: -3.6 - 9 * run.x };
-  // Straight there, unless that runs over the buoy: then by way of a point clear of it.
-  const dAhead = start.ahead - ahead, dAbeam = start.abeam - abeam;
-  const t = clamp(-(ahead * dAhead + abeam * dAbeam) / Math.max(1e-6, dAhead ** 2 + dAbeam ** 2), 0, 1);
-  const near = { ahead: ahead + t * dAhead, abeam: abeam + t * dAbeam };
-  const gap = Math.hypot(near.ahead, near.abeam);
-  if (t > 0 && t < 1 && gap < 3) {
-    const side = gap > 0.05 ? 4.5 / gap : 0;
-    return nearMark(mark, side ? near.ahead * side : 0, side ? near.abeam * side : 4.5);
-  }
-  return nearMark(mark, start.ahead, start.abeam);
 }
 
 function keepClearOfMark(boat: Boat, heading: number) {
@@ -131,8 +97,7 @@ export function clubTarget(boat: Boat, recalled: boolean, countdown: number) {
  * itself, and don't ask for a last-second turn if already sailing through it. */
 export function raceGuide({ boat, sailors, countdown }: RaceState) {
   const target = clubTarget(boat, sailors[0].recalled, countdown);
-  if (boat.phase === 1) return boat.markMissedTime !== undefined && boat.roundStep === 0
-    ? { target: wayBack(boat), line: "This way" } : { target, line: "" };
+  if (boat.phase === 1) return { target, line: "" };
   const finishing = boat.phase === 2;
   const { finish } = boat.course;
   if (finishing && finish) {
