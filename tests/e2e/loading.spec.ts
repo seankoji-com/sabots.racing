@@ -10,11 +10,11 @@ async function openAsApp(page: Page, { holdGame = false } = {}) {
   await page.goto("/?quality=low", { waitUntil: "commit" });
 }
 
-type Fault = "start" | "first draw" | "end of the first frame";
+type Fault = "start" | "rest of the set-up" | "first draw" | "end of the first frame";
 type Start = { loading: boolean; spoken: string; frames: number };
 /**
  * Notes what is on show as the graphics set-up starts, which holds up the page, and how many frames came before it.
- * `broken` stops the graphics from starting, or fails the first frame as it draws or just after.
+ * `broken` stops the graphics from starting, or fails the set-up after them, or the first frame as it draws or just after.
  */
 async function watchGraphics(page: Page, broken?: Fault) {
   await page.addInitScript((broken) => {
@@ -43,6 +43,11 @@ async function watchGraphics(page: Page, broken?: Fault) {
       if (broken === "first draw" && drawing) throw new Error("no first frame");
       drawElements.apply(this, args);
     };
+    const listen = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof listen>) {
+      if (broken === "rest of the set-up" && this instanceof Element && this.id === "practise") throw new Error("no set-up");
+      listen.apply(this, args);
+    };
     const { toggle } = DOMTokenList.prototype;
     DOMTokenList.prototype.toggle = function (...args) {
       if (broken === "end of the first frame" && drawing && args[0] === "underway") throw new Error("no second frame");
@@ -64,8 +69,8 @@ test("the iPad app draws its loading screen before the graphics start, then show
   await expect(page.locator("html")).toHaveClass("native-app");
 });
 
-for (const broken of ["start", "first draw", "end of the first frame"] as const) {
-  test(`the iPad app says so when the graphics fail at the ${broken}`, async ({ page }) => {
+for (const broken of ["start", "rest of the set-up", "first draw", "end of the first frame"] as const) {
+  test(`the iPad app says so when the game fails at the ${broken}`, async ({ page }) => {
     await watchGraphics(page, broken);
     await openAsApp(page);
     await expect(page.getByRole("alert")).toContainText("Tom Tom couldn’t start");

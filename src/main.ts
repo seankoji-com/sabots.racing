@@ -1253,8 +1253,6 @@ function frame(now: number) {
   else reviewMap.close();
   requestAnimationFrame(frame);
 }
-// If the first frame fails, the iPad app's loading screen stays up to say so.
-requestAnimationFrame((now) => { frame(now); endLoading(); });
 
 document.querySelector("#practise")!.addEventListener("click", () => {
   if (!review.state) return;
@@ -1614,3 +1612,6 @@ window.__tomtom = {
     gpu: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries },
   }),
 };
+
+// Last, so that if anything in the set-up or the first frame fails, the iPad app's loading screen stays up to say so.
+requestAnimationFrame((now) => { frame(now); endLoading(); });
