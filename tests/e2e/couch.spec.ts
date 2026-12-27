@@ -44,9 +44,17 @@ test("one gamepad can be passed between turns but cannot steer two boats at once
   await expect(start).toBeDisabled();
   await page.locator('.couch [data-value="trial"]').tap();
   await expect(start).toBeEnabled();
+  await start.tap();
+  await expect(page.locator('.couch [data-act="pause"]')).toBeVisible();
   await page.evaluate(() => {
     Object.assign(navigator.getGamepads()[0]!, { connected: false });
     window.dispatchEvent(new Event("gamepaddisconnected"));
   });
+  await expect(page.locator("#couch-pause-title")).toBeVisible();
+  const keyboard = page.locator('.couch [data-act="keyboard"]');
+  await expect(keyboard).toBeHidden();
+  await page.keyboard.press("a");
+  await expect(keyboard).toBeVisible();
+  await page.getByRole("button", { name: "Change setup" }).click();
   await expect(start).toBeDisabled();
 });

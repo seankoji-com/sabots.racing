@@ -172,6 +172,22 @@ test("the first drag after a sailing key steers the hidden tiller", async ({ pag
   await expect.poll(steer).toBe(0);
 });
 
+test("the first vertical drag after a sailing key also hauls the rope", async ({ page }) => {
+  await page.goto("/");
+  await startRiver(page);
+  const box = (await page.locator("#rope").boundingBox())!;
+  const grip = { id: 1, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("#rope")).toBeHidden();
+  const sheet = () => page.evaluate(() => window.__tomtom.state().boat.sheet);
+  const before = await sheet();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...grip, y: grip.y + 80 }] });
+  await expect.poll(sheet).toBeLessThan(before - 0.1);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+});
+
 test("?touch=1 and ?touch=0 pin the controls", async ({ page }) => {
   await page.goto("/?touch=1");
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);

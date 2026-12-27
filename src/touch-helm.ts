@@ -283,12 +283,7 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
   };
   const grabTiller = pointer(tillerEl, (e) => helm.grabTiller(e.pointerId, e.clientX, state()), (e) => helm.moveTiller(e.pointerId, e.clientX),
     (e) => helm.releaseTiller(e.pointerId));
-  // The touch that restores the controls still targets the water. Hit-test again after bindInputMode shows them.
-  document.querySelector<HTMLCanvasElement>("#scene")!.addEventListener("pointerdown", (e) => {
-    if ((e.pointerType === "touch" || e.pointerType === "pen") &&
-        tillerEl.contains(document.elementFromPoint(e.clientX, e.clientY))) grabTiller(e);
-  });
-  pointer(ropeEl, (e) => helm.grabRope(e.pointerId, e.clientY, e.timeStamp, state()), (e) => {
+  const grabRope = pointer(ropeEl, (e) => helm.grabRope(e.pointerId, e.clientY, e.timeStamp, state()), (e) => {
     const before = helm.ropeGoal;
     helm.moveRope(e.pointerId, e.clientY, e.timeStamp);
     // A light buzz as each arm's length of rope comes in, where the device can.
@@ -297,6 +292,13 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
       try { navigator.vibrate?.(8); } catch { /* No vibration here. */ }
     }
   }, (e) => helm.releaseRope(e.pointerId, e.timeStamp));
+  // The touch that restores the controls still targets the water. Hit-test again after bindInputMode shows them.
+  document.querySelector<HTMLCanvasElement>("#scene")!.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    if (tillerEl.contains(hit)) grabTiller(e);
+    else if (ropeEl.contains(hit)) grabRope(e);
+  });
 
   const letGo = () => {
     keys.releaseAll();

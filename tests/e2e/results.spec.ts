@@ -47,6 +47,11 @@ for (const [width, height] of [[390, 844], [320, 568]]) {
     await expect(notes).toHaveJSProperty("open", true);
     const panel = (await notes.boundingBox())!;
     const controls = (await page.locator("#review-playback").boundingBox())!;
+    const map = (await page.locator("#review-map-canvas").boundingBox())!;
+    expect(map.height).toBeGreaterThanOrEqual(90);
+    expect(map.x + map.width).toBeLessThanOrEqual(panel.x);
+    expect(panel.y + panel.height).toBeLessThan(height / 2);
+    expect(controls.y + controls.height).toBeLessThanOrEqual((await page.locator("#credit").boundingBox())!.y);
     expect(panel.y + panel.height).toBeLessThanOrEqual(controls.y);
     expect(controls.y + controls.height).toBeLessThanOrEqual(height);
   });
@@ -54,18 +59,28 @@ for (const [width, height] of [[390, 844], [320, 568]]) {
 
 test("the smallest phone has room for the track after a finish or wreck", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await finish(page);
   for (const wreck of [false, true]) {
     if (wreck) {
+      await page.goto("/?timeScale=4");
+      await startRiver(page);
+      await page.waitForFunction(() => window.__tomtom.state().countdown === 0);
       await page.evaluate(() => {
         const race = window.__tomtom.state();
-        race.boat.wreck = { tick: race.tick, kind: "Speedboat", push: { x: 1, z: 0 }, spin: 220 };
+        const { x, z, heading, leg } = race.boat;
+        const angle = heading * Math.PI / 180;
+        race.pass = {
+          kind: "Speedboat", x: x + 9 * Math.sin(angle), z: z + 9 * Math.cos(angle),
+          heading: (heading + 180) % 360, speed: 9, leg, age: 3, stern: 3.5, seen: false, clean: false,
+        };
       });
-      await expect(page.locator("#result-title")).toHaveText("Wrecked!");
-    }
+      await expect(page.locator("#result-title")).toHaveText("Wrecked!", { timeout: 30000 });
+      await expect(page.locator("#skill-stars")).toBeHidden();
+    } else await finish(page);
     const ribbon = (await page.locator("#route-ribbon").boundingBox())!;
-    const stars = (await page.locator("#skill-stars").boundingBox())!;
-    expect(stars.y - ribbon.y - ribbon.height).toBeGreaterThanOrEqual(140);
+    const below = (await page.locator(wreck ? "#result-bar" : "#skill-stars").boundingBox())!;
+    expect(below.y - ribbon.y - ribbon.height).toBeGreaterThanOrEqual(140);
     await expect(page.locator("#route-play")).toBeInViewport();
+    await page.locator("#tab-notes").click();
+    await expect.poll(async () => (await page.locator("#result-notes").boundingBox())?.height).toBeGreaterThan(100);
   }
 });

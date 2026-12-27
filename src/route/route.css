@@ -85,8 +85,9 @@
 @media (max-width: 640px) and (max-height: 700px) and (orientation: portrait) {
   /* Leave a full map below even a long wreck report. The card can scroll on short screens. */
   #result[data-tab=route] #route { height: auto; padding: 8px 8px 216px; }
-  #result[data-tab=route] #route-ribbon { position: relative; left: 0; top: 0; max-width: calc(100% - 54px); padding: 5px 8px; }
-  #result[data-tab=route] #route-play { top: auto; right: auto; left: 8px; bottom: 180px; }
+  #result[data-tab=route] #route-ribbon { position: relative; left: 0; top: 0; max-width: calc(100% - 64px); padding: 5px 8px; }
+  #result[data-tab=route] #route-play { top: auto; right: 8px; bottom: 180px; }
+  #result[data-tab=notes] #route { height: max(350px, 100dvh - 210px); }
   #result #route-ribbon h1 { font-size: 20px; }
   #result #result-copy, #route-legend { font-size: 13px; }
   #result-bar { padding: 6px; gap: 4px; }

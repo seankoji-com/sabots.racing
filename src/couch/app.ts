@@ -139,6 +139,8 @@ export class CouchApp {
   keyboardConnected() {
     this.keyboard = true;
     if (this.screen === "setup") this.renderSetup();
+    if (this.screen === "pause" && this.lost.length)
+      this.dialog.querySelector<HTMLButtonElement>('[data-act="keyboard"]')!.hidden = false;
   }
 
   open() {
@@ -312,7 +314,8 @@ export class CouchApp {
     });
     if (lost.length) {
       this.lost = lost;
-      this.pause(lost.map((p) => `Player ${p + 1}'s gamepad disconnected.`).join(" ") + " Reconnect it, or switch to the keyboard.");
+      this.pause(lost.map((p) => `Player ${p + 1}'s gamepad disconnected.`).join(" ") +
+        (this.keyboard ? " Reconnect it, or switch to the keyboard." : " Reconnect it or press a key on a keyboard."));
       return;
     }
     this.accumulator = Math.min(this.accumulator + dt, TICK * 6);
@@ -556,9 +559,9 @@ export class CouchApp {
     const section = this.dialog.querySelector<HTMLElement>('[data-screen="pause"]')!;
     section.querySelector(".couch-reason")!.textContent = reason;
     const keyboard = section.querySelector<HTMLButtonElement>('[data-act="keyboard"]')!;
-    keyboard.hidden = !this.lost.length;
+    keyboard.hidden = !this.keyboard || !this.lost.length;
     this.show("pause");
-    if (this.lost.length) keyboard.focus();
+    if (!keyboard.hidden) keyboard.focus();
     this.say(reason);
   }
 
