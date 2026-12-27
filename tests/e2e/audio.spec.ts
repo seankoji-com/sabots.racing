@@ -5,6 +5,21 @@ import type { InputEvent } from "../../src/sim/race";
 
 const script = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) as InputEvent[];
 
+test("the speaker restores sound from zero and updates Settings", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#settings").click();
+  await page.locator("#volume").press("Home");
+  await expect(page.locator("#volume")).toHaveValue("0");
+  await page.locator("#resume").click();
+  const speaker = page.locator("#speaker");
+  await speaker.click();
+  await expect(speaker).not.toHaveClass(/silent/);
+  await expect(speaker).toHaveAccessibleName("Mute sound");
+  await page.reload();
+  await page.locator("#settings").click();
+  await expect(page.locator("#volume")).toHaveValue("0.75");
+});
+
 test("a learn race's sounds follow the boat and the race clock", async ({ page }, info) => {
   // Two laps round the bend, about 330 s of race at four sim ticks per real tick.
   test.setTimeout(240_000);

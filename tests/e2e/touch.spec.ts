@@ -1,8 +1,30 @@
 import { startRiver } from "./start";
 // The touch tiller and mainsheet drive the same sim inputs as the keyboard, with several fingers at once.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test.use({ hasTouch: true });
+
+test("letting go centres the tiller with a second finger still on the arc", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await startRiver(page);
+  const box = (await page.locator("#tiller").boundingBox())!;
+  const grip = { id: 1, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const over = { ...grip, x: grip.x - 100 };
+  const rest = { ...grip, id: 2, x: grip.x + 25 };
+  const cdp = await page.context().newCDPSession(page);
+  const steer = () => page.evaluate(() => window.__tomtom.state().boat.steer);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [over] });
+  await expect.poll(steer).toBeGreaterThan(0.8);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [over, rest] });
+  // CDP takes the finger that lifts, not the one still touching the screen.
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [over] });
+  await expect.poll(steer).toBe(0);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...rest, x: grip.x }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  expect(await steer()).toBe(0);
+});
 
 test("drag the tiller and the rope together, and the tiller springs back when let go", async ({ page }) => {
   const errors: string[] = [];
@@ -131,6 +153,52 @@ test("switches to the keyboard on a sailing key and back to touch on a tap", asy
   await page.waitForTimeout(200);
   expect(await page.evaluate(() => [...window.__tomtom.state().held])).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test("the first drag after a sailing key steers the hidden tiller", async ({ page }) => {
+  await page.goto("/");
+  await startRiver(page);
+  const box = (await page.locator("#tiller").boundingBox())!;
+  const grip = { id: 1, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.keyboard.press("ArrowDown");
+  await dragHiddenTiller(page, grip);
+});
+
+test("a race started on the keyboard accepts its very first tiller drag", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#sail").waitFor();
+  await page.keyboard.press("ArrowDown");
+  await startRiver(page);
+  const { width, height } = page.viewportSize()!;
+  await dragHiddenTiller(page, { id: 1, x: width / 2, y: height - 75 });
+});
+
+async function dragHiddenTiller(page: Page, grip: { id: number; x: number; y: number }) {
+  await expect(page.locator("#tiller")).toBeHidden();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip] });
+  await expect(page.locator("#tiller")).toBeVisible();
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...grip, x: grip.x - 120 }] });
+  const steer = () => page.evaluate(() => window.__tomtom.state().boat.steer);
+  await expect.poll(steer).toBeGreaterThan(0.8);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(steer).toBe(0);
+}
+
+test("the first vertical drag after a sailing key also hauls the rope", async ({ page }) => {
+  await page.goto("/");
+  await startRiver(page);
+  const box = (await page.locator("#rope").boundingBox())!;
+  const grip = { id: 1, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("#rope")).toBeHidden();
+  const sheet = () => page.evaluate(() => window.__tomtom.state().boat.sheet);
+  const before = await sheet();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...grip, y: grip.y + 80 }] });
+  await expect.poll(sheet).toBeLessThan(before - 0.1);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 });
 
 test("?touch=1 and ?touch=0 pin the controls", async ({ page }) => {

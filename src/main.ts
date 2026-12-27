@@ -634,8 +634,8 @@ function pause() {
   if (ladder.run) ladder.run.pause();
   else if (!replaying && !review.state) pending.push(...releaseHelm(race.held, pending, race.tick));
   voice.clear();
-  document.querySelector("#options-title")!.textContent = docked ? "Settings" : "Sailing paused";
-  document.querySelector("#resume")!.textContent = docked ? "Done" : "Keep sailing";
+  document.querySelector("#options-title")!.textContent = docked ? "Settings" : review.state ? "Replay paused" : "Sailing paused";
+  document.querySelector("#resume")!.textContent = docked ? "Done" : review.state ? "Resume replay" : "Keep sailing";
   document.querySelector("#retry")!.textContent = ladder.run ? "Retry" : race.freeSail ? "Relaunch" : "Restart race";
   document.querySelector<HTMLElement>("#course-map")!.hidden = docked || !!race.freeSail || !!ladder.run || !!review.state || race.boat.finished;
   document.querySelector<HTMLElement>("#skills")!.hidden = docked || !!review.state;
@@ -675,6 +675,7 @@ window.addEventListener("keydown", e => {
   if (e.defaultPrevented || e.key !== "Escape" || e.repeat || docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null) return;
   if (race.mode === "finished" && !review.state && !ladder.run) return;
   e.preventDefault();
+  if (review.state) return backToResults();
   pause();
 });
 document.addEventListener("visibilitychange", () => {
@@ -1291,6 +1292,16 @@ function raceAgain() {
   else restart();
 }
 document.getElementById("again")!.addEventListener("click", raceAgain);
+function backToResults() {
+  review.close();
+  sound.reset();
+  chase.reset(race.boat);
+  jump = true;
+  hudClock = Infinity;
+  resultCard.hidden = false;
+  document.getElementById("watch")!.focus({ preventScroll: true });
+}
+document.getElementById("review-results")!.addEventListener("click", backToResults);
 // The club's time sheet for the race just finished, and the season's pointscore beside it.
 let season = loadSeason();
 document.getElementById("sheet-open")!.addEventListener("click", () => showTimeSheet(race, season));

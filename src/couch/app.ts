@@ -125,7 +125,7 @@ export class CouchApp {
   private cleanups: (() => void)[] = [];
   private closed = false;
 
-  constructor(private onClosed: () => void, private returnFocus: HTMLElement | null) {
+  constructor(private onClosed: () => void, private returnFocus: HTMLElement | null, private keyboard: boolean) {
     this.setup = parseSetup(this.read(SETUP_KEY));
     this.dialog = document.createElement("dialog");
     this.dialog.className = "couch";
@@ -134,6 +134,13 @@ export class CouchApp {
     this.canvas = this.dialog.querySelector("canvas")!;
     this.view = new CouchView(this.canvas);
     this.race = this.makeRace();
+  }
+
+  keyboardConnected() {
+    this.keyboard = true;
+    if (this.screen === "setup") this.renderSetup();
+    if (this.screen === "pause" && this.lost.length)
+      this.dialog.querySelector<HTMLButtonElement>('[data-act="keyboard"]')!.hidden = false;
   }
 
   open() {
@@ -215,7 +222,10 @@ export class CouchApp {
       const button = (event.target as Element).closest<HTMLButtonElement>("button[data-act]");
       if (button && !button.disabled) this.act(button.dataset.act!, button);
     });
-    this.on(window, "gamepaddisconnected", () => this.pollPads());
+    this.on(window, "gamepaddisconnected", () => {
+      this.pollPads();
+      if (this.screen === "setup") this.renderSetup();
+    });
     this.on(window, "gamepadconnected", () => {
       this.pollPads();
       if (this.screen === "setup") this.renderSetup();
@@ -304,7 +314,8 @@ export class CouchApp {
     });
     if (lost.length) {
       this.lost = lost;
-      this.pause(lost.map((p) => `Player ${p + 1}'s gamepad disconnected.`).join(" ") + " Reconnect it, or switch to the keyboard.");
+      this.pause(lost.map((p) => `Player ${p + 1}'s gamepad disconnected.`).join(" ") +
+        (this.keyboard ? " Reconnect it, or switch to the keyboard." : " Reconnect it or press a key on a keyboard."));
       return;
     }
     this.accumulator = Math.min(this.accumulator + dt, TICK * 6);
@@ -548,9 +559,9 @@ export class CouchApp {
     const section = this.dialog.querySelector<HTMLElement>('[data-screen="pause"]')!;
     section.querySelector(".couch-reason")!.textContent = reason;
     const keyboard = section.querySelector<HTMLButtonElement>('[data-act="keyboard"]')!;
-    keyboard.hidden = !this.lost.length;
+    keyboard.hidden = !this.keyboard || !this.lost.length;
     this.show("pause");
-    if (this.lost.length) keyboard.focus();
+    if (!keyboard.hidden) keyboard.focus();
     this.say(reason);
   }
 
@@ -632,6 +643,15 @@ export class CouchApp {
   private renderSetup() {
     const root = this.dialog.querySelector<HTMLElement>('[data-screen="setup"]')!;
     const setup = this.setup;
+    // Without a keyboard, fill the seats from the available pads. Time trials pass one pad between turns.
+    if (!this.keyboard) {
+      for (const player of setup.players) {
+        if (padIndex(player.control) >= 0) continue;
+        const pad = [...this.pads.keys()].find(i => setup.mode === "trial" ||
+          !setup.players.some(p => padIndex(p.control) === i));
+        if (pad !== undefined) player.control = `pad-${pad}`;
+      }
+    }
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-act="mode"]')) button.setAttribute("aria-pressed", String(button.dataset.value === setup.mode));
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-act="course"]')) button.setAttribute("aria-pressed", String(button.dataset.value === setup.courseId));
     const gusts = root.querySelector<HTMLButtonElement>('[data-act="gusts"]')!;
@@ -653,10 +673,12 @@ export class CouchApp {
     });
     const note = root.querySelector(".couch-note")!;
     const lost = setup.players.some((p) => padIndex(p.control) >= 0 && !this.pads.has(padIndex(p.control)));
+    const needsKeyboard = !this.keyboard && setup.players.some(p => padIndex(p.control) < 0);
     note.textContent = lost ? "A chosen gamepad is not connected. Press a button on it, or pick another control."
+      : needsKeyboard ? "Touch can’t steer two players. Press a keyboard key or choose a gamepad for each player."
       : setup.mode === "trial" ? "Players take turns on the same course and breeze. Player 2 races Player 1's ghost."
       : this.pads.size ? "Press A on another gamepad to take a keyboard seat." : "Plug in gamepads and press a button, or share the keyboard.";
-    root.querySelector<HTMLButtonElement>('[data-act="start"]')!.disabled = lost;
+    root.querySelector<HTMLButtonElement>('[data-act="start"]')!.disabled = lost || needsKeyboard;
   }
 
   private renderPass() {

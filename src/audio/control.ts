@@ -8,11 +8,12 @@ import { mixRace, snapshot, type Mix, type Rowers } from "./mix";
 
 const volumeKey = "tom-tom-audio-volume";
 const muteKey = "tom-tom-audio-muted";
+const defaultVolume = 0.75;
 
 export function bindAudio(quality: Quality, race: () => RaceState) {
   const button = document.querySelector<HTMLButtonElement>("#speaker")!;
   const slider = document.querySelector<HTMLInputElement>("#volume")!;
-  let volume = 0.75, muted = false, soft = false;
+  let volume = defaultVolume, muted = false, soft = false;
   try {
     const saved = localStorage.getItem(volumeKey);
     if (saved?.trim() && Number.isFinite(Number(saved))) {
@@ -34,9 +35,10 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   let cpuMs = 0, frames = 0;
 
   function syncVolume() {
-    button.classList.toggle("silent", muted || volume === 0);
-    button.setAttribute("aria-pressed", String(muted));
-    const action = muted ? "Unmute sound" : "Mute sound";
+    const silent = muted || volume === 0;
+    button.classList.toggle("silent", silent);
+    button.setAttribute("aria-pressed", String(silent));
+    const action = silent ? "Unmute sound" : "Mute sound";
     button.setAttribute("aria-label", action);
     button.title = action + " (M)";
     slider.value = String(volume);
@@ -51,7 +53,10 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
     } catch { /* Session controls still work. */ }
   }
   function toggle() {
-    muted = !muted;
+    if (volume === 0) {
+      volume = defaultVolume;
+      muted = false;
+    } else muted = !muted;
     persist();
   }
   button.addEventListener("click", toggle);
