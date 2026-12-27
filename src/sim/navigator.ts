@@ -163,8 +163,9 @@ export function navigate(state: RaceState, last: Nav | undefined): { nav: Nav; c
   if (boat.phase !== 0 && state.startMode !== "club") {
     // She was on the tack asked for and is going about of her own accord: on a beat either will do, so go with her.
     const about = off * side <= -NO_GO || off * side < 30 && boat.steer * side < -0.5;
-    if (settled && about && Math.abs(direct) < CLOSE) side = -side as -1 | 1, settled = false;
-    else if (direct * side <= -LAID) side = -side as -1 | 1, settled = false;
+    if (settled && about && Math.abs(direct) < LAID) side = -side as -1 | 1, settled = false;
+    // Never half way through a turn already asked for.
+    else if (direct * side <= -LAID && (settled || Math.abs(off) >= NO_GO)) side = -side as -1 | 1, settled = false;
     else if (settled && direct * side >= 0 && direct * side < GIVEN_UP) {
       const metres = Math.hypot(point.x - boat.x, point.z - boat.z);
       if (metres < TACK_FROM && metres > TOO_LATE) side = -side as -1 | 1, settled = false;

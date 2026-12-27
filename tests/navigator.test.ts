@@ -1,0 +1,184 @@
+// A learner who does only what the screen says must get round the buoys, and back to one she has missed.
+import { describe, expect, it } from "vitest";
+import { trimBand } from "../src/coach/manoeuvre";
+import { coachingTip, countdownText } from "../src/hud";
+import { courseMark, headingTo, missedMark, nearMark, sprintCourse } from "../src/sim/boat";
+import { difference } from "../src/sim/math";
+import { courseCue, sailorGuide } from "../src/sim/navigator";
+import { applyEvent, createRace, LIVE_PHYSICS, stepRace, type Assistance, type Key, type RaceState } from "../src/sim/race";
+
+/** How the learner steers: seconds a key is held at a time and then let go (0 holds it until the cue changes). */
+type Hand = { push: number; rest: number };
+/** Seconds before she acts on what she sees. */
+const LAG = 0.35;
+
+const start = (assistance: Assistance) =>
+  createRace({ assistance, course: sprintCourse(1), physics: LIVE_PHYSICS, freshApproach: true });
+
+/** Sails by the cue alone until `done` or `seconds` are up. Returns the seconds taken, or Infinity. */
+function obey(state: RaceState, { push, rest }: Hand, seconds: number, done: () => boolean) {
+  const from = state.tick, seen: number[] = [];
+  let helm: Key | null = null, sheet: Key | null = null, next = state.tick;
+  const press = (was: Key | null, key: Key | null) => {
+    if (was === key) return key;
+    if (was) applyEvent(state, { tick: state.tick, type: "up", key: was });
+    if (key) applyEvent(state, { tick: state.tick, type: "down", key });
+    return key;
+  };
+  while (state.mode === "sailing" && !done() && state.tick - from < seconds * 60) {
+    const tip = state.countdown > 0 ? coachingTip(state) : "";
+    seen.push(state.countdown > 0 ? /Hold →|Steer right/.test(tip) ? 1 : /Hold ←|Steer left/.test(tip) ? -1 : 0 : courseCue(state).turn);
+    if (state.tick >= next) {
+      if (helm && push) { helm = press(helm, null); next = state.tick + rest * 60; }
+      else {
+        const turn = seen[Math.max(0, seen.length - 1 - LAG * 60)];
+        helm = press(helm, turn ? turn < 0 ? "ArrowLeft" : "ArrowRight" : null);
+        next = state.tick + (turn && push ? push : 0.25) * 60;
+      }
+    }
+    if (state.assistance !== "fun" && state.tick % 12 === 0) {
+      const band = trimBand(state);
+      sheet = press(sheet, state.boat.sheet > band.end ? "ArrowUp" : state.boat.sheet < band.start ? "ArrowDown" : null);
+    }
+    stepRace(state);
+  }
+  return done() ? (state.tick - from) / 60 : Infinity;
+}
+
+/** Racing on `leg`, just past its mark on the wrong side. Placed relative to the mark, as fromMark measures it. */
+function justMissed(assistance: Assistance, leg: number, ahead: number, abeam: number, swing = 0) {
+  const state = start(assistance);
+  while (state.countdown > 0) stepRace(state);
+  const { boat } = state;
+  Object.assign(boat, { phase: 1, leg, roundStep: 0, speed: 1.6, steer: 0 });
+  const mark = courseMark(boat);
+  Object.assign(boat, nearMark(mark, ahead, abeam), { heading: (headingTo(mark) + swing + 360) % 360 });
+  boat.tack = difference(boat.heading, boat.from) > 0 ? "port" : "starboard";
+  boat.markAngle = Math.atan2(abeam, ahead) - 2 * Math.PI;
+  state.sailors[0].recalled = false;
+  state.announcementTime = 0;
+  // The rest of the fleet is well out of the way.
+  for (const rival of state.rivals) rival.x += 500;
+  stepRace(state);
+  return state;
+}
+
+describe("a learner who follows the cue", () => {
+  it.each<[string, Assistance, Hand]>([
+    ["Easy, holding each turn", "fun", { push: 0, rest: 0 }],
+    ["Easy, in short pushes", "fun", { push: 0.5, rest: 0.8 }],
+    ["Normal, holding each turn", "club", { push: 0, rest: 0 }],
+    ["Normal, in short pushes", "club", { push: 0.5, rest: 0.8 }],
+    ["Normal, in pushes", "club", { push: 0.7, rest: 0.4 }],
+  ])("finishes a one-lap sprint: %s", (_, level, hand) => {
+    const state = start(level);
+    // Before the navigator, a learner could circle the first buoy until she gave up.
+    expect(obey(state, hand, 170, () => state.boat.finished)).toBeLessThan(170);
+  }, 30_000);
+
+  it.each([0, 1, 2])("gets back round buoy %i + 1 after missing it", leg => {
+    for (const level of ["fun", "club"] as const) for (const [ahead, abeam] of [[3, 3], [10, 8]]) for (const swing of [-40, 40]) {
+      const state = justMissed(level, leg, ahead, abeam, swing);
+      expect(obey(state, { push: 0, rest: 0 }, 70, () => state.boat.leg > leg), `${level} ${ahead} ${abeam} ${swing}`).toBeLessThan(70);
+    }
+  }, 30_000);
+});
+
+describe("the cue", () => {
+  it("keeps to one way round when her course lies dead astern, however she wobbles", () => {
+    const state = justMissed("club", 1, 8, 5);
+    const { boat } = state;
+    const astern = courseCue(state).target + 180;
+    const turns = new Set<number>();
+    for (const wobble of [0, 4, -4, 7, -7, 2]) {
+      boat.heading = (astern + wobble + 360) % 360;
+      boat.steer = 0;
+      stepRace(state);
+      turns.add(courseCue(state).turn);
+    }
+    expect(turns.size).toBe(1);
+    expect(turns.has(0)).toBe(false);
+  });
+
+  it("asks for a tack all the way through it, rudder or none", () => {
+    const state = start("club");
+    while (state.countdown > 0) stepRace(state);
+    const { boat } = state;
+    // On port tack, with the mark laid on the other one.
+    Object.assign(boat, { phase: 1, leg: 0, heading: boat.from + 60, tack: "port", speed: 1.8 });
+    const mark = courseMark(boat);
+    Object.assign(boat, nearMark(mark, 0, 0));
+    boat.x += 30 * Math.sin((boat.from + 105) * Math.PI / 180);
+    boat.z += 30 * Math.cos((boat.from + 105) * Math.PI / 180);
+    state.sailors[0].recalled = false;
+    state.nav = undefined;
+    for (const rival of state.rivals) rival.x += 500;
+    for (const off of [60, 40, 15, 3, -10, -35]) {
+      for (const steer of [-1, 0]) {
+        Object.assign(boat, { heading: (boat.from + off + 360) % 360, steer });
+        const cue = courseCue(state);
+        expect(cue.turn, `${off} degrees off, rudder ${steer}`).toBe(-1);
+        if (off > 0) expect(cue.tack).toBe(true);
+        state.announcementTime = 0;
+        expect(coachingTip(state)).toContain("Hold ←");
+      }
+      stepRace(state);
+    }
+  });
+
+  it("goes along with a sailor who tacks of her own accord on a beat", () => {
+    const state = start("club");
+    obey(state, { push: 0, rest: 0 }, 60, () => state.boat.phase === 1);
+    const { boat } = state;
+    for (let i = 0; i < 60; i++) stepRace(state);
+    const side = Math.sign(difference(boat.heading, boat.from));
+    applyEvent(state, { tick: state.tick, type: "down", key: side > 0 ? "ArrowLeft" : "ArrowRight" });
+    let head = 0;
+    for (let i = 0; i < 400 && difference(boat.heading, boat.from) * side > -42; i++) {
+      stepRace(state);
+      if (difference(boat.heading, boat.from) * side > 20) continue;
+      head++;
+      expect(courseCue(state).turn * side).toBeLessThanOrEqual(0);
+    }
+    expect(head).toBeGreaterThan(20);
+  });
+
+  it("only watches: a race sails the same with it or without", () => {
+    const sail = (blind: boolean) => {
+      const state = start("expert");
+      for (let i = 0; i < 2400; i++) {
+        if (blind) state.nav = undefined;
+        if (i === 300) applyEvent(state, { tick: i, type: "down", key: "ArrowLeft" });
+        if (i === 330) applyEvent(state, { tick: i, type: "up", key: "ArrowLeft" });
+        stepRace(state);
+      }
+      return [state.boat, ...state.rivals].map(({ x, z, heading, leg }) => ({ x, z, heading, leg }));
+    };
+    expect(sail(true)).toEqual(sail(false));
+  });
+});
+
+describe("a buoy passed on the wrong side", () => {
+  it("is said at once, big and in words, with the way back marked on the water", () => {
+    const state = justMissed("club", 0, 3, 3, 40);
+    expect(state.boat.markMissedTime).toBeDefined();
+    expect(countdownText(state)).toBe("MISSED IT!");
+    expect(missedMark(state.boat)).toBe("You missed buoy 1! Go back behind it and try again.");
+    expect(sailorGuide(state).line).toBe("This way");
+  });
+
+  it("is over once she has rounded it", () => {
+    const state = justMissed("club", 0, 3, 3);
+    obey(state, { push: 0, rest: 0 }, 70, () => state.boat.leg > 0);
+    expect(state.boat.markMissedTime).toBeUndefined();
+    expect(missedMark(state.boat)).toBe("");
+  });
+
+  it("is not said to a sailor who passes it properly", () => {
+    const state = start("fun");
+    let missed = false;
+    obey(state, { push: 0, rest: 0 }, 170, () => { missed ||= state.boat.markMissedTime !== undefined; return state.boat.finished; });
+    expect(state.boat.finished).toBe(true);
+    expect(missed).toBe(false);
+  }, 30_000);
+});
