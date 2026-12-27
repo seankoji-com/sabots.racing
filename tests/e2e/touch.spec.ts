@@ -1,6 +1,6 @@
 import { startRiver } from "./start";
 // The touch tiller and mainsheet drive the same sim inputs as the keyboard, with several fingers at once.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test.use({ hasTouch: true });
 
@@ -161,6 +161,19 @@ test("the first drag after a sailing key steers the hidden tiller", async ({ pag
   const box = (await page.locator("#tiller").boundingBox())!;
   const grip = { id: 1, x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.keyboard.press("ArrowDown");
+  await dragHiddenTiller(page, grip);
+});
+
+test("a race started on the keyboard accepts its very first tiller drag", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#sail").waitFor();
+  await page.keyboard.press("ArrowDown");
+  await startRiver(page);
+  const { width, height } = page.viewportSize()!;
+  await dragHiddenTiller(page, { id: 1, x: width / 2, y: height - 75 });
+});
+
+async function dragHiddenTiller(page: Page, grip: { id: number; x: number; y: number }) {
   await expect(page.locator("#tiller")).toBeHidden();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip] });
@@ -170,7 +183,7 @@ test("the first drag after a sailing key steers the hidden tiller", async ({ pag
   await expect.poll(steer).toBeGreaterThan(0.8);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect.poll(steer).toBe(0);
-});
+}
 
 test("the first vertical drag after a sailing key also hauls the rope", async ({ page }) => {
   await page.goto("/");

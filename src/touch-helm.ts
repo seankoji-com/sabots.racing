@@ -262,6 +262,18 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
   new ResizeObserver(measure).observe(ropeEl);
   new ResizeObserver(measure).observe(tillerEl);
 
+  // A first grab can precede the first touch frame, especially after starting with a keyboard.
+  function syncRace() {
+    const st = state();
+    if (st !== seen) {
+      seen = st;
+      keys.forget();
+      helm.restart();
+      lastTick = null;
+    }
+    return st;
+  }
+
   const pointer = (el: HTMLElement, down: (e: PointerEvent) => void, move: (e: PointerEvent) => void, up: (e: PointerEvent) => void) => {
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     const grab = (e: PointerEvent) => {
@@ -281,9 +293,9 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
     }
     return grab;
   };
-  const grabTiller = pointer(tillerEl, (e) => helm.grabTiller(e.pointerId, e.clientX, state()), (e) => helm.moveTiller(e.pointerId, e.clientX),
+  const grabTiller = pointer(tillerEl, (e) => helm.grabTiller(e.pointerId, e.clientX, syncRace()), (e) => helm.moveTiller(e.pointerId, e.clientX),
     (e) => helm.releaseTiller(e.pointerId));
-  const grabRope = pointer(ropeEl, (e) => helm.grabRope(e.pointerId, e.clientY, e.timeStamp, state()), (e) => {
+  const grabRope = pointer(ropeEl, (e) => helm.grabRope(e.pointerId, e.clientY, e.timeStamp, syncRace()), (e) => {
     const before = helm.ropeGoal;
     helm.moveRope(e.pointerId, e.clientY, e.timeStamp);
     // A light buzz as each arm's length of rope comes in, where the device can.
@@ -355,13 +367,7 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
       standDown();
       return;
     }
-    const st = state();
-    if (st !== seen) {
-      seen = st;
-      keys.forget();
-      helm.restart();
-      lastTick = null;
-    }
+    const st = syncRace();
     const tick = sink.tick();
     const ticks = lastTick === null ? 1 : Math.max(0, tick - lastTick);
     if (lastTick !== null && tick < lastTick) keys.forget();
