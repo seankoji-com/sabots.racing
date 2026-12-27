@@ -75,6 +75,9 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
     if (engine.context.state !== "running") void engine.context.resume().catch(() => {});
   }
   window.addEventListener("pointerdown", activate, { passive: true });
+  // A controller presses a button with click() alone, which raises no pointer or key event. Where a browser
+  // still wants a real gesture the engine waits suspended, and the next press or key starts it.
+  window.addEventListener("click", activate, { capture: true, passive: true });
   window.addEventListener("keydown", e => {
     if (e.metaKey || e.altKey || e.ctrlKey) return;
     activate();
