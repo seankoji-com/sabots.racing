@@ -150,9 +150,6 @@ dialog h3{margin:18px 0 8px;font:400 var(--heading)/1.15 var(--display)}
 .segmented{display:flex;gap:2px;padding:3px;background:var(--well);border:1px solid var(--line);border-radius:var(--radius)}
 .segmented>button{flex:1;border:0;border-radius:10px;background:none;color:var(--muted)}
 .segmented>button[aria-pressed=true]{background:var(--chosen);color:var(--on-chosen)}
-#outing button{display:block;width:100%;margin-top:8px}
-#outing p{margin:0 0 6px;line-height:1.4}
-#outing #outing-back{width:auto;margin-top:16px}
 #options #sailing-settings,#options #sailing-settings .assist-choice{justify-content:flex-start}
 .trophy{font-size:52px;color:var(--gold);text-shadow:0 3px 10px #00081888}
 #logbook{max-width:44ch;margin:14px auto}
@@ -255,7 +252,7 @@ body:not(.lesson) .lesson-help,.river-run .race-help,:is(.lesson,.auto-balance,.
 body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 #options dt,summary{font-weight:950}
 #options dd{margin:0}
-:is(#options,#briefing,#outing,#result) button:not(.primary,[aria-pressed=true],[aria-selected=true],#again){background:#ffffff17;color:var(--text)}
+:is(#options,#briefing,#result) button:not(.primary,[aria-pressed=true],[aria-selected=true],#again){background:#ffffff17;color:var(--text)}
 :is(#options,#briefing,#outing,#result) button{border:1px solid var(--line);font-weight:850;border-radius:12px}
 #options button,#result button{padding:10px 14px;min-height:44px}
 #options button:disabled{color:#7c93ad!important;background:#ffffff0a!important}
@@ -567,6 +564,12 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 @media(max-height:345px) and (orientation:landscape){
   .touch.coached{--tiller-h:46px;--helm-bottom:21px}
   .touch.coached #message{line-height:1.1;padding-block:3px}
+}
+
+/* Leave a thumb's width on older phones with just 320px of height. */
+@media(max-height:340px) and (max-width:759px) and (orientation:landscape){
+  .touch{--tiller-h:44px}
+  .touch.coached #message{padding:3px 5px;line-height:1.1}
 }
 
 /* Coached steps give their own instructions: keep the airflow arrows, hide the generic trim prompt. */

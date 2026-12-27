@@ -1,4 +1,5 @@
 import { drawMinimap } from "./minimap";
+import { locality, sailed } from "./harbour/navigation";
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
 import { controlNames } from "./input";
 import { gybing, tacking, trimBand, wayOut } from "./coach/manoeuvre";
@@ -7,7 +8,7 @@ import { courseHeading, courseMark, coursePosition, fromLine, markReminder, miss
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
 import { courseCue } from "./sim/navigator";
 import { raceGuide } from "./sim/pilot";
-import { CLEAN_ANGLE, crossingRisk, washTurn, wreckDuration } from "./sim/wash";
+import { CLEAN_ANGLE, crossingRisk, inPathAhead, washTurn, wreckDuration } from "./sim/wash";
 import { boatName, localSpeedScale, playerSeats, racePlace, type RaceState } from "./sim/race";
 import { lineSides, velocity } from "./sim/rules";
 import { gybeRuleFor, gybeSheetLimit, onRun } from "./sim/gybe";
@@ -132,12 +133,14 @@ function startTip({ boat, countdown, assistance, physics }: RaceState) {
  * Downwind (on a run, src/sim/gybe.ts onRun) with the sheet out, any gybe would slam the boom across. Said for as long as that
  * lasts, so there is time to sheet in before turning. Easy's crew has the sheet, so it is never said there.
  */
-export function gybeWarning({ mode, assistance, physics, boat }: RaceState) {
-  return mode === "sailing" && !boat.finished && !boat.wreck && boat.recover <= 0 &&
+export function gybeWarning({ mode, assistance, physics, boat, voyage }: RaceState) {
+  const warn = mode === "sailing" && !boat.finished && !boat.wreck && boat.recover <= 0 &&
     onRun(boat.heading, boat.from) && boat.sheet > gybeSheetLimit(gybeRuleFor(physics, assistance, false))
     // Easy's crew has the sheet (rule `never`); before physics 4 they let it out, so there is nothing to say.
-    && assistance !== "fun"
-    ? "Sailing downwind with the sheet out. If you gybe, sheet in first so the boom can't slam across." : "";
+    && assistance !== "fun";
+  if (!warn) return "";
+  return voyage ? "If you gybe, sheet in first to slow the boom." :
+    "Sailing downwind with the sheet out. If you gybe, sheet in first so the boom can't slam across.";
 }
 
 export function coachingTip(state: RaceState, coachLine = "") {
@@ -177,6 +180,8 @@ export function raceAdvice(state: RaceState, coachLine = "") {
   if (state.mode !== "sailing") return "";
   if (boat.wreck?.kind === "RiverCat") {
     const age = (state.tick - boat.wreck.tick) / 60;
+    if (state.voyage && age >= wreckDuration(boat)) return "Waiting for the ferry to clear your boat.";
+    if (state.voyage && age < 2.2) return "Collision! The rescue crew is on the way.";
     if (age >= 8) return "Everyone’s safely aboard the club RIB!";
     if (age >= 5.5) return "Climbing aboard the club RIB…";
     if (age >= 2.2) return "The club RIB is on its way!";
@@ -341,6 +346,7 @@ export function countdownText(state: RaceState) {
       markReminder(state.boat)) return "MARK HIT!";
   if (state.boat.markMissedTime !== undefined && state.boat.time - state.boat.markMissedTime < 2 &&
       missedMark(state.boat)) return "MISSED!";
+  if (state.voyage) return "";
   if (state.countdown > 0) return state.countdown <= 5 ? String(Math.ceil(state.countdown)) : "";
   // The race clock restarts at the horn. A boat called back for starting early is told that instead.
   return state.boat.time < 1.2 && !state.boat.finished && !state.sailors[0].recalled ? "GO!" : "";
@@ -450,6 +456,8 @@ export function syncHud(
   let course = "";
   const advice = challenge ? "" : raceAdvice(state, coachLine);
   const traffic = typeof advice === "string" ? null : advice;
+  // The buoys are all by the club. Away from them only a ferry needs the space.
+  byId("bearing").hidden = !!state.voyage && !traffic?.danger && Math.hypot(boat.x, boat.z) >= 215;
   document.body.classList.toggle("prestart", prestart);
   if (lesson || (coached && !coached.goal)) course = "";
   else if (boat.wreck && state.mode === "sailing" && (state.tick - boat.wreck.tick) / 60 < wreckDuration(boat)) course = "Race over";
@@ -534,15 +542,22 @@ export function syncHud(
   }
   if (state.freeSail) {
     setText(byId("stage-label"), "Free sail");
-    setText(byId("race-stage"), pointOfSail(difference(boat.heading, boat.from)));
+    setText(byId("race-stage"), state.voyage ? locality(boat) : pointOfSail(difference(boat.heading, boat.from)));
     setText(byId("place-label"), "Best speed");
     setText(byId("race-place"), ((state.outing?.peak ?? 0) * 1.944).toFixed(1) + " kn");
-    setText(byId("clock-label"), "Wash stars");
-    setText(byId("clock"), "★ " + state.cleanCrossings);
+    const { voyage, pass } = state;
+    setText(byId("clock-label"), voyage ? "Sailed" : "Wash stars");
+    setText(byId("clock"), voyage ? sailed(voyage.metres) : "★ " + state.cleanCrossings);
+    const ferry = pass?.service === "F1" ? "Manly ferry" : "Ferry";
     if (!traffic?.danger) course = "Buoys found · " + state.outing!.visited.length + "/" + boat.course.marks.length;
-    tip = traffic?.danger ? traffic.line : boat.wreck?.kind === "RiverCat" ? coachingTip(state)
+    else if (voyage) course = ferry + " crossing!";
+    tip = boat.wreck?.kind === "RiverCat" ? coachingTip(state)
+      : pass?.service && inPathAhead(pass, boat) ? ferry + " ahead! Steer clear of its bow."
+      : traffic?.danger ? voyage ? ferry + " crossing! Keep clear." : traffic.line
       : state.announcementTime > 0 ? state.announcement : state.washFeedback && boat.time < state.washFeedback.until
       ? state.washFeedback.clean ? "Nice! Bow first through the wash." : "Turn into the white waves next time."
+      : voyage ? gybeWarning(state) || (pass && !pass.seen && pass.speed > 2 && Math.hypot(pass.x - boat.x, pass.z - boat.z) < 74
+        ? ferry + " nearby. Take the wash bow first." : "")
       : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : gybeWarning(state);
   } else if (practice) setText(byId("stage-label"), "Practice");
   // Said and shown together: back behind the buoy while the marker leads her there, then past it.

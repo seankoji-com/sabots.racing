@@ -7,8 +7,8 @@ export const RIDGE = 0.26;
 // Outside the dense grid a single vertex could lift metres of otherwise
 // flat water. Let the fragment shader carry the slope and foam on its own.
 const FULL = 17, FLAT = 23;
-export const ridgeHeight = (radius: number, strength: number) =>
-  RIDGE * (1 - smoothstep(FULL, FLAT, radius)) * smoothstep(0, 1, strength);
+export const ridgeScale = (radius: number) => RIDGE * (1 - smoothstep(FULL, FLAT, radius));
+export const ridgeHeight = (radius: number, strength: number) => ridgeScale(radius) * smoothstep(0, 1, strength);
 
 /** Height under a hull, spray or mark in scene coordinates. Race physics
  * uses straight crests. The rendered ones wander and break up as they spread,
@@ -37,7 +37,18 @@ export const washGLSL = /* glsl */ `
     return ${RIDGE} * (1.0 - smoothstep(${FULL}.0, ${FLAT}.0, radius));
   }
   uniform vec4 motor;
+  #ifdef MOTOR
+    uniform sampler2D ferryWashMap;
+    uniform vec3 ferryRect;
+  #endif
   vec2 motorWash(vec2 p) {
+    #ifdef MOTOR
+      if (ferryRect.z > 0.0) {
+        vec2 uv = (vec2(p.x, -p.y) - ferryRect.xy) * ferryRect.z;
+        float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+        return textureLod(ferryWashMap, uv, 0.0).rg * (1.0 - smoothstep(0.39, 0.5, edge));
+      }
+    #endif
     if (motor.z == 0.0 && motor.w == 0.0) return vec2(0.0);
     vec2 delta = p - motor.xy;
     float back = -dot(delta, motor.zw);

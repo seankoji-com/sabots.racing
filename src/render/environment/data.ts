@@ -1,6 +1,8 @@
 // Loads the baked Lane Cove River assets (public/environment/, made by tools/environment/bake.mjs).
 // Everything here is in sim metres: +x true east, +z true north of the course start.
 import { fetchBinaryAsset } from "../gzip";
+import type { Mooring } from "../../sim/mooring";
+export type { Mooring } from "../../sim/mooring";
 
 export interface GridSection {
   offset: number;
@@ -35,17 +37,6 @@ export interface Pier {
   floating: boolean;
   /** x, z pairs. */
   points: number[];
-}
-
-export interface Mooring {
-  x: number;
-  z: number;
-  length: number;
-  motor: boolean;
-  hull: number;
-  phase: number;
-  /** True for a mooring mapped as a point; false for one placed inside a mapped mooring field. */
-  mapped: boolean;
 }
 
 export interface Manifest {

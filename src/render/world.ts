@@ -23,6 +23,7 @@ export interface World {
   lighting: Lighting;
   /** The river banks, trees, houses, club and moorings; loads shortly after start-up. */
   environment: Environment;
+  setHarbour(active: boolean): void;
   /** Keeps the sun's shadow camera centred on the player. */
   follow(x: number, z: number, time: number): void;
   /**
@@ -131,11 +132,13 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
       (scene.fog as FogExp2).density *= 0.82;
       useHaze(haze, haze.away, sunDirection);
     }
-    scene.add(northSydney());
   } else {
+    scene.add(sky);
     renderer.domElement.addEventListener("webglcontextrestored", lightScene);
-    scene.add(sky, northSydney());
   }
+  const backdrop = northSydney();
+  const riverHaze = scene.fog.density;
+  scene.add(backdrop);
 
   const fill = new HemisphereLight(lighting.skyColour, lighting.groundColour, lighting.hemisphere);
   if (riverStudy) {
@@ -165,16 +168,27 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   const markBobs = addMarks(scene, quality, riverStudy);
   const shadowAt = new Vector3(), shadowKept = new Matrix4(), carried = new Matrix4();
   let shadowDrawn = false;
+  // The kept shadow went with the GPU's memory. The sky repaints itself above.
+  renderer.domElement.addEventListener("webglcontextrestored", () => {
+    shadowDrawn = false;
+    renderer.shadowMap.needsUpdate = true;
+  });
 
   return {
     scene,
     sun,
     lighting,
     environment,
+    setHarbour(active) {
+      backdrop.visible = !active;
+      (scene.fog as FogExp2).density = active ? riverHaze * .79 : riverHaze;
+      environment.setHarbour(active);
+    },
     markBobs,
     follow(x, z, time) {
       uniforms.time.value = time;
       const centre = toWorld(x, z);
+      if (sky.parent === scene) sky.position.copy(centre);
       sun.target.position.copy(centre);
       sun.position.copy(sunDirection).multiplyScalar(80).add(centre);
     },

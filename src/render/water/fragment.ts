@@ -37,6 +37,7 @@ export const waterFragment = /* glsl */ `
   uniform vec3 subsurface;
   uniform vec3 downwind;
   uniform float windStrength;
+  uniform float exposure;
   uniform float time;
   // Metres the breeze has carried the ripples since the page loaded.
   uniform float drift;
@@ -69,6 +70,8 @@ export const waterFragment = /* glsl */ `
   uniform float hullRun[${HULLS}];
   // Length, half beam and the offset of a catamaran's two hulls.
   uniform vec3 motorHull;
+  // How much way she has on: a ferry lying at her wharf throws no white water.
+  uniform float motorWay;
   #include <fog_pars_fragment>
 
   // Foam covering the given fraction of the water, as lace that thins out as the amount falls. Further off,
@@ -157,10 +160,9 @@ export const waterFragment = /* glsl */ `
     // border band toward them) and the texture clamps to its edge, so there is no step where the
     // mask ends and no seam along its four sides.
     vec2 shoreUV = (vec2(p.x, -p.y) - shoreRect.xy) * shoreRect.zw;
-    vec2 shore = texture2D(shoreMap, shoreUV).rg;
+    vec4 shore = texture2D(shoreMap, shoreUV);
     float offshore = shore.r * shoreRange;
-    // Wind shadow: calmer, glassier water in the lee of the windward bank. Looks only; the sim's
-    // breeze has no bank shelter.
+    // Calmer ripples in the lee of the windward bank.
     float shelter = shore.g;
     // Race gusts and lulls (src/sim/gusts.ts): the same patches the boats sail through. gustRange is 0
     // in lessons, whose breeze is steady. Distant water beyond 260 m fades gusts out completely.
@@ -334,6 +336,9 @@ export const waterFragment = /* glsl */ `
         if (motorHull.z > 0.0) {
           beam = ${HALF} * pow(sin(1.570796 * min(1.0, t / ${ENTRY})), 0.8)
             * (1.0 - 0.1 * smoothstep(0.75, 1.0, t));
+        } else if (motorHull.x > 40.0) {
+          // The Manly ferries are the same shape at both ends.
+          beam = motorHull.y * sqrt(max(0.0, 1.0 - pow(abs(2.0 * t - 1.0), 5.0)));
         }
         float side = abs(abs(outboard) - motorHull.z);
         float off = max(side - beam, max(-along, -fromBow));
@@ -343,11 +348,11 @@ export const waterFragment = /* glsl */ `
           course = motor.zw;
           streamed = vec3(dot(p, course), outboard, along);
         }
-        float shoulder = smoothstep(-0.4, 1.3, fromBow) * (1.0 - smoothstep(0.12, 0.66, t));
+        float shoulder = motorWay * smoothstep(-0.4, 1.3, fromBow) * (1.0 - smoothstep(0.12, 0.66, t));
         float ring = max(off, 0.0);
         float crest = bump((ring - 0.31 * shoulder + 0.11 * rippled.y) / (0.24 + 0.32 * shoulder));
         raised += 0.16 * shoulder * crest;
-        float white = 0.72 * exp(-ring * 5.0) + shoulder * (1.05 * crest + 0.36 * exp(-ring * 1.6));
+        float white = 0.72 * motorWay * exp(-ring * 5.0) + shoulder * (1.05 * crest + 0.36 * exp(-ring * 1.6));
         churn = max(churn, white * smoothstep(-0.95, 0.0, along));
       }
     #endif
@@ -461,14 +466,15 @@ export const waterFragment = /* glsl */ `
     // top of a wave with the sun behind it.
     float edge = min(9.0, 1.4 * wide);
     float shallow = (1.0 - smoothstep(0.6, 15.0 + edge, offshore)) * (1.0 - smoothstep(220.0, 420.0, distanceToEye));
-    vec3 body = mix(subsurface, vec3(0.190, 0.190, 0.105), shallow * 0.85);
+    vec3 bottom = mix(vec3(0.22, 0.43, 0.32), vec3(0.190, 0.190, 0.105), shore.a);
+    vec3 body = mix(subsurface, bottom, shallow * 0.85);
     body = mix(body, vec3(0.20, 0.33, 0.27), 0.6 * underbody);
     float sunward = dot(lean, sunDirection.xz);
     body *= .94 + .86 * clamp(sunward, -.4, .5);
     float through = pow(max(0.0, dot(view.xz, -sunDirection.xz)), 2.0);
     body += subsurface * vec3(0.75, 1.25, 1.0) * smoothstep(0.01, 0.13, vWaterPosition.y) * (0.10 + 1.4 * through)
       * (1.0 - smoothstep(24.0, 85.0, distanceToEye));
-    float shadow = distanceToEye < 27.0 ? sunlit(lean) : 1.0;
+    float shadow = min(1.0 - shore.b, distanceToEye < 27.0 ? sunlit(lean) : 1.0);
     body *= mix(mix(0.82, 0.70, smoothstep(0.1, 0.7, sunDirection.y)), 1.0, shadow);
     // Shaded water mirrors no less of the sky, but the eye reads the shadow in it: the light caught by all the ripples too
     // fine to draw is gone. There is less of that light to lose from a low sun.
@@ -549,11 +555,12 @@ export const waterFragment = /* glsl */ `
     if (offshore < 3.4 + edge && distanceToEye < 340.0) {
       float reachField = textureLod(rippleMap, p * 0.061, 0.0).b, gaps = textureLod(rippleMap, p.yx * 0.137 + 0.31, 0.0).a;
       float surge = 0.17 * sin(time * 0.85 + 7.0 * reachField) + 0.07 * sin(time * 1.9 - 11.0 * gaps);
+      surge += exposure * (0.65 + 0.55 * sin(time * 0.87 - 3.2 * reachField) + 0.34 * sin(time * 1.8 - 9.0 * gaps));
       float standoff = offshore - (0.30 + 0.95 * smoothstep(0.25, 0.8, reachField) + surge);
       float scraps = textureGrad(foamMap, foamUv * 0.74, foamDx * 0.74, foamDy * 0.74).r;
-      float line = (1.0 - smoothstep(0.04, 0.30 + 0.55 * edge, abs(standoff))) * smoothstep(0.36, 0.70, scraps + 0.55 * (gaps - 0.42));
+      float line = (1.0 - smoothstep(0.04, 0.30 + 0.55 * edge + 0.72 * exposure, abs(standoff))) * smoothstep(0.36, 0.70, scraps + 0.55 * (gaps - 0.42));
       float left = (1.0 - smoothstep(-0.3, 0.35 + edge, standoff)) * smoothstep(0.60, 0.88, scraps + 0.25 * (gaps - 0.5));
-      shoreLap = (0.80 * line + 0.34 * left) * (1.0 - smoothstep(90.0, 300.0, distanceToEye));
+      shoreLap = (0.80 * line + (0.34 + 0.45 * exposure) * left) * (1.0 - smoothstep(90.0, 300.0, distanceToEye));
       colour *= mix(0.46, 1.0, smoothstep(0.0, 0.55 + 0.7 * edge + 0.5 * surge, offshore));
     }
     #ifdef MOTOR
@@ -563,7 +570,7 @@ export const waterFragment = /* glsl */ `
         // Two frothing trails spread and meet several metres astern.
         float nozzle = abs(abs(outboard) - motorHull.z);
         float jets = (1.0 - smoothstep(0.35, 0.91 - 0.11 * along, nozzle)) * smoothstep(-0.4, 0.08, -along);
-        boil = mix(jets, boil, smoothstep(2.0, 15.0, -along));
+        boil = mix(motorWay * jets, boil, smoothstep(2.0, 15.0, -along));
       }
       if (wash.x + boil > 0.0) {
         // Torn by the churning under it into patches a metre or two across, with dark water between.
@@ -643,6 +650,8 @@ export const waterFragment = /* glsl */ `
     float brim = 0.6 + 1.3 * edge;
     colour = mix(colour, vec3(0.085, 0.078, 0.052) + 0.12 * reflection, 0.72 * (1.0 - smoothstep(0.0, brim, offshore)) * (1.0 - smoothstep(250.0, 600.0, distanceToEye)));
     // The mesh ends over a kilometre off, where a flat sheet of this colour carries on.
+    // Green in the upper river, blue over deeper water exposed to the sea.
+    colour *= mix(vec3(1.0), vec3(0.78, 1.04, 1.19), exposure * (1.0 - white));
     colour = mix(colour, horizon, smoothstep(600.0, 1150.0, distanceToEye));
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>

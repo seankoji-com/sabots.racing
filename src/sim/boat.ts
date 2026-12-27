@@ -713,8 +713,8 @@ export function resetToCourse(boat: Boat) {
 }
 
 /** Sets a righted or replaced boat sailing on its reset heading, trimmed, flat and slow. */
-function settle(boat: Boat) {
-  boat.heading = resetHeading(boat);
+export function settle(boat: Boat, heading = resetHeading(boat)) {
+  boat.heading = heading;
   boat.speed = 1.25;
   boat.tack = tackForWind(boat.from, boat.heading, boat.tack);
   boat.weight = windwardSide(boat) * 0.42;
@@ -786,9 +786,10 @@ export function updateBoat(
     boat.recover -= dt;
     boat.speed = approach(boat.speed, 0.2, 3, dt);
     if (boat.recover <= 0) {
-      rightBoat(boat);
+      if (freeSail) settle(boat, sailable(boat.heading, boat.from));
+      else rightBoat(boat);
       boat.spill = 0;
-      return "Back afloat. Rejoin the race.";
+      return freeSail ? "Back afloat. Keep sailing!" : "Back afloat. Rejoin the race.";
     }
     return "";
   }
@@ -859,7 +860,7 @@ export function updateBoat(
     boat.recover = 1.85;
     return `${boat.playerName ?? "Tom Tom"} capsized. Righting the dinghy…`;
   }
-  if (freeSail ? Math.hypot(boat.x, boat.z) > 155 : strayDistance(boat) > 100) {
+  if (!freeSail && strayDistance(boat) > 100) {
     resetToCourse(boat);
     return "Back on the course.";
   }

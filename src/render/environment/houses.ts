@@ -18,7 +18,7 @@ const FLAT = 3;
 const METAL = 4;
 
 /** Unit hipped roof: base ±0.5 in x and z, ridge along x at height 1. */
-function hipRoof() {
+export function hipRoof() {
   const builder = new MeshBuilder();
   const inset = 0.27;
   const corner = (x: number, z: number) => new Vector3(x * 0.5, 0, z * 0.5);
@@ -34,7 +34,7 @@ function hipRoof() {
   return builder.build();
 }
 
-function wallMaterial(lighting: Lighting, study: boolean) {
+export function wallMaterial(lighting: Lighting, study: boolean) {
   return sceneryShader(new MeshLambertMaterial(), study ? "river-walls" : "house-walls", (shader) => {
     if (study) shader.defines = { ...shader.defines, RIVER_WALLS: 1 };
     shader.uniforms.windowGlow = { value: lighting.windowGlow };
@@ -87,7 +87,7 @@ function wallMaterial(lighting: Lighting, study: boolean) {
   });
 }
 
-function facadeMaterial(atlas: Texture, lighting: Lighting) {
+export function facadeMaterial(atlas: Texture, lighting: Lighting) {
   atlas.colorSpace = SRGBColorSpace;
   // The side walls are seen at a slant: without this their windows smear into stripes.
   atlas.anisotropy = 4;
@@ -130,7 +130,7 @@ function facadeMaterial(atlas: Texture, lighting: Lighting) {
   return material;
 }
 
-function tiledRoof() {
+export function tiledRoof() {
   return sceneryShader(new MeshLambertMaterial({ vertexColors: true }), "river-tiles", shader => {
     tintPatch(shader);
     shader.vertexShader = "varying vec2 tileGrid;\n" + shader.vertexShader.replace("#include <begin_vertex>", `

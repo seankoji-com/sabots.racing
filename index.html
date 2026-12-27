@@ -66,12 +66,39 @@
     <button class="round" id="settings" aria-label="Settings"><svg><use href="#gear"/></svg></button>
   </div>
   <dialog id="outing" aria-labelledby="outing-title">
-    <h2 id="outing-title">Free sail</h2>
-    <p>Pick a breeze. Sail through the yellow gates, find four orange buoys in any order or ride the ferry wash. Pause to go home.</p>
-    <button data-wind="5">Light · 5 kn</button>
-    <button data-wind="9" autofocus>Steady · 9 kn</button>
-    <button data-wind="14">Fresh · 14 kn</button>
-    <button id="outing-back">Back</button>
+    <div class="outing-head"><span>Free sail</span><button id="outing-back">Back</button></div>
+    <h2 id="outing-title">Sydney Harbour</h2>
+    <p>Cast off from Lane Cove Sailing Club. Explore the river and bays or sail all the way to the Heads.</p>
+    <div class="harbour-preview">
+      <canvas aria-label="Sydney Harbour from the club to the Heads, north up" role="img"></canvas>
+      <a class="chart-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+      <div id="chart-status" role="status">Loading the harbour chart…</div>
+    </div>
+    <fieldset class="breezes">
+      <legend>Wind direction</legend>
+    </fieldset>
+    <fieldset class="pressures">
+      <legend>Pick a breeze to set sail</legend>
+      <button data-wind="5" disabled><span>Light</span>5 kn</button>
+      <button data-wind="9" disabled><span>Moderate</span>9 kn</button>
+      <button data-wind="14" disabled><span>Fresh</span>14 kn</button>
+    </fieldset>
+    <small>Pause to check your chart. Watch for ferries on the dotted lines.</small>
+  </dialog>
+  <dialog id="harbour-map" aria-labelledby="harbour-title">
+    <header><div><h2 id="harbour-title">Harbour chart</h2><output></output></div>
+      <button class="primary" data-map="close" autofocus>Done</button></header>
+    <canvas role="img" aria-label="North-up chart of Sydney Harbour. The white arrow marks your boat. Drag to pan."></canvas>
+    <div class="chart-legend">
+      <span>Your track</span><span>Ferry lanes</span><span>Harbour limit</span><span>Ferries</span>
+    </div>
+    <div class="chart-controls">
+      <button data-map="overview">Whole harbour</button>
+      <button data-map="boat">My boat</button>
+      <button data-map="out" aria-label="Zoom out">−</button>
+      <button data-map="in" aria-label="Zoom in">+</button>
+    </div>
+    <small>Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · For play only</small>
   </dialog>
   <dialog id="briefing" aria-labelledby="brief-title">
     <div id="chart"></div>
@@ -136,6 +163,16 @@
     </details>
     </div>
     <div class="actions"><button id="resume" class="primary" autofocus>Done</button><button id="skills">River ladder</button><button id="course-map">Course map</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
+  </dialog>
+  <dialog id="end-voyage" aria-labelledby="voyage-title" aria-describedby="voyage-progress">
+    <form method="dialog">
+      <h2 id="voyage-title">End this sail?</h2>
+      <p id="voyage-progress"></p>
+      <div class="dialog-actions">
+        <button value="keep" class="primary" autofocus>Keep sailing</button>
+        <button value="end">Start over</button>
+      </div>
+    </form>
   </dialog>
   <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
   <svg id="sail-guide" class="hud" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">

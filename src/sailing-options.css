@@ -1,4 +1,66 @@
-#outing { max-width:min(92vw,420px) }
+#outing { width:min(94vw,550px); font-size:clamp(15px,1.95vh,17px) }
+#outing h2,#harbour-map h2 { margin-bottom:4px }
+.outing-head,#harbour-map header { display:flex; justify-content:space-between; align-items:center }
+.outing-head span,#outing legend { color:var(--mint); text-transform:uppercase; font-size:.79em; font-weight:900; letter-spacing:.12em }
+.outing-head { margin-bottom:.2em }
+#outing-back { padding:5px 14px; min-height:36px; background:transparent }
+#outing p { margin:0; line-height:1.36; font-weight:700 }
+.harbour-preview { position:relative; margin-top:1em }
+.chart-credit { position:absolute; bottom:0; right:0; padding:2px 8px; background:#062640c4; border-radius:6px 0 14px 0;
+  font-size:10px; color:#f2f6fc; font-weight:700 }
+#harbour-map a { color:inherit }
+.harbour-preview canvas,#harbour-map canvas { display:block; width:100%; height:clamp(132px,22dvh,196px); background:#0c4262;
+  box-sizing:border-box; border-radius:14px; outline:1px solid var(--line); outline-offset:-1px }
+#chart-status:not([hidden]) { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px; font-weight:800; padding:10px }
+.harbour-preview:has(#chart-status:not([hidden])) .chart-credit { visibility:hidden }
+#outing fieldset { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; border:none; padding:0; margin:1em 0 0; min-width:0 }
+#outing legend { color:var(--muted); padding:0; margin-bottom:.46em; letter-spacing:.09em }
+#outing fieldset button { padding:9px 3px; font-size:clamp(13px,3vw,16px); min-width:0 }
+#outing .breezes [aria-pressed=true] { color:var(--mint); border-color:var(--mint); background:#7af2c418 }
+#outing .pressures button { background:var(--gold-fill); color:var(--on-chosen); box-shadow:inset 0 1px #fff7; font-size:1.19em }
+.pressures span { display:block; text-transform:uppercase; font-size:.61em; letter-spacing:.047em; margin-bottom:4px }
+:is(#outing,#harbour-map) small { display:block; color:var(--muted); margin-top:1em; line-height:1.3; font-weight:700; font-size:.8em }
+#harbour-map { width:min(960px,96vw); padding:clamp(13px,2.4vw,25px); max-height:95dvh; font-size:clamp(14px,2.2vw,17px) }
+#harbour-map header { margin-bottom:.9em }
+#harbour-map output { font-weight:800; color:var(--mint); font-variant-numeric:tabular-nums }
+#harbour-map canvas { height:clamp(160px,min(56dvh,77vw),530px); touch-action:none; cursor:grab }
+#harbour-map canvas:active { cursor:grabbing }
+.chart-legend,.chart-controls { display:flex; gap:clamp(5px,1vw,12px); justify-content:center; align-items:center; flex-wrap:wrap }
+.chart-legend { color:#e1eef4; font-weight:800; margin:1em 0; font-size:.83em }
+.chart-legend span::before { display:inline-block; content:""; width:1.3em; vertical-align:.25em; margin-right:.42em; border-top:3px solid var(--gold) }
+.chart-legend span:nth-child(2)::before { border-top:2px dashed #a1dbeb }
+.chart-legend span:nth-child(3)::before { border-top:3px dashed #ff9271 }
+.chart-legend span:nth-child(4)::before { border:none; background:#ff9e4f; width:.71em; height:1em; vertical-align:-.12em;
+  clip-path:polygon(50% 0,100% 28%,100% 100%,0 100%,0 28%) }
+.chart-controls button { min-width:44px; padding:8px clamp(7px,1.2vw,15px) }
+.chart-controls :nth-child(3) { margin-left:auto }
+#harbour-map small { text-align:center }
+@media(max-width:440px) {
+  .chart-legend { display:grid; grid-template-columns:repeat(2,auto); gap:6px 24px }
+}
+@media(max-width:360px) and (orientation:portrait) {
+  #outing .harbour-preview,#outing fieldset { margin-top:9px }
+  .chart-controls button { padding-inline:4px; font-size:13px }
+  #harbour-map small { text-wrap:balance }
+}
+@media(max-height:610px) and (orientation:landscape) {
+  #outing { width:min(95vw,810px); padding:14px; max-height:96dvh }
+  #outing[open] { display:grid; grid-template-columns:1fr 1.12fr; column-gap:17px; align-content:start }
+  #outing .outing-head { grid-area:1/1/2/3 }
+  #outing h2 { grid-area:2/1 }
+  #outing p { grid-area:3/1; font-size:.92em }
+  #outing .harbour-preview { grid-area:4/1/6; margin-top:9px; align-self:start }
+  #outing canvas { height:clamp(86px,28vh,140px) }
+  #outing .breezes { grid-area:2/2/4 }
+  #outing .breezes button { font-size:clamp(12px,2.4vw,16px) }
+  #outing .pressures { grid-area:4/2 }
+  #outing small { grid-area:5/2 }
+  #outing fieldset { margin-top:7px }
+  #harbour-map canvas { height:clamp(119px,43dvh,252px) }
+  #harbour-map h2 { font-size:1.4em }
+  #harbour-map header,.chart-legend { margin:0 0 6px }
+  .chart-legend { margin-top:6px }
+}
 #result:has(#podium:not([hidden])) .trophy { display:none }
 #podium:not([hidden]) { display:flex; justify-content:center; align-items:flex-end; gap:4px; margin:0 auto 8px }
 #podium div { flex:1; max-width:145px; padding:6px 3px; background:#ffda53; border-radius:10px 10px 3px 3px; font-weight:900; font-size:clamp(12px,1.4vw,16px); min-height:54px; order:2 }
@@ -9,8 +71,6 @@
   #podium div { animation:podium-rise .45s ease-out both }
   @keyframes podium-rise { from { transform:translateY(8px); opacity:0 } }
 }
-#outing button { display:block; width:100%; margin-top:.6em; padding:12px; min-height:44px }
-#outing button:hover { filter:brightness(1.3) }
 .assist-choice { display:flex; align-items:center; justify-content:space-between; gap:8px; font-weight:900 }
 .assist-choice select { font:inherit }
 #briefing #assist-note { font-size:max(15px,.9em); color:var(--muted); margin-top:6px }
