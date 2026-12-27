@@ -148,6 +148,12 @@ export function coachingTip(state: RaceState, coachLine = "") {
 const turnLabel = (turn: number) => turn < 0 ? "← Left · port" : "Right · starboard →";
 
 /** A traffic instruction takes the place of the course arrow while it is on screen. */
+/**
+ * Whether the sailor is told when to tack and how to get out of the wind. On Hard and in a club race that is hers to
+ * judge: she is shown where the mark lies and told what has gone wrong, and not ordered about.
+ */
+const led = ({ assistance, startMode }: RaceState) => assistance !== "expert" && startMode !== "club";
+
 /** She has only just sailed past her mark on the wrong side: say so before anything about how to get back. */
 const justMissed = ({ boat }: RaceState) => !!boat.wrongSide && boat.time - (boat.markMissedTime ?? -Infinity) < 3.5;
 
@@ -204,8 +210,8 @@ export function raceAdvice(state: RaceState, coachLine = "") {
     const { turn, tack, stalled } = courseCue(state);
     const key = turn < 0 ? "Hold ←" : "Hold →";
     if (justMissed(state)) return missedMark(boat);
-    if (tack) return `Time to tack! ${key} until the sail fills on the other side.`;
-    if (stalled && turn) return `No wind in the sail! ${key} until it fills.`;
+    if (tack && led(state)) return `Time to tack! ${key} until the sail fills on the other side.`;
+    if (stalled && turn && (led(state) || !tacking(boat))) return `No wind in the sail! ${key} until it fills.`;
   }
   if (boat.phase === 1 && !boat.recover) {
     const mark = courseMark(boat);
@@ -449,7 +455,7 @@ export function syncHud(
     const metres = Math.ceil(Math.hypot(boat.x - point.x, boat.z - point.z));
     const marked = !challenge && boat.phase !== 0 && document.getElementById("target-tag")?.hidden === false;
     if (gybe && !challenge && Math.abs(boat.steer) > 0.15) course = boat.steer < 0 ? "← Keep turning · port" : "Keep turning · starboard →";
-    else if (cue?.tack) course = delta < 0 ? "← Tack left! Hold it" : "Tack right! Hold it →";
+    else if (cue?.tack && led(state)) course = delta < 0 ? "← Tack left! Hold it" : "Tack right! Hold it →";
     else course = [cue?.stalled && cue.turn && Math.abs(boat.steer) > 0.15 ? turn.replace("Left", "Keep turning").replace("Right", "Keep turning") : turn,
       cue?.stalled ? "Fill the sail" : cue?.upwind ? "Sail upwind" : marked ? "" : metres + " m", club ? bearingText(target) : ""]
       .filter(Boolean).join(" · ");
@@ -528,7 +534,7 @@ export function syncHud(
     // Keep the instruction in the stage card while traffic or recovery needs the message.
     const washing = state.pass || (state.washFeedback && boat.time < state.washFeedback.until);
     // So does the way out of the wind: she can't go back anywhere until the sail fills. And the boom, as it comes over.
-    const turning = !!gybe || !!cue && !justMissed(state) && (cue.tack || cue.stalled && cue.turn !== 0);
+    const turning = !!gybe || !!cue && !justMissed(state) && (cue.tack && led(state) || cue.stalled && cue.turn !== 0);
     if (!tip || tip.includes("round it again") || (!washing && !turning && state.announcementTime <= 0)) tip = reminder;
   }
   message.classList.toggle("mark-hit", !!reminder && tip === reminder);

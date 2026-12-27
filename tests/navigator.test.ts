@@ -181,6 +181,36 @@ describe("the cue", () => {
   });
 });
 
+describe("a racer on Hard, or in a club race", () => {
+  it("is not told when to tack, but is told of a missed buoy and shown the way back", () => {
+    for (const club of [false, true]) {
+      const state = createRace({ assistance: club ? "club" : "expert", startMode: club ? "club" : "learn", physics: LIVE_PHYSICS,
+        freshApproach: true, ...!club && { course: sprintCourse(1) } });
+      while (state.countdown > 0) stepRace(state);
+      const { boat } = state;
+      for (const rival of state.rivals) rival.x += 500;
+      Object.assign(boat, { phase: 1, leg: 0, speed: 1.8, steer: 0, heading: boat.from + 60, tack: "port" });
+      Object.assign(boat, nearMark(courseMark(boat), 0, 0));
+      boat.x += 30 * Math.sin((boat.from + 105) * Math.PI / 180);
+      boat.z += 30 * Math.cos((boat.from + 105) * Math.PI / 180);
+      state.sailors[0].recalled = false;
+      state.announcementTime = 0;
+      state.nav = undefined;
+      expect(courseCue(state).tack).toBe(true);
+      expect(coachingTip(state)).not.toContain("Time to tack");
+      // Half way through a tack of her own she is told to carry on, as ever.
+      Object.assign(boat, { heading: boat.from + 10, steer: -1 });
+      expect(coachingTip(state)).not.toContain("No wind in the sail");
+      Object.assign(boat, nearMark(courseMark(boat), 3, 3), { heading: boat.from + 60, steer: 0, markAngle: undefined });
+      boat.markMissedTime = boat.time;
+      boat.wrongSide = true;
+      expect(coachingTip(state)).toContain("You missed buoy 1!");
+      expect(countdownText(state)).toBe("MISSED IT!");
+      expect(navigate(state, undefined).nav.back).toBeDefined();
+    }
+  });
+});
+
 describe("a buoy passed on the wrong side", () => {
   it("is said at once, big and in words, with the way back marked on the water", () => {
     const state = justMissed("club", 0, 3, 3, 40);
