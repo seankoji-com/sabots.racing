@@ -33,8 +33,8 @@ export function createSailGuide() {
     // The wind clock builds its speed readout on the first HUD update.
     document.querySelector("#windclock .speedo")?.classList.toggle("fast", fast);
     const word = enabled && started && coach && document.body.classList.contains("touch") &&
-      // In a race the message says which way to turn out of the wind.
-      !(boat.trimState === "into wind" && !race.freeSail && boat.course !== PROTOTYPE_COURSE) ? boomWord(race) : null;
+      // Once she has started, the message says which way to turn out of the wind.
+      !(boat.trimState === "into wind" && boat.phase !== 0 && !race.freeSail && boat.course !== PROTOTYPE_COURSE) ? boomWord(race) : null;
     action.setAttribute("display", word ? "inline" : "none");
     if (!word) return;
     const side = difference(boat.heading, boat.from) < 0 ? -1 : 1;

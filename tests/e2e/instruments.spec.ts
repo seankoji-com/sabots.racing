@@ -156,9 +156,7 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-phone-reach.png" });
   await page.evaluate(() => { window.__tomtom.state().boat.heading = 30; });
   await expect(card).not.toHaveClass(/fast/);
-  // In a race the message says which way out of the wind, so nothing beside the boom does.
-  await expect(page.locator("#message")).toContainText(/No wind in the sail!|Time to tack!/);
-  await expect(page.locator("#trim-action")).toBeHidden();
+  await expect(page.locator("#trim-action")).toHaveText("Turn away");
   await reach();
   await expect(card).toHaveClass(/fast/, { timeout: 30000 });
   await page.keyboard.press("r");
