@@ -102,6 +102,7 @@ export class TouchHelm {
   private trail: { y: number; t: number }[] = [];
 
   grabTiller(id: number, x: number, state: RaceState) {
+    if (this.tiller?.valid) return;
     this.tiller = { id, from: this.tillerGoal ?? state.boat.steer, at: x, valid: true };
     this.springing = false;
   }
@@ -274,7 +275,7 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
       el.addEventListener(type, (e) => {
         up(e);
-        el.classList.remove("active");
+        if (el !== tillerEl || !helm.holdingTiller) el.classList.remove("active");
       });
     }
   };
