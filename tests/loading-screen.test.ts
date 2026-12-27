@@ -3,16 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadingScreenDrawn } from "../src/loading-screen";
 
 describe("iPad loading screen", () => {
-  let spoken: string[];
   let frames: (() => void)[];
   beforeEach(() => {
     vi.useFakeTimers();
-    spoken = [];
     frames = [];
-    vi.stubGlobal("document", {
-      querySelector: () => ({ set textContent(text: string) { spoken.push(text); } }),
-      fonts: { load: () => Promise.reject(new Error("no font")) },
-    });
+    vi.stubGlobal("document", { fonts: { load: () => Promise.reject(new Error("no font")) } });
     vi.stubGlobal("requestAnimationFrame", (draw: () => void) => frames.push(draw));
   });
   afterEach(() => {
@@ -20,7 +15,7 @@ describe("iPad loading screen", () => {
     vi.unstubAllGlobals();
   });
 
-  it("lets the game start only after a whole frame, and speaks once", async () => {
+  it("lets the game start only after a whole frame", async () => {
     let started = false;
     void loadingScreenDrawn().then(() => { started = true; });
     for (let frame = 0; frame < 2; frame++) {
@@ -30,7 +25,6 @@ describe("iPad loading screen", () => {
     }
     await vi.advanceTimersByTimeAsync(0);
     expect(started).toBe(true);
-    expect(spoken).toEqual(["Getting the boat ready…"]);
   });
 
   it("starts the game anyway when no frame is ever drawn", async () => {

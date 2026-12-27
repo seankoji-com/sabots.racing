@@ -14,6 +14,10 @@
       const failed = (event) => { if (event.target === window || event.target.tagName === "SCRIPT") page.add("app-failed"); };
       addEventListener("error", failed, true);
       addEventListener("unhandledrejection", failed);
+      // VoiceOver speaks what goes into a live region once the page is there. This comes before the game's own script runs.
+      document.addEventListener("readystatechange", () => {
+        document.querySelector("#loading [role=status]").textContent = "Getting the boat ready…";
+      }, { once: true });
     }
   </script>
   <link rel="stylesheet" href="/src/game.css">

@@ -1316,7 +1316,7 @@ for (const control of document.querySelectorAll("#review, #voice, #ghost, #resul
 for (const link of document.querySelectorAll<HTMLAnchorElement>("#credit a")) {
   link.addEventListener("click", () => link.blur());
 }
-adaptForNativeApp();
+adaptForNativeApp(() => frames > 0);
 
 // Test and replay hook for Playwright. Not part of gameplay.
 declare global {
