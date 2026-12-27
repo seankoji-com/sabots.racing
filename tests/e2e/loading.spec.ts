@@ -10,12 +10,13 @@ async function openAsApp(page: Page, { holdGame = false } = {}) {
   await page.goto("/?quality=low", { waitUntil: "commit" });
 }
 
+type Fault = "start" | "first draw" | "end of the first frame";
 type Start = { loading: boolean; spoken: string; frames: number };
 /**
  * Notes what is on show as the graphics set-up starts, which holds up the page, and how many frames came before it.
- * `broken` stops the graphics from starting, or from drawing the first frame.
+ * `broken` stops the graphics from starting, or fails the first frame as it draws or just after.
  */
-async function watchGraphics(page: Page, broken?: "start" | "frame") {
+async function watchGraphics(page: Page, broken?: Fault) {
   await page.addInitScript((broken) => {
     let frames = 0, drawing = false;
     const watched = window as unknown as { graphics?: unknown };
@@ -39,8 +40,13 @@ async function watchGraphics(page: Page, broken?: "start" | "frame") {
     } as typeof getContext;
     const { drawElements } = WebGL2RenderingContext.prototype;
     WebGL2RenderingContext.prototype.drawElements = function (...args) {
-      if (broken === "frame" && drawing) throw new Error("no first frame");
+      if (broken === "first draw" && drawing) throw new Error("no first frame");
       drawElements.apply(this, args);
+    };
+    const { toggle } = DOMTokenList.prototype;
+    DOMTokenList.prototype.toggle = function (...args) {
+      if (broken === "end of the first frame" && drawing && args[0] === "underway") throw new Error("no second frame");
+      return toggle.apply(this, args);
     };
   }, broken);
 }
@@ -58,7 +64,7 @@ test("the iPad app draws its loading screen before the graphics start, then show
   await expect(page.locator("html")).toHaveClass("native-app");
 });
 
-for (const broken of ["start", "frame"] as const) {
+for (const broken of ["start", "first draw", "end of the first frame"] as const) {
   test(`the iPad app says so when the graphics fail at the ${broken}`, async ({ page }) => {
     await watchGraphics(page, broken);
     await openAsApp(page);

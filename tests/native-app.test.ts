@@ -83,7 +83,7 @@ describe("iPad app adjustments", () => {
       expect([...page.classes]).toEqual(["native-app"]);
       // No browser here to load the page as the app: check that the game hides by this class and ends it.
       expect(readFileSync("src/game.css", "utf8")).toContain(".app-loading :is(#dock,#tools){visibility:hidden}");
-      expect(readFileSync("src/main.ts", "utf8")).toMatch(/^adaptForNativeApp\(\(\) => frames > 0\);$/m);
+      expect(readFileSync("src/main.ts", "utf8")).toMatch(/^adaptForNativeApp\(\(\) => frames > 1\);$/m);
     });
 
     it("shows the privacy link and hides Two players in the app until a key wakes it", () => {
