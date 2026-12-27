@@ -7,6 +7,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const read = (path) => readFileSync(path, "utf8");
 
+/** Swift source without its comments. Block comments nest, so the innermost go first. */
+function uncomment(swift) {
+  let code = swift.replace(/\/\/.*/g, "");
+  for (let before = ""; before !== code;) {
+    before = code;
+    code = code.replace(/\/\*(?:(?!\/\*|\*\/)[\s\S])*\*\//g, "");
+  }
+  return code;
+}
+
 // These read the source. How a window really resizes and rotates needs a simulator or an iPad
 // (docs/ipad.md); tests/e2e/window-sizes.spec.ts checks the page at those sizes.
 describe("iPad window settings", () => {
@@ -21,8 +31,9 @@ describe("iPad window settings", () => {
   });
 
   it("asks for a landscape minimum window, wider than an upright 13-inch iPad as shipped", () => {
-    // Without its comments, so a commented-out request doesn't count.
-    const code = read("ios/App/App/SceneDelegate.swift").replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+    // A commented-out request doesn't count.
+    expect(uncomment("a /* b /* c */ minimumSize */ d // e").replace(/\s+/g, " ")).toBe("a d ");
+    const code = uncomment(read("ios/App/App/SceneDelegate.swift"));
     const size = code.match(/windowScene\.sizeRestrictions\?\.minimumSize = CGSize\(width: (\d+), height: (\d+)\)/);
     const [width, height] = [Number(size?.[1]), Number(size?.[2])];
     expect(width).toBeGreaterThan(1032);

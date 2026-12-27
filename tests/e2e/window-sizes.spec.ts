@@ -54,9 +54,21 @@ for (const size of SIZES) {
     }, coursePoint(startLine.along + 12, 0));
     await expect(page.locator("#result")).toBeVisible({ timeout: 60_000 });
     await shot("finish");
-    // The result and boat names stay clear of the Skip button.
-    const [ribbon, skip] = await Promise.all(["#route-ribbon", "#route-play"].map((s) => page.locator(s).boundingBox()));
-    expect(ribbon!.x + ribbon!.width <= skip!.x || ribbon!.y + ribbon!.height <= skip!.y).toBe(true);
+    // The result and boat names stay clear of the Skip button: both the card holding them and
+    // the text itself, which a long name can push outside its card.
+    const covered = await page.evaluate(() => {
+      const skip = document.querySelector("#route-play")!.getBoundingClientRect();
+      const ribbon = document.querySelector("#route-ribbon")!;
+      const boxes = [ribbon.getBoundingClientRect()];
+      const texts = document.createTreeWalker(ribbon, NodeFilter.SHOW_TEXT);
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        boxes.push(...range.getClientRects());
+      }
+      return boxes.filter((b) => b.right > skip.left && b.left < skip.right && b.bottom > skip.top && b.top < skip.bottom).length;
+    });
+    expect(covered).toBe(0);
     for (const button of await page.locator("#result button:visible").all()) await button.click({ trial: true });
     expect(await page.locator("#result button:visible").count()).toBeGreaterThan(0);
   });
