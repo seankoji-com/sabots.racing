@@ -51,3 +51,21 @@ for (const [width, height] of [[390, 844], [320, 568]]) {
     expect(controls.y + controls.height).toBeLessThanOrEqual(height);
   });
 }
+
+test("the smallest phone has room for the track after a finish or wreck", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await finish(page);
+  for (const wreck of [false, true]) {
+    if (wreck) {
+      await page.evaluate(() => {
+        const race = window.__tomtom.state();
+        race.boat.wreck = { tick: race.tick, kind: "Speedboat", push: { x: 1, z: 0 }, spin: 220 };
+      });
+      await expect(page.locator("#result-title")).toHaveText("Wrecked!");
+    }
+    const ribbon = (await page.locator("#route-ribbon").boundingBox())!;
+    const stars = (await page.locator("#skill-stars").boundingBox())!;
+    expect(stars.y - ribbon.y - ribbon.height).toBeGreaterThanOrEqual(140);
+    await expect(page.locator("#route-play")).toBeInViewport();
+  }
+});
