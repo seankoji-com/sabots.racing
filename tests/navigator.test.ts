@@ -237,7 +237,7 @@ describe("a racer on Hard, or in a club race", () => {
       boat.markMissedTime = boat.time;
       boat.wrongSide = true;
       expect(coachingTip(state)).toContain("You missed buoy 1!");
-      expect(countdownText(state)).toBe("MISSED IT!");
+      expect(countdownText(state)).toBe("MISSED!");
       expect(navigate(state, undefined).nav.back).toBeDefined();
     }
   });
@@ -247,12 +247,23 @@ describe("a buoy passed on the wrong side", () => {
   it("is said at once, big and in words, with the way back marked on the water", () => {
     const state = justMissed("club", 0, 3, 3, 40);
     expect(state.boat.markMissedTime).toBeDefined();
-    expect(countdownText(state)).toBe("MISSED IT!");
+    expect(countdownText(state)).toBe("MISSED!");
     expect(missedMark(state.boat)).toBe("You missed buoy 1! Go back and keep it on your right.");
     // The sign shows where to go, and goes once she is so near that it would only cover her sail.
     expect(sailorGuide(justMissed("club", 0, 10, 8)).line).toBe("This way");
     // What went wrong comes first; how to turn for it follows once that has been read.
     expect(coachingTip(state)).toBe("You missed buoy 1! Go back and keep it on your right.");
+  });
+
+  it("shows no sign on the water while a powerboat is about to run her down", () => {
+    const state = justMissed("club", 0, 10, 8);
+    const { boat } = state, way = boat.heading * Math.PI / 180;
+    state.wrecks = true;
+    expect(sailorGuide(state).line).toBe("This way");
+    state.pass = { kind: "Cruiser", x: boat.x + 12 * Math.sin(way), z: boat.z + 12 * Math.cos(way), heading: (boat.heading + 180) % 360,
+      speed: 8, leg: 0, age: 3, stern: 5, seen: false, clean: false } as RaceState["pass"];
+    expect(coachingTip(state)).toContain("Keep clear");
+    expect(sailorGuide(state).line).toBe("");
   });
 
   it("is over once she has rounded it", () => {

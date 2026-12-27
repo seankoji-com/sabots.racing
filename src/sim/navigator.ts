@@ -8,6 +8,8 @@ import { courseMark, headingTo, markPoint, nearMark, type Boat } from "./boat";
 import { bearingTo, degrees, difference, distance, unit, type Point } from "./math";
 import { raceGuide, seenFromMark } from "./pilot";
 import type { RaceState } from "./race";
+import { velocity } from "./rules";
+import { crossingRisk } from "./wash";
 
 /** Degrees off the wind inside which the sail gives no drive. */
 const NO_GO = 43;
@@ -137,6 +139,8 @@ export function sailorGuide(state: RaceState, nav = state.nav): { target: Point;
   const { boat } = state;
   if (boat.phase !== 1) return raceGuide(state);
   const mark = courseMark(boat), here = seenFromMark(boat, boat);
+  // No sign asks her on while a powerboat is about to run her down.
+  const danger = !!state.wrecks && !!state.pass && !state.pass.seen && crossingRisk(state.pass, boat, velocity(boat));
   if (nav?.back) {
     // Straight there, or by way of a point wide of the buoy.
     const near = closest(here, nav.back);
@@ -145,10 +149,10 @@ export function sailorGuide(state: RaceState, nav = state.nav): { target: Point;
     const via = near.gap < CLEAR && !past;
     const target = !via ? nearMark(mark, nav.back.ahead, nav.back.abeam)
       : wide ? nearMark(mark, near.ahead * wide, near.abeam * wide) : nearMark(mark, 0, CLEAR + 2);
-    return { target, line: distance(boat.x, boat.z, target) > AT_HAND ? "This way" : "" };
+    return { target, line: !danger && distance(boat.x, boat.z, target) > AT_HAND ? "This way" : "" };
   }
   const target = passing(boat), metres = distance(boat.x, boat.z, target);
-  return { target, line: here.ahead < 0 && metres > AT_HAND && metres < 30 ? "Pass here" : "" };
+  return { target, line: !danger && here.ahead < 0 && metres > AT_HAND && metres < 30 ? "Pass here" : "" };
 }
 
 const sign = (value: number) => value < 0 ? -1 : 1;

@@ -159,7 +159,7 @@ test("a buoy passed on the wrong side is called out, and the label, the message 
     Object.assign(state.boat, { phase: 1, leg: 0, heading, speed: 2, tack: "port", markAngle: undefined,
       x: buoy.x - 5 * along.x + 4 * along.z, z: buoy.z - 5 * along.z - 4 * along.x });
   });
-  await expect(page.locator("#countdown")).toHaveText("MISSED IT!", { timeout: 15_000 });
+  await expect(page.locator("#countdown")).toHaveText("MISSED!", { timeout: 15_000 });
   await expect(page.locator("#stage-label")).toHaveText("Go back");
   // A tiller goes the other way: pushed left, the boat turns right.
   const seen = await page.evaluate(async () => {

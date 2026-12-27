@@ -337,7 +337,7 @@ export function countdownText(state: RaceState) {
   if (state.boat.markHitTime !== undefined && state.boat.time - state.boat.markHitTime < 2 &&
       markReminder(state.boat)) return "MARK HIT!";
   if (state.boat.markMissedTime !== undefined && state.boat.time - state.boat.markMissedTime < 2 &&
-      missedMark(state.boat)) return "MISSED IT!";
+      missedMark(state.boat)) return "MISSED!";
   if (state.countdown > 0) return state.countdown <= 5 ? String(Math.ceil(state.countdown)) : "";
   // The race clock restarts at the horn. A boat called back for starting early is told that instead.
   return state.boat.time < 1.2 && !state.boat.finished && !state.sailors[0].recalled ? "GO!" : "";
