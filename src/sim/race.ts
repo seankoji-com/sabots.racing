@@ -105,6 +105,12 @@ export interface RaceOptions {
    * readily. Recordings replay at the version they were sailed.
    */
   physics?: Physics;
+  /**
+   * A sailor who went round her mark the wrong way can come back behind it and round it again. Older recordings had
+   * to unwind the wrong turn exactly, and replay that way. Not a new physics version, so a best race saved with it
+   * still replays on an older build unless it needed this.
+   */
+  freshApproach?: boolean;
 }
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
 type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
@@ -221,7 +227,7 @@ function raceGusts(level: Assistance | undefined, course: Course, override: bool
   return enabled ? gustField(seed, wind) : null;
 }
 
-export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts, trafficRoll, riverCat = false, runOut, wrecks, physics }: RaceOptions = {}): RaceState {
+export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts, trafficRoll, riverCat = false, runOut, wrecks, physics, freshApproach }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
   const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
@@ -255,6 +261,7 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
     }
   }
   boats[0].playerName = selected.name;
+  if (freshApproach) boats[0].freshApproach = true;
   if (freeWind) Object.assign(boats[0], { heading: wind.from + 90, phase: 1, tack: "port", speed: 1.4, sheet: sheetForWind(90) });
   const roll = normaliseTrafficRoll(trafficRoll);
   const encounters: Encounter[] = [];
