@@ -14,7 +14,7 @@ if [ "$#" -ge 3 ]; then
 fi
 
 # The app's window rules are written for the iOS 27 SDK, which Apple requires from April 2027.
-sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+sdk="$(xcrun --sdk iphoneos --show-sdk-version)" || sdk=""
 if ! [ "${sdk%%.*}" -ge 27 ]; then
   echo "::error::The iOS SDK is '${sdk}'. Tom Tom needs iOS 27 or later (Xcode 27)."
   exit 1

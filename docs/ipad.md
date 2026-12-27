@@ -26,17 +26,21 @@ The iPad app wraps the website's production build with [Capacitor](https://capac
 
 ## Windows and orientation
 
-`Info.plist` declares the two landscape orientations, `UIRequiresFullScreen` and a launch screen. Since the iOS 27 SDK, `UIRequiresFullScreen` no longer stops resizing: the system changes the scene's size in one step when the drag ends ([TN3192](https://developer.apple.com/documentation/technotes/tn3192-migrating-your-app-from-the-deprecated-uirequiresfullscreen-key)). In the iPadOS 27.2 simulator that let a window shrink to a portrait 402 × 486, despite the orientations.
+`Info.plist` declares the two landscape orientations, `UIRequiresFullScreen` and a launch screen. What the key does depends on the iPad's system version ([Apple's page on it](https://developer.apple.com/documentation/bundleresources/information-property-list/uirequiresfullscreen)):
 
-`SceneDelegate.swift` therefore asks for a minimum window of 1050 × 700 points. In the same simulator:
+| iPadOS | A build made with the iOS 27 SDK |
+| --- | --- |
+| 27 | The window can be resized. The scene changes size in one step when the drag ends ([TN3192](https://developer.apple.com/documentation/technotes/tn3192-migrating-your-app-from-the-deprecated-uirequiresfullscreen-key)). |
+| 26, or 16.4 to 18 with Stage Manager | The app keeps its scene size and the system scales the picture. |
+| 16.4 to 18 otherwise | Full screen. |
 
-- On an iPad mini, a window dragged smaller stayed at 1002 × 578, which is all the room the desktop had.
-- With an iPad mini held upright, the app filled the screen in landscape.
-- 1050 points is wider than any iPad held upright, so a portrait screen has no room for a smaller window.
+In the iPadOS 27.2 iPad mini simulator, a window could be shrunk to a portrait 402 × 486, despite the orientations. `SceneDelegate.swift` therefore asks for a minimum window of 1050 × 700 points. With that, in the same simulator, a window dragged smaller stayed at 1002 × 578 (all the room the desktop had), and with the iPad upright the app filled the screen in landscape. The cost is that the app can't share the mini's screen side by side.
 
-Apple calls the minimum a preference. If a smaller window does appear, the page uses the website's narrow layouts.
+The minimum is a preference, not a guarantee of landscape. A 13-inch iPad set to **More Space** is wide enough held upright for a window taller than it is wide, and Apple says rotation can resize a scene whatever the preference. So the page must work at any shape. `tests/e2e/window-sizes.spec.ts` checks the home screen, Settings, a race with touch controls and the finish card at 1002 × 578, 1133 × 744, 1050 × 1200 and 402 × 486.
 
-Keeping the key and landscape only is the smallest change that keeps the game landscape. Apple has deprecated the key, so a later SDK may ignore it. Removing it means declaring all four orientations and checking every screen in portrait.
+Still to check on real iPads: the 13-inch sizes, tiling, an external display and Stage Manager.
+
+Keeping the key and landscape only is the smallest change. Apple has deprecated the key, so a later SDK may ignore it. Removing it means declaring all four orientations.
 
 ## One-time Apple setup
 
@@ -99,7 +103,7 @@ npm run ios        # builds the game and copies it into ios/App/App/public
 npm run ios:open   # opens the project in Xcode
 ```
 
-In Xcode, choose your team under **Signing & Capabilities**, pick an iPad simulator or a connected iPad, and press Run. Don't commit the team change; the workflow sets the team from `APPLE_TEAM_ID`. Run `npm run ios` again after any game change.
+In Xcode, choose your team under **Signing & Capabilities**, pick an iPad simulator or a connected iPad, and press Run. Xcode 27 runs and debugs on iPadOS 17 or later only, so testing 16.4 takes Xcode 26. Don't commit the team change; the workflow sets the team from `APPLE_TEAM_ID`. Run `npm run ios` again after any game change.
 
 ## Maintenance
 

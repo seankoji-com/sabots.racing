@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const read = (path) => readFileSync(path, "utf8");
 
-describe("iPad window rules", () => {
+// These read the source. How a window really resizes and rotates needs a simulator or an iPad
+// (docs/ipad.md); tests/e2e/window-sizes.spec.ts checks the page at those sizes.
+describe("iPad window settings", () => {
   const plist = read("ios/App/App/Info.plist");
 
   it("stays a landscape-only, full-screen app with a launch screen", () => {
@@ -18,10 +20,12 @@ describe("iPad window rules", () => {
     expect(plist).toMatch(/<key>UILaunchStoryboardName<\/key>\s*<string>LaunchScreen<\/string>/);
   });
 
-  it("keeps a resized window landscape and no narrower than an upright iPad", () => {
-    const size = read("ios/App/App/SceneDelegate.swift").match(/minimumSize = CGSize\(width: (\d+), height: (\d+)\)/);
+  it("asks for a landscape minimum window, wider than an upright 13-inch iPad as shipped", () => {
+    // Anchored to the start of a line, so a commented-out request doesn't count.
+    const size = read("ios/App/App/SceneDelegate.swift")
+      .match(/^\s*windowScene\.sizeRestrictions\?\.minimumSize = CGSize\(width: (\d+), height: (\d+)\)/m);
     const [width, height] = [Number(size?.[1]), Number(size?.[2])];
-    expect(width).toBeGreaterThan(1032); // the 13-inch iPad held upright
+    expect(width).toBeGreaterThan(1032);
     expect(height).toBeLessThanOrEqual(744); // the iPad mini held sideways
     expect(width).toBeGreaterThan(height);
   });
@@ -33,9 +37,14 @@ describe.skipIf(process.platform === "win32")("iPad archive script", () => {
   beforeEach(async () => { bin = await mkdtemp(join(tmpdir(), "tomtom-ios-")); });
   afterEach(() => rm(bin, { recursive: true, force: true }));
 
-  async function archive(sdk) {
-    await writeFile(join(bin, "xcrun"), `#!/bin/sh\necho '${sdk}'\n`);
-    await writeFile(join(bin, "xcodebuild"), "#!/bin/sh\necho ran-xcodebuild\n");
+  async function archive(sdk, xcrunStatus = 0) {
+    await writeFile(join(bin, "xcrun"), `#!/bin/sh\necho '${sdk}'\nexit ${xcrunStatus}\n`);
+    // Leaves behind the one file the script looks for in a finished archive.
+    await writeFile(join(bin, "xcodebuild"), `#!/bin/sh
+echo ran-xcodebuild
+while [ "$1" != -archivePath ]; do shift; done
+mkdir -p "$2/Products/Applications/App.app" && : > "$2/Products/Applications/App.app/Info.plist"
+`);
     for (const tool of ["xcrun", "xcodebuild"]) await chmod(join(bin, tool), 0o755);
     return spawnSync("bash", ["tools/ios-archive.sh", join(bin, "App.xcarchive")], {
       env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` },
@@ -50,8 +59,15 @@ describe.skipIf(process.platform === "win32")("iPad archive script", () => {
     expect(run.stdout).not.toContain("ran-xcodebuild");
   });
 
-  it.each(["27.0", "28.1"])("builds with SDK %s", async (sdk) => {
+  it("says why when Apple's tools can't report an SDK", async () => {
+    const run = await archive("", 72);
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("needs iOS 27 or later");
+  });
+
+  it.each(["27.0", "27.1.1", "28.1"])("builds with SDK %s", async (sdk) => {
     const run = await archive(sdk);
+    expect(run.status).toBe(0);
     expect(run.stdout).toContain("ran-xcodebuild");
     expect(run.stdout).toContain(`Building with the iOS ${sdk} SDK.`);
   });
