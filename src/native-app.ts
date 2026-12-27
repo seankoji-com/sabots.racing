@@ -35,5 +35,7 @@ export function adaptForNativeApp(): void {
   }
   document.getElementById("app-links")!.hidden = false;
   // A gamepad pressed while the game was loading has already connected, and won't say so again.
-  if (!navigator.getGamepads().some(Boolean)) hideUntilController(document.getElementById("couch-open")!);
+  if (!navigator.getGamepads?.().some(Boolean)) hideUntilController(document.getElementById("couch-open")!);
+  // index.html set this before the first paint; the menu is ready now.
+  document.documentElement.classList.remove("app-loading");
 }

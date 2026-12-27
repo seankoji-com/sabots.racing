@@ -41,6 +41,8 @@
 *{box-sizing:border-box}
 body,html{margin:0;height:100%;overflow:hidden;background:#087eaf}
 [hidden]{display:none!important}
+/* The iPad app keeps its launch colour until the menu answers taps: WebKit's first paint shows the buttons as grey blocks. */
+.app-loading :is(#dock,#tools){visibility:hidden}
 .native-app{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .native-app :is(input,textarea){-webkit-user-select:text;user-select:text}
 button,select,summary{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
