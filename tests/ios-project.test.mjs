@@ -7,12 +7,18 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const read = (path) => readFileSync(path, "utf8");
 
-/** Swift source without its comments. Block comments nest, so the innermost go first. */
+/** Swift source without its comments, read once through: block comments nest, and `//` inside one means nothing. */
 function uncomment(swift) {
-  let code = swift.replace(/\/\/.*/g, "");
-  for (let before = ""; before !== code;) {
-    before = code;
-    code = code.replace(/\/\*(?:(?!\/\*|\*\/)[\s\S])*\*\//g, "");
+  let depth = 0;
+  let line = false;
+  let code = "";
+  for (const [token] of swift.matchAll(/\/\*|\*\/|\/\/|[\s\S]/g)) {
+    if (token === "\n") line = false;
+    if (line) continue;
+    if (token === "/*") depth++;
+    else if (depth) { if (token === "*/") depth--; }
+    else if (token === "//") line = true;
+    else code += token;
   }
   return code;
 }
@@ -32,7 +38,10 @@ describe("iPad window settings", () => {
 
   it("asks for a landscape minimum window, wider than an upright 13-inch iPad as shipped", () => {
     // A commented-out request doesn't count.
-    expect(uncomment("a /* b /* c */ minimumSize */ d // e").replace(/\s+/g, " ")).toBe("a d ");
+    for (const hidden of ["/* b /* c */ minimumSize */", "// minimumSize", "/*\n/* c */\nminimumSize // off */"]) {
+      expect(uncomment(`a ${hidden}`).trim()).toBe("a");
+    }
+    expect(uncomment("a // /*\nminimumSize")).toBe("a \nminimumSize");
     const code = uncomment(read("ios/App/App/SceneDelegate.swift"));
     const size = code.match(/windowScene\.sizeRestrictions\?\.minimumSize = CGSize\(width: (\d+), height: (\d+)\)/);
     const [width, height] = [Number(size?.[1]), Number(size?.[2])];
