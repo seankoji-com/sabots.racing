@@ -17,6 +17,7 @@ The iPad app wraps the website's production build with [Capacitor](https://capac
 - Scores, stars, boats and settings stay on that iPad, separate from the website. Deleting the app deletes them.
 - Studio and URL options such as `?quality=high` are not available.
 - The Credits link opens the website's credits page in Safari.
+- **Two players** stays off the home screen until a key is pressed or a gamepad connects, because that mode can't be steered by touch. iPadOS reports a gamepad only once one of its buttons is pressed.
 - Long presses don't select text or show the iOS callout. The status bar and home indicator are hidden. A swipe from any edge needs a second swipe, so steering near the bezel doesn't leave the game.
 
 `src/native-app.ts` holds the web-side changes, which run only when the page is served from `capacitor:`. The native changes are in `ios/App/App/Info.plist` and `SceneDelegate.swift`.
