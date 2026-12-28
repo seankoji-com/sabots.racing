@@ -115,6 +115,15 @@ export const waterFragment = /* glsl */ `
     return (slope.x * heading + slope.y * side) * RIPPLE_SPAN;
   }
 
+  // Expose the finest visible ripple layer along the boat's travel on either quality.
+  vec2 exposedRipples(vec2 p, vec2 dx, vec2 dy, vec2 heading, float tile, float pace, float range) {
+    vec2 centre = ripplesNear(p, dx, dy, heading, tile, pace);
+    if (range >= 17.0 || dot(shutterOffset, shutterOffset) == 0.0) return centre;
+    vec2 ends = ripplesNear(p - shutterOffset, dx, dy, heading, tile, pace)
+              + ripplesNear(p + shutterOffset, dx, dy, heading, tile, pace);
+    return mix(centre, .5 * ends, .62 * (1.0 - smoothstep(6.0, 17.0, range)));
+  }
+
   // The way a face of the water sends the eye. A ray that dips goes on to another wave, which shows it the sky just over
   // the horizon. Eased, so it leaves no line.
   vec3 bounce(vec3 view, vec2 face) {
@@ -208,17 +217,14 @@ export const waterFragment = /* glsl */ `
     // The short ones, until they are too small to tell apart, and the smallest, that crinkle the waves beside the boat.
     if (distanceToEye < 95.0) {
       vec2 shortWind = normalize(wind - .29 * crosswind);
-      vec2 shortWave = ripplesNear(p, stepX, stepY, shortWind, 2.22, .46);
-      // Integrate the near water along the boat's travel. No screen copy or extra draw,
-      // and the two outer samples are skipped entirely with the shutter closed.
-      if (distanceToEye < 17.0 && dot(shutterOffset, shutterOffset) > 0.0) {
-        vec2 ends = ripplesNear(p - shutterOffset, stepX, stepY, shortWind, 2.22, .46)
-                  + ripplesNear(p + shutterOffset, stepX, stepY, shortWind, 2.22, .46);
-        shortWave = mix(shortWave, .5 * ends, .62 * (1.0 - smoothstep(6.0, 17.0, distanceToEye)));
-      }
+      #ifdef HIGH_QUALITY
+        vec2 shortWave = ripplesNear(p, stepX, stepY, shortWind, 2.22, .46);
+      #else
+        vec2 shortWave = exposedRipples(p, stepX, stepY, shortWind, 2.22, .46, distanceToEye);
+      #endif
       rippled += shortWave * .081 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
       #ifdef HIGH_QUALITY
-        if (distanceToEye < 28.0) rippled += ripplesNear(p + 1.7, stepX, stepY, normalize(wind - .96 * crosswind), .87, .265) * .082 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
+        if (distanceToEye < 28.0) rippled += exposedRipples(p + 1.7, stepX, stepY, normalize(wind - .96 * crosswind), .87, .265, distanceToEye) * .082 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
       #endif
     }
     #ifdef MOTOR
