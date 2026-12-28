@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { mixRace, snapshot } from "../src/audio/mix";
 import { earned } from "../src/clubhouse/season";
 import { chart, outing as harbour } from "./fixtures/harbour";
+import { difference } from "../src/sim/math";
 import { applyEvent, createRace, LIVE_PHYSICS, stepRace } from "../src/sim/race";
 
 function outing() {
@@ -40,7 +41,7 @@ test("a gybe earns nothing, a slow recovery breaks the run and capsizing clears 
   sample("port", 55);
   expect(stats.total).toBe(1);
   sample("starboard", 15);
-  sample("starboard", 55, 360);
+  sample("starboard", 55, 420);
   expect(stats.streak).toBe(0);
   sample("port", 15);
   state.boat.recover = 1;
@@ -73,8 +74,86 @@ test.each([0, 360])("falling back after %i stalled ticks ends a run without rewa
   expect(stats.streak).toBe(0);
 });
 
+test("a stall head to wind before she comes through ends the run", () => {
+  const { sample, stats } = outing();
+  sample("starboard", 15);
+  sample("starboard", 55);
+  expect(stats.streak).toBe(1);
+  sample("starboard", 5);
+  sample("starboard", 5, 300);
+  sample("port", 12);
+  sample("port", 55);
+  expect(stats.total).toBe(1);
+  expect(stats.streak).toBe(0);
+  sample("starboard", 15);
+  sample("starboard", 55);
+  expect(stats.streak).toBe(1);
+});
+
+test("a short luff that never comes through is neither a tack nor the end of a run", () => {
+  const { sample, stats } = outing();
+  sample("starboard", 15);
+  sample("starboard", 55);
+  sample("starboard", 20);
+  sample("starboard", 55);
+  expect(stats.total).toBe(1);
+  // The time spent luffing earlier doesn't count against the next tack.
+  sample("starboard", 55, 600);
+  sample("port", 15);
+  sample("port", 55);
+  expect(stats.streak).toBe(2);
+});
+
+test("a recall or a wreck cancels a run", () => {
+  for (const spoil of ["recall", "wreck"] as const) {
+    const { state, sample, stats } = outing();
+    sample("starboard", 15);
+    sample("starboard", 55);
+    if (spoil === "recall") state.sailors[0].recalled = true;
+    else state.boat.wreck = { tick: state.tick } as never;
+    sample("port", 15);
+    expect(stats.streak).toBe(0);
+    expect(stats.best).toBe(1);
+  }
+});
+
+test("another cheer is held back only while a tack is being praised", () => {
+  const { state, sample } = outing();
+  sample("starboard", 15);
+  sample("starboard", 55);
+  const gust = () => {
+    state.tick += 12;
+    state.boat.wind = state.wind.speed * 1.3;
+    state.highlights!.caughtGust = false;
+    state.highlights!.observe(state);
+    return state.highlights!.cheer;
+  };
+  expect(gust()).toBe("");
+  state.tick += 120;
+  expect(gust()).toContain("gust");
+});
+
+// The course the game itself asks for on a beat is 54 degrees off the wind (navigator.ts). Hold it through four tacks.
+test.each([7, 9, 11, 13.2])("tacking up a beat at 54 degrees in %f knots earns every tack", freeWind => {
+  const race = createRace({ assistance: "fun", physics: LIVE_PHYSICS, freeWind });
+  let side = 1, held = "";
+  for (let tick = 0; tick < 4500; tick++) {
+    if (tick && tick % 900 === 0) side = -side;
+    const off = side * 54 - difference(race.boat.heading, race.boat.from);
+    const key = off > 2 ? "ArrowRight" : off < -2 ? "ArrowLeft" : "";
+    if (key !== held) {
+      if (held) applyEvent(race, { type: "up", key: held as "ArrowLeft", tick: race.tick });
+      if (key) applyEvent(race, { type: "down", key: key as "ArrowLeft", tick: race.tick });
+      held = key;
+    }
+    stepRace(race);
+  }
+  expect(race.highlights!.tacks.total).toBe(4);
+  expect(race.highlights!.tacks.streak).toBe(4);
+});
+
 test("a shore turn on a sample tick cannot start or extend a run", () => {
-  const { state, boat, voyage } = harbour();
+  const { state, boat } = harbour();
   let x = 4113;
   while (x < 4563 && chart.distance(x, -2212) > 2.6) x += .04;
   Object.assign(boat, { x, z: -2212, heading: 90, speed: 2 });
@@ -82,7 +161,7 @@ test("a shore turn on a sample tick cannot start or extend a run", () => {
   const stats = state.highlights!.tacks;
   stats.streak = 2;
   stepRace(state);
-  expect(voyage.turnedAt(12)).toBe(true);
+  expect(boat.heading).not.toBe(90);
   expect(stats.streak).toBe(0);
   boat.tack = boat.tack === "port" ? "starboard" : "port";
   Object.assign(boat, { speed: 2, trimState: "drawing", steer: 0, heel: 4 });

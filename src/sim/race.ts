@@ -520,8 +520,10 @@ function sailTick(state: RaceState, dt: number) {
   if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4, boat.leg > legBefore ? felt(state, "mark") : undefined);
   if (state.outing) {
     const outing = state.outing;
+    const { heading } = boat;
     const contact = state.voyage?.coast(boat, before[0], state.tick);
-    if (state.voyage?.turnedAt(state.tick)) state.highlights?.interruptTack(state.tick);
+    // The shore turned her, not the helm.
+    if (boat.heading !== heading) state.highlights?.interruptTack(state.tick);
     if (contact) announce(state, contact, 3.7);
     // On the harbour wait for the ferry to clear, then right the boat in place.
     // The legacy course-only outing still uses its original boatshed reset.

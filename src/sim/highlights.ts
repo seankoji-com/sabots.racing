@@ -45,7 +45,8 @@ export class Highlights {
     // Automatic turns change heading before the next step updates the sail side.
     if (tick !== this.interruptedAt && this.tacks.sample(boat, tick, angle)) {
       this.tackUntil = tick + 120;
-      this.nextCall = tick + 360;
+      // Only while the tack has its say. A boat tacking up a beat would otherwise never hear another cheer.
+      this.nextCall = Math.max(this.nextCall, tick + 120);
       this.until = 0;
     }
     if (tacksOnly) return;

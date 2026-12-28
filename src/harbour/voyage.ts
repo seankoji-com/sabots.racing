@@ -26,8 +26,6 @@ export class Voyage {
   metres = 0;
   private warned = false;
   private lastTouch = -Infinity;
-  /** Includes repeated automatic turns while the warning is on cooldown. */
-  turnedAt(tick: number) { return this.lastTouch === tick; }
   private trackStep = TRACK_STEP;
 
   constructor(chart: HarbourChart, from: number, knots: number) {
