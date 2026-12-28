@@ -1,15 +1,15 @@
 import type { Boat, Tack } from "./boat";
 import { difference } from "./math";
 
-/** Ticks she may point too close to the wind to sail without turning on by `TURNING` degrees, and ticks to get going once through it. */
+/** Ticks she may point too close to the wind to sail without turning `TURNING` degrees nearer the new tack, and ticks to get going once through it. */
 const STALLED = 180, TURNING = 15, RECOVERY = 360;
 
 /** Sampled with the other highlights at 5 Hz. A gybe doesn't count as a tack attempt. */
 export class CleanTacks {
   private side?: Tack;
   private crossed?: number;
-  /** While she points too close to the wind: where she was last seen turning, so a slow tack isn't taken for a stall. */
-  private turned?: { heading: number; tick: number };
+  /** While she points too close to the wind: which way takes her through, and how far round she had got when. */
+  private turned?: { way: -1 | 1; heading: number; tick: number };
   total = 0;
   streak = 0;
   best = 0;
@@ -23,8 +23,11 @@ export class CleanTacks {
   sample(boat: Boat, tick: number, angle: number) {
     const pointing = angle < 45;
     if (!pointing) this.turned = undefined;
-    else if (!this.turned || Math.abs(difference(boat.heading, this.turned.heading)) >= TURNING) {
-      this.turned = { heading: boat.heading, tick };
+    else if (!this.turned) this.turned = { way: (this.side ?? boat.tack) === "port" ? -1 : 1, heading: boat.heading, tick };
+    // A slow tack keeps coming round. A stalled boat swings to and fro, which gets her nowhere.
+    else if (this.turned.way * difference(boat.heading, this.turned.heading) >= TURNING) {
+      this.turned.heading = boat.heading;
+      this.turned.tick = tick;
     }
     // Stopped head to wind on either side of it, too slow to get going again, or fallen back the way she came.
     if (this.turned && tick - this.turned.tick >= STALLED ||

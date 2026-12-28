@@ -104,6 +104,24 @@ test("a short luff that never comes through is neither a tack nor the end of a r
   expect(stats.streak).toBe(2);
 });
 
+test.each(["port", "starboard"] as const)("swinging to and fro head to wind on %s is still a stall", side => {
+  const { sample, stats } = outing();
+  const other = side === "port" ? "starboard" : "port";
+  if (side === "starboard") {
+    sample("starboard", 15);
+    sample("starboard", 55);
+  }
+  const before = stats.total;
+  for (let i = 0; i < 5; i++) {
+    sample(side, 22, 60);
+    sample(side, 4, 60);
+  }
+  sample(other, 15);
+  sample(other, 55);
+  expect(stats.total).toBe(before);
+  expect(stats.streak).toBe(0);
+});
+
 test("a slow tack that never stops turning counts, and touching the wind again as she gathers way doesn't end it", () => {
   const { sample, stats } = outing();
   for (const angle of [40, 27, 14, 1]) sample("port", angle, 72);
