@@ -62,10 +62,11 @@ test("a penalty between samples cancels praise and the run, keeping the best", (
   expect(state.highlights!.tackUntil).toBe(0);
 });
 
-test("falling back before the sail fills ends a run without rewarding the return", () => {
+test.each([0, 360])("falling back after %i stalled ticks ends a run without rewarding the return", stall => {
   const { sample, stats } = outing();
   sample("starboard", 55);
   sample("port", 15);
+  if (stall) sample("port", 15, stall);
   sample("starboard", 12);
   sample("starboard", 55);
   expect(stats.total).toBe(1);

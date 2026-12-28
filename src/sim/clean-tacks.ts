@@ -16,11 +16,10 @@ export class CleanTacks {
 
   sample(boat: Boat, tick: number, angle: number) {
     if (this.crossed !== undefined && (tick - this.crossed >= 360 || this.side !== boat.tack)) {
-      // Falling back onto the original tack ends the attempt, not a second crossing.
-      this.side = boat.tack;
-      this.streak = 0;
-      this.crossed = undefined;
+      this.reset();
     }
+    // After a stall or rescue, establish a sailing side before recognising a crossing.
+    if (!this.side && (angle < 45 || boat.trimState !== "drawing")) return false;
     if (this.side && this.side !== boat.tack && angle < 75) this.crossed = tick;
     this.side = boat.tack;
     if (this.crossed === undefined || angle < 45 || angle >= 80 || boat.trimState !== "drawing" ||
