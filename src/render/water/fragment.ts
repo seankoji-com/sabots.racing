@@ -394,7 +394,8 @@ export const waterFragment = /* glsl */ `
       // about the same centre so a turn through the wind does not tilt the wake.
       vec2 trail = wakeUV + (vWaterNormal.xz * .32 + rippled * .15) / ${WAKE_SPAN}.0;
       float film = textureLod(wakeMap, trail, 0.0).a;
-      wake = film * mix(.47, 1.46, smoothstep(.21, .76, detail.b));
+      // Fresh foam off a fast boat is laid down whole. Only what is thin or old gathers in some places and not others.
+      wake = film * mix(mix(.47, 1.46, smoothstep(.21, .76, detail.b)), 1.02, smoothstep(.3, .85, film));
       if (film > .001 && distanceToEye < 40.0) {
         vec2 reach = vec2(0.16 / ${WAKE_SPAN}.0, 0.0);
         vec2 ridge = vec2(textureLod(wakeMap, trail + reach.xy, 0.0).a - textureLod(wakeMap, trail - reach.xy, 0.0).a,
@@ -613,6 +614,11 @@ export const waterFragment = /* glsl */ `
       float raft = smoothstep(10.0, 24.0, distanceToEye);
       if (raft < 1.0) {
         vec2 foam = textureGrad(foamMap, foamUv, foamDx, foamDy).rg;
+        // While the shutter is open the lace draws out into streaks along the boat's travel.
+        if (distanceToEye < 20.0 && dot(shutterOffset, shutterOffset) > 0.0) {
+          vec2 travel = shutterOffset * (1.0 - smoothstep(5.0, 20.0, distanceToEye));
+          foam = (foam + textureGrad(foamMap, foamUv + travel, foamDx, foamDy).rg + textureGrad(foamMap, foamUv - travel, foamDx, foamDy).rg) / 3.0;
+        }
         froth = foam.r;
         bubbles = foam.g;
       }
