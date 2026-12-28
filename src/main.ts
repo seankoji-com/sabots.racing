@@ -45,7 +45,7 @@ import { wreckOrigin, wreckView } from "./render/wreck";
 import { smoothstep } from "./render/sabot/dims";
 import { loadSeason, recordSeason, showTimeSheet } from "./timesheet";
 import { createSpray } from "./render/spray";
-import { BLUR_KEY, blurChoice, shutterTravel } from "./render/motion-blur";
+import { BLUR_KEY, blurChoice, easeShutter, shutterTravel } from "./render/motion-blur";
 import { createWindArrows } from "./render/wind-arrows";
 import { createGulls } from "./render/gulls";
 import { createFish } from "./render/fish";
@@ -870,6 +870,13 @@ world.environment.ready.then((data) => {
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const blurButton = document.querySelector<HTMLButtonElement>("#blur-toggle")!;
 let blurOn = blurChoice(saved(BLUR_KEY), quality, navigator.maxTouchPoints);
+let shutter = 0;
+/** The boat's speed and heading in the last picture; no speed in a view that is never blurred. */
+const blurred = { speed: 0, heading: 0 };
+function openShutter(dt: number) {
+  shutter = easeShutter(shutter, shutterTravel(blurred.speed, blurOn, reducedMotion.matches), dt);
+  water.expose(shutter, blurred.heading);
+}
 function labelBlur() {
   blurButton.disabled = reducedMotion.matches;
   blurButton.setAttribute("aria-pressed", String(blurOn && !reducedMotion.matches));
@@ -881,6 +888,9 @@ blurButton.addEventListener("click", () => {
   blurOn = !blurOn;
   save(BLUR_KEY, blurOn ? "1" : "0");
   labelBlur();
+  // Shown on the paused race straight away, as Sharp is.
+  openShutter(0);
+  if (frames) drawScene();
 });
 // With reduced motion a wreck is shown as it ends, not thrown about; its crew are posed to match.
 showWrecksStill(reducedMotion.matches);
@@ -1157,8 +1167,6 @@ function frame(now: number) {
   fish.update(sceneTime, shown.boat, !preview && !debugCam && !reducedMotion.matches && environmentReady,
     (x, z) => !onBank(x, z) && !onBank(x + 3, z) && !onBank(x - 3, z) && !onBank(x, z + 3) && !onBank(x, z - 3), impacts, water.heightAt);
   const waterFrame: WaterFrame = {
-    shutter: shutterTravel(shown.boat.speed, blurOn && !preview && !debugCam && !overhead && heading === undefined &&
-      wreckAt === null && !shown.boat.recover && !shown.boat.finished && shown.mode === "sailing" && !shown.countdown, reducedMotion.matches),
     impacts,
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.voyage?.sea.speed ?? shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
@@ -1179,6 +1187,10 @@ function frame(now: number) {
     studio.styleBoat(views[0]);
   }
   water.update(waterFrame);
+  blurred.speed = !preview && !debugCam && !overhead && heading === undefined && wreckAt === null && !shown.boat.recover &&
+    !shown.boat.finished && shown.mode === "sailing" && !shown.countdown ? shown.boat.speed : 0;
+  blurred.heading = shown.boat.heading;
+  openShutter(dt);
   spray.update(waterFrame);
   const waterMs = telemetry ? performance.now() - waterFrom : 0;
   const boatsFrom = performance.now();

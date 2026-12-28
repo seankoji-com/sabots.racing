@@ -35,7 +35,6 @@ export interface SurfaceImpact {
 }
 
 export interface WaterFrame {
-  shutter?: number;
   voyage?: Voyage;
   waveScale?: number;
   /** Seconds since page load; continuous, not reset by restarts. */
@@ -73,6 +72,8 @@ export interface WaterLook {
 
 export interface WaterView {
   update(frame: WaterFrame): void;
+  /** Motion blur: half the metres the boat travels, and which way, while the shutter is open. */
+  expose(travel: number, heading: number): void;
   /** Draws what the river mirrors, when it is due. Call it before each render of the scene, with the same camera. */
   reflect(renderer: WebGLRenderer, camera: PerspectiveCamera): void;
   /** Tells the water where the banks are. Without it the whole river is treated as open water. */
@@ -332,12 +333,13 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   }
   show(true);
   return {
+    expose(travel, heading) {
+      const way = unit(heading);
+      uniforms.shutterOffset.value.set(travel * way.x, -travel * way.z);
+    },
     update(frame) {
       const { time, camera, wind } = frame;
       uniforms.time.value = time;
-      const travel = frame.shutter ?? 0;
-      const heading = travel ? frame.boats[0].heading * Math.PI / 180 : 0;
-      uniforms.shutterOffset.value.set(travel * Math.sin(heading), -travel * Math.cos(heading));
       pass = frame.pass ?? null;
       ferryWash.update(pass ? frame.voyage?.vessels : undefined, frame.boats[0], time);
       if (pass) {
