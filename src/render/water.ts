@@ -72,6 +72,8 @@ export interface WaterLook {
 
 export interface WaterView {
   update(frame: WaterFrame): void;
+  /** Motion blur: half the metres the boat travels, and which way, while the shutter is open. */
+  expose(travel: number, heading: number): void;
   /** Draws what the river mirrors, when it is due. Call it before each render of the scene, with the same camera. */
   reflect(renderer: WebGLRenderer, camera: PerspectiveCamera): void;
   /** Tells the water where the banks are. Without it the whole river is treated as open water. */
@@ -149,6 +151,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     shoreRange: { value: 48 },
     bankReflection: { value: new Color(0x2c3b27) },
     rippleMap: { value: ripple },
+    shutterOffset: { value: new Vector2() },
     foamMap: { value: foam },
     wakeMap: { value: wake.texture },
     wakeOrigin: { value: wake.origin },
@@ -330,6 +333,10 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   }
   show(true);
   return {
+    expose(travel, heading) {
+      const way = unit(heading);
+      uniforms.shutterOffset.value.set(travel * way.x, -travel * way.z);
+    },
     update(frame) {
       const { time, camera, wind } = frame;
       uniforms.time.value = time;

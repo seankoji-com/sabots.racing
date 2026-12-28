@@ -23,6 +23,7 @@ export const waterFragment = /* glsl */ `
     uniform float skySize;
   #endif
   uniform sampler2D rippleMap;
+  uniform vec2 shutterOffset;
   uniform sampler2D foamMap;
   #ifdef RIVER_MIRROR
     uniform sampler2D riverMap;
@@ -112,6 +113,15 @@ export const waterFragment = /* glsl */ `
     vec2 slope = textureGrad(rippleMap, (vec2(dot(p, heading), dot(p, side)) - vec2(drift * pace, 0.0)) / tile,
       vec2(dot(stepX, heading), dot(stepX, side)) / tile, vec2(dot(stepY, heading), dot(stepY, side)) / tile).rg * 2.0 - 1.0;
     return (slope.x * heading + slope.y * side) * RIPPLE_SPAN;
+  }
+
+  // The short ripples soften along the boat's travel while the shutter is open: the average of where each one was when
+  // it opened and when it closed. Two reads, not a full smear, so the finest can look doubled. The water by the lens
+  // crosses the screen fastest and softens most. The two ends draw together with distance, so the blur leaves no line.
+  vec2 exposedRipples(vec2 p, vec2 dx, vec2 dy, vec2 heading, float tile, float pace, float range) {
+    if (range >= 20.0 || dot(shutterOffset, shutterOffset) == 0.0) return ripplesNear(p, dx, dy, heading, tile, pace);
+    vec2 travel = shutterOffset * (1.0 - smoothstep(5.0, 20.0, range));
+    return .5 * (ripplesNear(p - travel, dx, dy, heading, tile, pace) + ripplesNear(p + travel, dx, dy, heading, tile, pace));
   }
 
   // The way a face of the water sends the eye. A ray that dips goes on to another wave, which shows it the sky just over
@@ -206,9 +216,9 @@ export const waterFragment = /* glsl */ `
     rippled += ripples(p - 3.1, normalize(wind - 1.1 * crosswind), 24.0, 1.7) * mix(.023, .064, smoothstep(12.0, 38.0, distanceToEye));
     // The short ones, until they are too small to tell apart, and the smallest, that crinkle the waves beside the boat.
     if (distanceToEye < 95.0) {
-      rippled += ripplesNear(p, stepX, stepY, normalize(wind - .29 * crosswind), 2.22, .46) * .081 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
+      rippled += exposedRipples(p, stepX, stepY, normalize(wind - .29 * crosswind), 2.22, .46, distanceToEye) * .081 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
       #ifdef HIGH_QUALITY
-        if (distanceToEye < 28.0) rippled += ripplesNear(p + 1.7, stepX, stepY, normalize(wind - .96 * crosswind), .87, .265) * .082 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
+        if (distanceToEye < 28.0) rippled += exposedRipples(p + 1.7, stepX, stepY, normalize(wind - .96 * crosswind), .87, .265, distanceToEye) * .082 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
       #endif
     }
     #ifdef MOTOR
@@ -385,7 +395,8 @@ export const waterFragment = /* glsl */ `
       // about the same centre so a turn through the wind does not tilt the wake.
       vec2 trail = wakeUV + (vWaterNormal.xz * .32 + rippled * .15) / ${WAKE_SPAN}.0;
       float film = textureLod(wakeMap, trail, 0.0).a;
-      wake = film * mix(.47, 1.46, smoothstep(.21, .76, detail.b));
+      // Fresh foam off a fast boat is laid down whole. Only what is thin or old gathers in some places and not others.
+      wake = film * mix(mix(.47, 1.46, smoothstep(.21, .76, detail.b)), 1.02, smoothstep(.3, .85, film));
       if (film > .001 && distanceToEye < 40.0) {
         vec2 reach = vec2(0.16 / ${WAKE_SPAN}.0, 0.0);
         vec2 ridge = vec2(textureLod(wakeMap, trail + reach.xy, 0.0).a - textureLod(wakeMap, trail - reach.xy, 0.0).a,
@@ -604,6 +615,11 @@ export const waterFragment = /* glsl */ `
       float raft = smoothstep(10.0, 24.0, distanceToEye);
       if (raft < 1.0) {
         vec2 foam = textureGrad(foamMap, foamUv, foamDx, foamDy).rg;
+        // While the shutter is open the lace draws out into streaks along the boat's travel.
+        if (distanceToEye < 20.0 && dot(shutterOffset, shutterOffset) > 0.0) {
+          vec2 travel = shutterOffset * (1.0 - smoothstep(5.0, 20.0, distanceToEye));
+          foam = (foam + textureGrad(foamMap, foamUv + travel, foamDx, foamDy).rg + textureGrad(foamMap, foamUv - travel, foamDx, foamDy).rg) / 3.0;
+        }
         froth = foam.r;
         bubbles = foam.g;
       }

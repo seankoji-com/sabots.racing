@@ -45,6 +45,7 @@ import { wreckOrigin, wreckView } from "./render/wreck";
 import { smoothstep } from "./render/sabot/dims";
 import { loadSeason, recordSeason, showTimeSheet } from "./timesheet";
 import { createSpray } from "./render/spray";
+import { BLUR_KEY, blurChoice, easeShutter, shutterTravel } from "./render/motion-blur";
 import { createWindArrows } from "./render/wind-arrows";
 import { createGulls } from "./render/gulls";
 import { createFish } from "./render/fish";
@@ -867,6 +868,32 @@ world.environment.ready.then((data) => {
   windArrows.setLand(onBank);
 }, () => {});
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const blurButton = document.querySelector<HTMLButtonElement>("#blur-toggle")!;
+let blurOn = blurChoice(saved(BLUR_KEY), quality, navigator.maxTouchPoints);
+let shutter = 0;
+/** The boat's speed and heading in the last picture; no speed in a view that is never blurred. */
+const blurred = { speed: 0, heading: 0 };
+function openShutter(dt: number) {
+  shutter = easeShutter(shutter, shutterTravel(blurred.speed, blurOn, reducedMotion.matches), dt);
+  water.expose(shutter, blurred.heading);
+}
+function labelBlur() {
+  blurButton.disabled = reducedMotion.matches;
+  blurButton.setAttribute("aria-pressed", String(blurOn && !reducedMotion.matches));
+  blurButton.textContent = reducedMotion.matches ? "Motion blur off (reduced motion)" : blurOn ? "Motion blur on" : "Motion blur off";
+}
+labelBlur();
+reducedMotion.addEventListener("change", labelBlur);
+blurButton.addEventListener("click", () => {
+  // A press can land before the button hears of reduced motion. The saved choice waits for it to end.
+  if (reducedMotion.matches) return labelBlur();
+  blurOn = !blurOn;
+  save(BLUR_KEY, blurOn ? "1" : "0");
+  labelBlur();
+  // Shown on the paused race straight away, as Sharp is.
+  openShutter(0);
+  if (frames) drawScene();
+});
 // With reduced motion a wreck is shown as it ends, not thrown about; its crew are posed to match.
 showWrecksStill(reducedMotion.matches);
 reducedMotion.addEventListener("change", () => showWrecksStill(reducedMotion.matches));
@@ -920,6 +947,8 @@ function frame(now: number) {
     return;
   }
   const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
+  // A media change can reach the renderer before its change event reaches the open dialog.
+  if (optionsPanel.open && blurButton.disabled !== reducedMotion.matches) labelBlur();
   sound.soften(paused && !docked, couch.isOpen);
   // The local multiplayer game renders its own scene. The dock is drawn no more than 60 times a second, 30 on low quality.
   if (docked && (couch.isOpen || (!resized && !jump && now - previous < (quality === "high" ? 15 : 32)))) {
@@ -1160,6 +1189,10 @@ function frame(now: number) {
     studio.styleBoat(views[0]);
   }
   water.update(waterFrame);
+  blurred.speed = !preview && !debugCam && !overhead && heading === undefined && wreckAt === null && !shown.boat.recover &&
+    !shown.boat.finished && shown.mode === "sailing" && !shown.countdown ? shown.boat.speed : 0;
+  blurred.heading = shown.boat.heading;
+  openShutter(reducedMotion.matches ? 0 : dt);
   spray.update(waterFrame);
   const waterMs = telemetry ? performance.now() - waterFrom : 0;
   const boatsFrom = performance.now();
