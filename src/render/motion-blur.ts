@@ -8,8 +8,8 @@ export function blurChoice(saved: string | null, quality: Quality, touchPoints: 
   return quality === "high" && touchPoints === 0;
 }
 
-/** Half the distance travelled during a short exposure, in metres. Fade in after a slow tack. */
+/** Half the distance travelled while the shutter is open, in metres: a 1/14 s exposure, long enough to see. Fades in after a slow tack. */
 export function shutterTravel(speed: number, enabled: boolean, reduced: boolean) {
   if (!enabled || reduced || speed <= 1.2) return 0;
-  return Math.min(speed, 3.6) / 80 * Math.min(1, (speed - 1.2) / 1.2);
+  return Math.min(speed, 3.6) / 28 * Math.min(1, (speed - 1.2) / 1.2);
 }

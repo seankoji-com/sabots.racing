@@ -209,7 +209,6 @@ export function mixRace(
   next.slapPhase = prev.slapPhase + dt * (0.46 + speed * 1.65) * (1 + 0.27 * wave);
   // Water piles up on the low rail, which changes ears when looking astern.
   const lowRail = Math.max(-1, Math.min(1, b.heel / 25)) * starboardPan;
-  const bowLoad = speed * unit(Math.abs(b.trimPitch ?? 0) / 8);
   if (next.slapPhase >= 1) {
     next.slapPhase %= 1;
     if (!next.recovering) {
@@ -254,9 +253,7 @@ export function mixRace(
   });
   return {
     next, cues, levels, rivals, sternPan, lowRail, windPan: Math.max(-1, Math.min(1, windPan)) * 0.75,
-    // A little colour in the wind as the sail loads up. A pitching bow throws brighter spray.
-    windHz: docked ? 740 : 310 + wind * wind * (1850 + 180 * speed * b.sheetLoad * (1 + .25 * wave)),
-    washHz: 1250 + speed * 2400 + 620 * bowLoad,
+    windHz: docked ? 740 : 310 + 1850 * wind * wind, washHz: 1250 + speed * 2400,
     flutterHz: 6 + luff * 3 + wind * 3, clothHz: 650 + 1100 * luff,
     creakHz: 195 + 170 * b.sheetLoad, wakeHz: next.recovering ? 370 : 175 + speed * 150,
     motorHz: (pass?.service === "F1" ? 40 : motor?.hz ?? MOTORS.Speedboat.hz) * (.72 + .28 * revs) * 343 / (343 - closing),
