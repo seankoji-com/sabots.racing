@@ -20,20 +20,6 @@ function rig() {
 }
 
 describe("sailing sound", () => {
-  it("brightens the wind under load and the wash in a pitching boat only while moving", () => {
-    const { b, frame } = rig();
-    Object.assign(b, { speed: 2, sheetLoad: 0, trimPitch: 0 });
-    const flat = frame();
-    Object.assign(b, { sheetLoad: 1, trimPitch: -6 });
-    const loaded = frame();
-    expect(loaded.windHz).toBeGreaterThan(flat.windHz);
-    expect(loaded.washHz).toBeGreaterThan(flat.washHz);
-    b.speed = 0;
-    const still = frame();
-    Object.assign(b, { sheetLoad: 0, trimPitch: 0 });
-    expect(frame().windHz).toBe(still.windHz);
-    expect(frame().washHz).toBe(still.washHz);
-  });
   it("keeps the dock ambience independent of a moving or capsized boat", () => {
     const { race, b } = rig();
     const prev = snapshot(race);

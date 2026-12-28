@@ -13,7 +13,7 @@ test("motion blur is opt-in on touch and Low, and a stored choice wins", () => {
 test("blur fades out during a tack, caps at speed and obeys reduced motion", () => {
   expect(shutterTravel(1.2, true, false)).toBe(0);
   expect(shutterTravel(2.5, true, false)).toBeGreaterThan(shutterTravel(2, true, false));
-  expect(shutterTravel(10, true, false)).toBeCloseTo(.045);
+  expect(shutterTravel(10, true, false)).toBeCloseTo(3.6 / 28);
   expect(shutterTravel(3, true, true)).toBe(0);
   expect(shutterTravel(3, false, false)).toBe(0);
 });

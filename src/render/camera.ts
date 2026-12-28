@@ -1,5 +1,5 @@
 // Chase camera. It rides just behind and above the boat on critically damped springs: it leads into a turn, draws
-// in lower, closer and a little wider as the boat powers up, leans with her heel and breathes with the water. Its
+// in lower, closer and wider as the boat powers up, leans with her heel and breathes with the water. Its
 // heading looks slightly toward the next race target, as the prototype's did.
 import { PerspectiveCamera, Vector3 } from "three";
 import { courseHeading, markPoint, raceTarget, type Boat } from "../sim/boat";
@@ -30,8 +30,13 @@ const NEAR_LIFT = 3.4;
 /** A boat moved further than this between frames was put there (a reset, a tow), not sailed there. */
 const JUMP = 4;
 /** Degrees the camera rolls for each degree of heel, and the most it leans. */
-const LEAN = 0.14;
-const MAX_LEAN = 4.5;
+const LEAN = 0.2;
+const MAX_LEAN = 6;
+/**
+ * At full power the lens opens this many degrees while the camera comes this much closer and lower (m). Moving in as
+ * the lens widens keeps her about the same size, so what changes is how fast the water runs past.
+ */
+const RUSH = { lens: 11, closer: 1.7, lower: 0.65 };
 
 /** What the camera feels besides the boat: all optional, so a bare `update(boat, dt)` is a plain chase. */
 export interface Ride {
@@ -132,7 +137,7 @@ export class ChaseCamera {
     const pressing = boat.finished || boat.recover > 0 ? 0
       : clamp(wayOn * (1 + clamp((ride.gust ?? 1) - 1, -0.18, 0.18)), 0, 1);
     const power = calm ? this.power.snap(0) : to(this.power, pressing);
-    const fov = FOV + 7 * power;
+    const fov = FOV + RUSH.lens * power;
     if (Math.abs(this.camera.fov - fov) > 0.005) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
@@ -143,8 +148,10 @@ export class ChaseCamera {
     const preference = ride.close ? 1 : 0;
     const close = (calm ? this.tight.snap(preference) : to(this.tight, preference)) * (1 - wide);
     // Bow is local −Z, so "behind" is +Z rotated by yaw; port is −X.
-    const distance = BACK - 1.1 * power - 1.5 * close + wide * 5 + extra * 10;
-    const height = UP - 0.5 * power - close + wide * 10 + extra * 10;
+    // The Close camera is already down by the water, so it moves in half as far.
+    const rush = power * (1 - 0.5 * close);
+    const distance = BACK - RUSH.closer * rush - 1.5 * close + wide * 5 + extra * 10;
+    const height = UP - RUSH.lower * rush - close + wide * 10 + extra * 10;
     const backX = Math.sin(yaw) * distance;
     const backZ = Math.cos(yaw) * distance;
     // The lens looks over the windward side, so the sail never stands between it and the way ahead.

@@ -115,13 +115,12 @@ export const waterFragment = /* glsl */ `
     return (slope.x * heading + slope.y * side) * RIPPLE_SPAN;
   }
 
-  // Expose the finest visible ripple layer along the boat's travel on either quality.
+  // The short ripples smear along the boat's travel while the shutter is open. The water by the lens crosses the
+  // screen fastest and smears most. The two ends draw together with distance, so the blur leaves no line.
   vec2 exposedRipples(vec2 p, vec2 dx, vec2 dy, vec2 heading, float tile, float pace, float range) {
-    vec2 centre = ripplesNear(p, dx, dy, heading, tile, pace);
-    if (range >= 17.0 || dot(shutterOffset, shutterOffset) == 0.0) return centre;
-    vec2 ends = ripplesNear(p - shutterOffset, dx, dy, heading, tile, pace)
-              + ripplesNear(p + shutterOffset, dx, dy, heading, tile, pace);
-    return mix(centre, .5 * ends, .62 * (1.0 - smoothstep(6.0, 17.0, range)));
+    if (range >= 20.0 || dot(shutterOffset, shutterOffset) == 0.0) return ripplesNear(p, dx, dy, heading, tile, pace);
+    vec2 travel = shutterOffset * (1.0 - smoothstep(5.0, 20.0, range));
+    return .5 * (ripplesNear(p - travel, dx, dy, heading, tile, pace) + ripplesNear(p + travel, dx, dy, heading, tile, pace));
   }
 
   // The way a face of the water sends the eye. A ray that dips goes on to another wave, which shows it the sky just over
@@ -216,13 +215,7 @@ export const waterFragment = /* glsl */ `
     rippled += ripples(p - 3.1, normalize(wind - 1.1 * crosswind), 24.0, 1.7) * mix(.023, .064, smoothstep(12.0, 38.0, distanceToEye));
     // The short ones, until they are too small to tell apart, and the smallest, that crinkle the waves beside the boat.
     if (distanceToEye < 95.0) {
-      vec2 shortWind = normalize(wind - .29 * crosswind);
-      #ifdef HIGH_QUALITY
-        vec2 shortWave = ripplesNear(p, stepX, stepY, shortWind, 2.22, .46);
-      #else
-        vec2 shortWave = exposedRipples(p, stepX, stepY, shortWind, 2.22, .46, distanceToEye);
-      #endif
-      rippled += shortWave * .081 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
+      rippled += exposedRipples(p, stepX, stepY, normalize(wind - .29 * crosswind), 2.22, .46, distanceToEye) * .081 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
       #ifdef HIGH_QUALITY
         if (distanceToEye < 28.0) rippled += exposedRipples(p + 1.7, stepX, stepY, normalize(wind - .96 * crosswind), .87, .265, distanceToEye) * .082 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
       #endif

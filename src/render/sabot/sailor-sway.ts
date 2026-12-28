@@ -116,16 +116,14 @@ export class Sway {
     const pose = this.pose;
     pose.side = soft(2.2 * (this.roll.at - roll) + 0.022 * wander(t, p), SWAY_LIMIT);
     pose.fore = soft(2.2 * (this.pitch.at - pitch) - 0.9 * sunk + 0.16 * left + 0.018 * wander(t * 0.8, p + 2), SWAY_LIMIT);
-    // Brace across the boat as the deck rolls away. Relax the sheet arm again on a steady heel.
-    const brace = soft(roll * deck.speed, 0.3);
-    pose.twist = 0.06 * wander(t * 0.6, p + 4) - 0.16 * brace;
+    pose.twist = 0.06 * wander(t * 0.6, p + 4);
     pose.headSide = soft(2 * this.headRoll.at, SWAY_LIMIT) + 0.02 * wander(t * 0.7, p + 5);
     pose.headFore = soft(2 * this.headPitch.at, SWAY_LIMIT) - 0.5 * sunk + 0.025 * wander(t * 0.9, p + 6);
     // Every so often the free hand shifts its hold.
     const turn = (t + p * 1.9) % 7.3;
     const shift = turn < 1.5 ? Math.sin((Math.PI * turn) / 1.5) ** 2 : 0;
     pose.handUp = 0.012 * wander(t * 1.1, p + 7) + 0.05 * shift;
-    pose.handIn = 0.012 * wander(t * 0.9, p + 8) + 0.035 * shift + 0.06 * Math.abs(brace);
+    pose.handIn = 0.012 * wander(t * 0.9, p + 8) + 0.035 * shift;
     pose.elbows = wander(t * 0.8, p + 9);
     return pose;
   }
