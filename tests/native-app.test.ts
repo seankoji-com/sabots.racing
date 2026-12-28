@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { adaptForNativeApp, creditHref, hideUntilController, inNativeApp } from "../src/native-app";
+import { adaptForNativeApp, creditHref, endLoading, hideUntilController, inNativeApp } from "../src/native-app";
 
 const app = { protocol: "capacitor:" };
 const web = { protocol: "https:" };
@@ -62,19 +62,24 @@ describe("iPad app adjustments", () => {
 
     it("holds the menu back from the app's first paint until it is ready", () => {
       const html = readFileSync("index.html", "utf8");
-      const early = html.match(/<script>(.*app-loading.*)<\/script>/)!;
+      const early = html.match(/<script>([^<]*app-loading[^<]*)<\/script>/)!;
       expect(early.index).toBeLessThan(html.indexOf('rel="stylesheet"'));
-      const classesFor = (protocol: string) => {
-        const classes = new Set<string>();
-        new Function("location", "document", early[1])({ protocol }, { documentElement: { classList: classes } });
-        return [...classes];
+      const setUpBy = (protocol: string) => {
+        const classes = new Set<string>(), heard: string[] = [];
+        const listen = (type: string) => heard.push(type);
+        new Function("location", "document", "addEventListener", early[1])(
+          { protocol }, { documentElement: { classList: classes }, addEventListener: listen }, listen);
+        return [...classes, ...heard];
       };
-      expect(classesFor("https:")).toEqual([]);
-      expect(classesFor("capacitor:")).toEqual(["app-loading"]);
-      expect([...open("capacitor:").classes]).toEqual(["native-app"]);
+      expect(setUpBy("https:")).toEqual([]);
+      expect(setUpBy("capacitor:")).toEqual(["app-loading", "error", "unhandledrejection", "readystatechange"]);
+      const page = open("capacitor:");
+      expect([...page.classes]).toEqual(["app-loading", "native-app"]);
+      endLoading();
+      expect([...page.classes]).toEqual(["native-app"]);
       // No browser here to load the page as the app: check that the game hides by this class and ends it.
       expect(readFileSync("src/game.css", "utf8")).toContain(".app-loading :is(#dock,#tools){visibility:hidden}");
-      expect(readFileSync("src/main.ts", "utf8")).toMatch(/^adaptForNativeApp\(\);$/m);
+      expect(readFileSync("src/main.ts", "utf8")).toMatch(/\nrequestAnimationFrame\(\(now\) => \{ frame\(now\); endLoading\(\); \}\);\n$/);
     });
 
     it("shows the privacy link and hides Two players in the app until a key wakes it", () => {
@@ -86,9 +91,9 @@ describe("iPad app adjustments", () => {
       expect(page["couch-open"].hidden).toBe(false);
     });
 
-    it("still opens the menu where the web view has no gamepad support", () => {
+    it("still sets up where the web view has no gamepad support", () => {
       const page = open("capacitor:", null);
-      expect(page.classes.has("app-loading")).toBe(false);
+      expect(page.classes.has("native-app")).toBe(true);
       expect(page["couch-open"].hidden).toBe(true);
     });
 

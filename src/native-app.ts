@@ -26,6 +26,11 @@ export function hideUntilController(button: Pick<HTMLElement, "hidden">, events:
   for (const wake of ["keydown", "gamepadconnected"]) events.addEventListener(wake, show, { capture: true, once: true });
 }
 
+/** Shows the menu, which index.html has kept behind the loading screen since before the first paint. */
+export function endLoading(): void {
+  document.documentElement.classList.remove("app-loading");
+}
+
 export function adaptForNativeApp(): void {
   if (!inNativeApp()) return;
   // A long press anywhere would otherwise select text or raise the iOS callout mid-race.
@@ -36,6 +41,4 @@ export function adaptForNativeApp(): void {
   document.getElementById("app-links")!.hidden = false;
   // A gamepad pressed while the game was loading has already connected, and won't say so again.
   if (!navigator.getGamepads?.().some(Boolean)) hideUntilController(document.getElementById("couch-open")!);
-  // index.html set this before the first paint; the menu is ready now.
-  document.documentElement.classList.remove("app-loading");
 }

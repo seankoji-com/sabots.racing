@@ -60,7 +60,8 @@ import { fadeRaceLine, placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
-import { adaptForNativeApp } from "./native-app";
+import { adaptForNativeApp, endLoading, inNativeApp } from "./native-app";
+import { loadingScreenDrawn } from "./loading-screen";
 import { startAnalytics } from "./analytics";
 import { createCruise } from "./cruise";
 
@@ -68,6 +69,7 @@ import { createCruise } from "./cruise";
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 
 startAnalytics();
+if (inNativeApp()) await loadingScreenDrawn();
 
 const params = new URLSearchParams(location.search);
 const telemetryEnabled =
@@ -1331,7 +1333,6 @@ function frame(now: number) {
   else reviewMap.close();
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
 
 document.querySelector("#practise")!.addEventListener("click", () => {
   if (!review.state) return;
@@ -1701,3 +1702,6 @@ window.__tomtom = {
     gpu: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries },
   }),
 };
+
+// Last, so that if anything in the set-up or the first frame fails, the iPad app's loading screen stays up to say so.
+requestAnimationFrame((now) => { frame(now); endLoading(); });
