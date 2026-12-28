@@ -189,19 +189,22 @@ function direction(a,b,noun) {
 function visuals(v,m,n) {
   const a=v.three.full,b=v.unity.full, t=m.three.full,u=m.unity.full;
   const [three,unity,wideThree,wideUnity] = ["three-1280x720","unity-1280x720","three-2560x1440","unity-2560x1440"].map(k=>n.totals[k]);
-  return `${direction(a.edgeRmse,b.edgeRmse,"Strong edge error")}. Whole-frame structural similarity was ${fmt(b.ssim,4)} in Unity and ${fmt(a.ssim,4)} in Three.js. ${direction(t.relativeError,u.relativeError,"Motion error for each unit of picture change")}. ${direction(t.changeError,u.changeError,"The raw motion error")}, but its picture also changes ${u.referenceChange<t.referenceChange ? "less" : "more"} between frames. The text reader found ${unity.matched} exact sail numbers in Unity and ${three.matched} in Three.js at 720p, and ${wideUnity.matched} and ${wideThree.matched} at 1440p.`;
+  const better=[b.edgeRmse<a.edgeRmse,b.ssim>a.ssim,u.relativeError<t.relativeError,unity.matched>three.matched,wideUnity.matched>wideThree.matched].filter(Boolean).length;
+  const overall=better===5 ? "Unity scored better on all five of these checks" : better===0 ? "Unity scored better on none of these five checks" :
+    `These checks do not show an overall improvement in picture quality. Unity scored better on ${["none","one","two","three","four"][better]} of the five`;
+  return `${overall}. ${direction(a.edgeRmse,b.edgeRmse,"Strong edge error")}. Whole-frame structural similarity was ${fmt(b.ssim,4)} in Unity and ${fmt(a.ssim,4)} in Three.js. ${direction(t.relativeError,u.relativeError,"Motion error for each unit of picture change")}. ${direction(t.changeError,u.changeError,"The raw motion error")}, but its picture also changes ${u.referenceChange<t.referenceChange ? "less" : "more"} between frames. The text reader found ${unity.matched} exact sail numbers in Unity and ${three.matched} in Three.js at 720p, and ${wideUnity.matched} and ${wideThree.matched} at 1440p.`;
 }
 
 // Say which player the interference hit. A median cannot show that.
-export function interference(trials,rows) {
-  const at=rows.filter(r=>r.size==="2560x1440"), {phase}=rows[0];
-  const count=engine=>trials.filter(t=>t.phase===phase && t.size==="2560x1440" && t.engine===engine);
+export function interference(trials,rows,at="2560x1440",name="1440p") {
+  const wide=rows.filter(r=>r.size===at), {phase}=rows[0];
+  const count=engine=>trials.filter(t=>t.phase===phase && t.size===at && t.engine===engine);
   const hit=engine=>count(engine).filter(t=>t.saturated>0).length;
   const [three,unity]=[hit("three"),hit("unity")];
-  const quiet=activityCheck(trials,at);
+  const quiet=activityCheck(trials,wide);
   const lean=three>unity ? "so the full figures may flatter Unity" : three<unity ? "so the full figures may flatter Three.js" :
     "so neither player was clearly favoured";
-  return `At 1440p, other work left under 10% idle CPU at some point in ${three} of the ${count("three").length} Three.js runs and ${unity} of the ${count("unity").length} Unity runs, ${lean}. `+
+  return `At ${name}, other work left under 10% idle CPU at some point in ${three} of the ${count("three").length} Three.js runs and ${unity} of the ${count("unity").length} Unity runs${name==="1440p" ? ", "+lean : ""}. `+
     quiet.map(([race,,kept,subset])=>`Without the affected pairs, ${race} changes by ${subset} (${kept} pairs).`).join(" ");
 }
 
@@ -242,11 +245,12 @@ function summaryMarkdown(info) {
   if (info.stress) {
     contents.push("## Additional 4K rendering test","",
       "This separate workload forces both games to draw 3840 × 2160 pixels in headless Chrome. The four primary comparisons above keep their original decision rule and results.","",
+      interference(info.stress.trials,group(info.stress,"stress"),"3840x2160","4K"),"",
       "| Race | Three.js FPS | Unity FPS | Paired change | Unity wins | Result |",
       "| --- | ---: | ---: | ---: | ---: | --- |",rows(group(info.stress,"stress")),"");
   }
   contents.push("## Other work on the Mac","",
-    evidence(info.timing),"",
+    evidence(info.timing)+(info.stress ? " The 4K runs are counted separately, above." : ""),"",
     "Dropping every pair where either run had such a sample leaves these fixed-size results.","",
     ...activityCheck(info.timing.trials,fixed).map(([race,all,kept,subset])=>
       `* ${race} changed by ${all} over all pairs. ${kept} pairs remained, with a change of ${subset}.`),"");
@@ -268,6 +272,7 @@ function summaryMarkdown(info) {
     "The windowed Mac build uses Metal, VSync, a separate HUD and JavaScriptCore. Its camera timings are diagnostic and do not enter the Web speed comparison.","");
   if (!native.length) contents.push("## Native Mac","",
     "There are no frame timings for the Mac app. The test Mac was locked when they were due, and the app stopped before its first frame.","");
+  contents.push("## iPad","","There is no iPad result yet. [River Check](RiverCheck/README.md) is the separate app for that test.","");
   contents.push("See [the build and measurement guide](README.md) for the workload, decision rule, limits and reproduction steps.","");
   return contents.join("\n");
 }

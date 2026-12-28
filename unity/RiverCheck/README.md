@@ -19,7 +19,8 @@ Only start the app during the reserved iPad session. Before opening it:
 Plan for 15–20 minutes with the iPad unlocked and River Check in front. The
 label counts through 17 trials. If something is in the way, such as Low Power
 Mode or a small window, a notice says what to change and the run waits. A
-trial that is interrupted starts again once. If it fails twice, the app
+trial that is interrupted starts again once. Do not touch the iPad while it
+runs, because even opening Control Centre counts. If a trial fails twice, the app
 records why and moves on. It stops after eight faults, or after four if
 nothing has been saved. The final screen says how many trials were saved.
 
@@ -44,9 +45,10 @@ reverse the paired order. The engines alternate throughout.
 After each measured window the app times 300 steps of the game rules by
 themselves. The rules run at different speeds in the two players. WebKit
 compiles them to machine code. An iPad app’s own JavaScriptCore cannot. On
-the M1, a step took 0.04 ms compiled and 0.61 ms without. That is up to 4% of
-a 60 FPS frame charged to Unity and not to its renderer. The analysis reports
-both costs beside the frame rates.
+the M1, a step in a tight loop took 0.04 ms compiled and 0.61 ms without. That
+is about 4% of a 60 FPS frame, charged to Unity and not to its renderer. The
+iPad may pay more. The analysis prints this loop cost and the time the rules
+took in Unity's real frames.
 
 | Setting | Scene pixels | Three.js | Unity |
 | --- | --- | --- | --- |

@@ -151,7 +151,12 @@ if(process.argv[1]===fileURLToPath(import.meta.url)) {
   if(summary.faults.length) console.table(summary.faults);
   console.table(summary.comparisons.map(r=>({quality:r.quality,pairs:r.pairs,hotPairs:r.hot,three:r.baseline?.fps,
     unity:r.candidate?.fps,pairedPct:r.pairedPct===null?null:+r.pairedPct.toFixed(2),verdict:r.verdict})));
-  const rules=engine=>median(summary.trials.filter(t=>t.engine===engine && t.stepMs!==null).map(t=>t.stepMs));
-  console.log("Race rules, ms per step. Three.js",rules("three"),"Unity",rules("unity"));
+  // The loop shows the cost of a step alone. The frame figure is what a real frame paid.
+  const rules=(engine,key)=>{
+    const values=summary.trials.filter(t=>t.engine===engine && t[key]!==null).map(t=>t[key]);
+    return values.length ? +median(values).toFixed(4) : "none";
+  };
+  for(const [label,key] of [["Race rules, ms per step in a loop.","stepMs"],["Race rules, ms per rendered frame.","rulesFrameMs"]])
+    console.log(label,"Three.js",rules("three",key),"Unity",rules("unity",key));
   if(summary.adaptive) console.log("Adaptive High (standalone)",summary.adaptive.fps,"FPS");
 }

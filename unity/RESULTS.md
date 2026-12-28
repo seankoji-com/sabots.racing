@@ -56,6 +56,8 @@ At 1440p, other work left under 10% idle CPU at some point in 3 of the 8 Three.j
 
 This separate workload forces both games to draw 3840 × 2160 pixels in headless Chrome. The four primary comparisons above keep their original decision rule and results.
 
+At 4K, other work left under 10% idle CPU at some point in 2 of the 8 Three.js runs and 1 of the 8 Unity runs. Without the affected pairs, Sprint 2160p changes by +67.6% (3 / 4 pairs). Without the affected pairs, Full river 2160p changes by +86.6% (3 / 4 pairs).
+
 | Race | Three.js FPS | Unity FPS | Paired change | Unity wins | Result |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Sprint 2160p | 30.30 | 50.65 | +67.1% | 4 / 4 | Unity faster |
@@ -63,7 +65,7 @@ This separate workload forces both games to draw 3840 × 2160 pixels in headless
 
 ## Other work on the Mac
 
-The lowest preflight idle share was 70.1%. The highest preflight GPU reading was 17%. During the runs, the median idle share per trial ranged from 0.0% to 88.9%. 13 of the 88 trials had at least one CPU sample under 10% idle. The two launch checks in a pair were 71 seconds apart at the median and 2096 seconds apart at most.
+The lowest preflight idle share was 70.1%. The highest preflight GPU reading was 17%. During the runs, the median idle share per trial ranged from 0.0% to 88.9%. 13 of the 88 trials had at least one CPU sample under 10% idle. The two launch checks in a pair were 71 seconds apart at the median and 2096 seconds apart at most. The 4K runs are counted separately, above.
 
 Dropping every pair where either run had such a sample leaves these fixed-size results.
 
@@ -87,7 +89,7 @@ In Full river at 1440p, the Unity full-reflection preset delivered 60.00 FPS and
 
 ## Image checks
 
-Strong edge error was 7.4% lower in Unity. Whole-frame structural similarity was 0.9531 in Unity and 0.9704 in Three.js. Motion error for each unit of picture change was 21.9% higher in Unity. The raw motion error was 10.7% lower in Unity, but its picture also changes less between frames. The text reader found 5 exact sail numbers in Unity and 6 in Three.js at 720p, and 3 and 5 at 1440p.
+These checks do not show an overall improvement in picture quality. Unity scored better on one of the five. Strong edge error was 7.4% lower in Unity. Whole-frame structural similarity was 0.9531 in Unity and 0.9704 in Three.js. Motion error for each unit of picture change was 21.9% higher in Unity. The raw motion error was 10.7% lower in Unity, but its picture also changes less between frames. The text reader found 5 exact sail numbers in Unity and 6 in Three.js at 720p, and 3 and 5 at 1440p.
 
 | Median | Three.js | Unity Web |
 | --- | ---: | ---: |
@@ -104,5 +106,9 @@ These scores compare each renderer with its own 2× linear-resolution reference.
 ## Native Mac
 
 There are no frame timings for the Mac app. The test Mac was locked when they were due, and the app stopped before its first frame.
+
+## iPad
+
+There is no iPad result yet. [River Check](RiverCheck/README.md) is the separate app for that test.
 
 See [the build and measurement guide](README.md) for the workload, decision rule, limits and reproduction steps.
