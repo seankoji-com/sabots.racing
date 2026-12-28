@@ -575,9 +575,17 @@ export function syncHud(
     const turning = !!gybe || !!gybeAhead(state) || !!cue && !justMissed(state) && (cue.tack && led(state) || cue.stalled && cue.turn !== 0);
     if (!tip || tip.includes("round it again") || (!washing && !turning && state.announcementTime <= 0)) tip = reminder;
   }
+  const praise = state.highlights;
+  const tackCall = state.announcementTime > 0 && /^(Port|Starboard) tack\.$/.test(state.announcement);
+  const run = !challenge && praise && state.tick < praise.tackUntil && state.mode === "sailing" &&
+    !boat.finished && !reminder && !traffic && !gybe && !gybeAhead(state) && !count && boat.trimState === "drawing" &&
+    (state.announcementTime <= 0 || tackCall) && (!state.freeSail || !tip || tip === state.announcement && tackCall)
+    ? praise.tacks.streak : 0;
+  if (run) tip = run > 1 ? `Clean tacks ×${run}!` : "Clean tack! Full sail and moving again.";
+  message.classList.toggle("tack-run", run > 1);
   message.classList.toggle("mark-hit", !!reminder && tip === reminder);
   if (coached) syncLessonPanels(state, coached);
-  message.classList.toggle("cheer", /^(Finished in |Good start!|\w+ mark rounded!|Lap \d!|Last turn!|Nice |Nice!)/.test(tip));
+  message.classList.toggle("cheer", !!run || /^(Finished in |Good start!|\w+ mark rounded!|Lap \d!|Last turn!|Nice |Nice!)/.test(tip));
   message.hidden = !tip;
   setText(message, controlNames(tip));
   // The touch tiller shows a gold patch on the side to push. It is a tiller: pushed left, the boat turns right.
@@ -620,6 +628,7 @@ export function syncHud(
       const facts = [
         state.highlights?.passes.size ? "Boats passed " + state.highlights.passes.size : "",
         state.highlights?.cleanTacks ? "Clean tacks " + state.highlights.cleanTacks : "",
+        state.highlights && state.highlights.tacks.best > 1 ? `Best run ${state.highlights.tacks.best} in a row` : "",
         debrief.topSpeed !== undefined ? `Top speed ${debrief.topSpeed.toFixed(1)} kn` : "",
         // The briefing promises a star for crossing a wash bow first. It is its own reward, apart from the three skills.
         state.cleanCrossings ? `★ ${state.cleanCrossings} wash ${state.cleanCrossings === 1 ? "star" : "stars"}` : "",

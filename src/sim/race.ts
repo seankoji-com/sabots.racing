@@ -280,7 +280,7 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
   }
   return {
     mode: "sailing", assistance, freeSail: !!freeWind, runOut, wrecks, physics,
-    highlights: assistance && !freeWind ? new Highlights() : undefined,
+    highlights: assistance ? new Highlights() : undefined,
     outing: freeWind ? { visited: [], peak: 0, gust: false, index: 0, course: { targets: [
       { kind: "gate", name: "First gate", x: 17, z: -11, heading: 120, halfWidth: 4 },
       { kind: "gate", name: "Second gate", x: 33, z: -29, heading: 138, halfWidth: 4 },
@@ -481,6 +481,7 @@ export function sailOnAfterRace(state: RaceState, dt = TICK) {
 /** One fixed simulation step. */
 export function stepRace(state: RaceState, dt = TICK) {
   sailTick(state, dt);
+  if (state.mode === "sailing") state.highlights?.observe(state, state.startMode !== "club" || !!state.freeSail);
   const { boat } = state;
   if (state.mode !== "sailing" || state.freeSail || boat.finished || boat.course === PROTOTYPE_COURSE) return;
   state.nav = navigate(state, state.nav).nav;
@@ -636,7 +637,6 @@ function sailTick(state: RaceState, dt: number) {
     if (i === 0 && progress) announce(state, progress, 2.4, sailing.leg > sailorLeg ? felt(state, "mark") : undefined);
     if (i === 0 && sailing.finished) state.held.clear();
   });
-  state.highlights?.observe(state);
   const elapsed = (state.tick - COUNTDOWN_SECONDS * TICK_RATE) * TICK;
   // A wreck plays out before the race can close, even if she was the last boat out or the time limit comes.
   if (boat.wreck && state.tick - boat.wreck.tick < wreckDuration(boat) * TICK_RATE) return;

@@ -52,7 +52,7 @@ export function snapshot(race: RaceState) {
     sheet: b.sheet, boomSide: Math.sign(b.boom), trim: b.trimState,
     board: b.boardRaised, luffTicks: 0, recovering: b.recover > 0, steerAnchor: b.steer,
     rivalFinishes: race.rivals.map(r => r.finished), sheetTravel: 0, ropeRun: 0, slapPhase: 0,
-    crossings: race.cleanCrossings, highlight: race.highlights?.until,
+    crossings: race.cleanCrossings, highlight: race.highlights?.until, cleanTacks: race.highlights?.cleanTacks ?? 0,
     /** The crossing whose horn sounded last and at which tick, and each rowing crew's last shout. */
     hornFor: null as Pass | null, hornTick: -Infinity, shoutTicks: [] as number[],
   };
@@ -146,7 +146,8 @@ export function mixRace(
     else if (entry.text.startsWith("Started!") && race.startTime !== null && race.startTime <= 1) cue("star-chime", 1, tick);
   }
   // A bow-first wash crossing earns a wash star in the finish card's logbook; let it be heard as it happens.
-  if (race.cleanCrossings > prev.crossings || (next.highlight && next.highlight !== prev.highlight)) cue("star-chime");
+  if (next.cleanTacks > prev.cleanTacks && race.highlights) cue("star-chime", race.highlights.tacks.strength);
+  else if (race.cleanCrossings > prev.crossings || (next.highlight && next.highlight !== prev.highlight)) cue("star-chime");
   race.rivals.forEach((rival, i) => {
     if (rival.finished && !prev.rivalFinishes[i]) cue("rival-pip");
   });

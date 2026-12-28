@@ -1,47 +1,47 @@
 import { raceProgress } from "./boat";
 import type { RaceState } from "./race";
 import { difference } from "./math";
+import { CleanTacks } from "./clean-tacks";
 
 /** Sample at 5 Hz. Crossing tracks swap places briefly, so wait for a clear lead. */
 export class Highlights {
   private ahead = new Set<number>();
   private level = new Map<number, number>();
-  private tack?: { tick: number; side: string };
-  private side = "";
+  readonly tacks = new CleanTacks();
   private flat = 0;
   private nextCall = 0;
   passes = new Set<number>();
-  cleanTacks = 0;
+  get cleanTacks() { return this.tacks.total; }
+  tackUntil = 0;
   streak = false;
   caughtGust = false;
   cheer = "";
   until = 0;
 
-  observe({ boat, rivals, tick, wind, sailors }: RaceState) {
-    if (boat.recover || sailors[0].penalty) {
+  observe({ boat, rivals, tick, wind, sailors }: RaceState, tacksOnly = false) {
+    if (boat.recover || boat.wreck || sailors[0].penalty || sailors[0].recalled) {
       this.flat = 0;
-      this.tack = undefined;
-      this.side = "";
+      this.tacks.reset();
+      this.tackUntil = 0;
       this.level.clear();
       return;
     }
     if (tick % 12 || !boat.phase || boat.finished) return;
     const drawing = boat.trimState === "drawing" && Math.abs(boat.heel) < 15;
     const angle = Math.abs(difference(boat.heading, boat.from));
-    if (this.side && this.side !== boat.tack && angle < 75) this.tack = { side: boat.tack, tick };
-    this.side = boat.tack;
     const reward = (text: string) => {
       if (tick < this.nextCall) return;
       this.cheer = text;
       this.until = tick + 120;
       this.nextCall = tick + 360;
     };
-    if (this.tack && this.tack.side === boat.tack && tick - this.tack.tick < 360 &&
-        angle >= 45 && angle < 80 && drawing && boat.speed > 1.45 && Math.abs(boat.steer) < .1) {
-      this.tack = undefined;
-      this.cleanTacks++;
-      reward("Nice tack! Full sail and moving again.");
+    // A new tack gets immediate feedback even if a gust just earned a cheer.
+    if (this.tacks.sample(boat, tick, angle)) {
+      this.tackUntil = tick + 120;
+      this.nextCall = tick + 360;
+      this.until = 0;
     }
+    if (tacksOnly) return;
     this.flat = drawing ? this.flat + 12 : 0;
     if (!this.streak && this.flat >= 600) {
       this.streak = true;
