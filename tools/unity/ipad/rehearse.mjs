@@ -44,5 +44,6 @@ if(quick) for(const engine of ["unity","three"]) for(const quality of ["low","hi
 const result=summarise(dir,root);
 assert.equal(result.rehearsal,true);
 assert.equal(result.quick,quick);
+assert.ok(result.complete && !result.faults.length,"A rehearsal needs all 17 trials without a lost attempt");
 save("passed.json",result);
 console.log("Verified all",result.trials.length,"Mac rehearsal stages in",result.elapsed,"seconds");

@@ -2,6 +2,7 @@
 import unittest
 from copy import deepcopy
 import numpy as np
+import visual
 from visual import aligned, box_reference, metrics, same_size, ssim
 
 
@@ -57,6 +58,18 @@ class CaptureTest(unittest.TestCase):
             self.assertRaises(ValueError, aligned, run, other)
         for change in [dict(drawn=dict(x=3, z=3.9)), dict(rivals=[7, 8, 90.1]), dict(rivals=[])]:
             self.assertRaises(ValueError, aligned, run, dict(meta=meta, frames=[{**frame, **change}]))
+
+
+class MotionTests(unittest.TestCase):
+    def test_a_still_picture_cannot_win_on_raw_motion_error_alone(self):
+        rng = np.random.default_rng(1)
+        lively, calm = [rng.normal(0, k, (16, 16)) for k in (20, 5)]
+        zero = np.zeros((16, 16))
+        a = visual.movement(.2*lively, zero, lively, zero)
+        b = visual.movement(.4*calm, zero, calm, zero)
+        self.assertLess(b["changeError"], a["changeError"])
+        self.assertAlmostEqual(a["relativeError"], .2)
+        self.assertAlmostEqual(b["relativeError"], .4)
 
 
 if __name__ == "__main__":

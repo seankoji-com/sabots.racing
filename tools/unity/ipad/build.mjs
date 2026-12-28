@@ -9,12 +9,12 @@ import { root, assets, prepare } from "./prepare.mjs";
 import { identifier } from "./plan.mjs";
 
 const [target,option]=process.argv.slice(2);
-assert.ok(["mac","ipad"].includes(target),"Choose mac or ipad");
+assert.ok(["mac","ipad","simulator"].includes(target),"Choose mac, ipad or simulator");
 const quick=option==="--quick";
-assert.ok(!option || (target==="mac" && quick),"Short runs are for Mac rehearsals only");
+assert.ok(!option || (target!=="ipad" && quick),"Short runs are for rehearsals only");
 assert.equal(process.platform,"darwin");
 assert.equal(process.arch,"arm64");
-const ipad=target==="ipad";
+const ipad=target!=="mac";
 const stage=resolve(root,"stage-"+target+(quick?"-quick":""));
 const product=resolve(stage,".artifacts/unity-port");
 const project=resolve(stage,"unity");
@@ -81,7 +81,7 @@ if(ipad) {
 const log=resolve(stage,"editor.log");
 run(editor,["-batchmode","-nographics","-quit","-job-worker-count","4",
   "-buildTarget",ipad?"iOS":"osxuniversal","-projectPath",project,"-executeMethod",
-  "TomTom.RiverBuild."+(ipad?"Export":"Rehearse"),"-logFile",log]);
+  "TomTom.RiverBuild."+({mac:"Rehearse",ipad:"Export",simulator:"Simulate"})[target],"-logFile",log]);
 assert.match(read(log),/River Check exported/);
 if(!ipad) {
   const app=resolve(product,"River Check.app");

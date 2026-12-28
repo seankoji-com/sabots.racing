@@ -32,6 +32,8 @@ The rules still run at 60 simulation ticks per second. The Web host uses the exi
 
 `unity/Web/packet.ts` and `unity/Assets/FleetFrame.cs` define the versioned buffer shared by the two hosts. On Web, a C# update reads the buffer from the browser through the WebGL plug-in. On Mac, the game copies a typed array out of JavaScriptCore. A reset flag clears the previous pose after a jump or restart. The packet includes the eight wave components, each helm's local wind and sheet position, the powerboat crossing and the gust field.
 
+While a race is paused, the Web edition stops drawing the 3D scene but still refreshes its instruments every frame. This wastes a little power. It was found after the measurements, so it stays as it is in the measured player.
+
 ### Graphics settings
 
 | Setting | Reflections | Other changes |
@@ -116,4 +118,4 @@ Use a fresh label in place of `release` for another suite. The Web runner writes
 * The Mac check uses the same tick-indexed left and right inputs. It verifies every rendered boat's position and heading against the track, then reports the intervals between Unity camera callbacks. VSync, the native HUD and JavaScriptCore differ from Chrome. Keep these results separate.
 * For each player, the image analysis compares its own 720p rendering with its own 1440p rendering reduced by a 2 × 2 box average. It measures luma error, structural similarity in non-overlapping 8 × 8 blocks and error on the strongest tenth of reference edges. The fixed centre crop also includes the water around the player's boat. The contrast ratio compares RMS gradient strength with the reference. A blurred frame can score well on error alone.
 * For the direct preset check, both Unity views have the same resolution. The results include the share of pixels changing by more than ten luma levels out of 255. This is a descriptive threshold. It has no calibration against human vision.
-* The motion sequence covers four seconds of Sprint at exactly two simulation ticks per frame. Temporal error measures how the difference from the higher-resolution reference changes between frames. The clips are for viewing. The scores use original PNGs. OCR counts distinct four-digit roster matches per frame, with no cropping or image cleanup. A sail can be hidden, edge-on or misread. These measures cannot decide which artwork people prefer.
+* The motion sequence covers four seconds of Sprint at exactly two simulation ticks per frame. Temporal error measures how the difference from the higher-resolution reference changes between frames. A picture that changes less also scores lower on it, so the report divides it by how much each player's own reference changes. Use the divided figure to compare players. The clips are for viewing. The scores use original PNGs. OCR counts distinct four-digit roster matches per frame, with no cropping or image cleanup. A sail can be hidden, edge-on or misread. These measures cannot decide which artwork people prefer.

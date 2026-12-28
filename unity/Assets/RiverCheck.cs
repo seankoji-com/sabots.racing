@@ -21,7 +21,11 @@ namespace TomTom
         [DllImport(Plugin)] static extern int RCHeight();
         [DllImport(Plugin)] static extern int RCBegin(int number);
         [DllImport(Plugin)] static extern int RCState();
-        [DllImport(Plugin)] static extern int RCSave([In] double[] rows, int count, string gpu);
+        [DllImport(Plugin)] static extern int RCNext();
+        [DllImport(Plugin)] static extern int RCReady();
+        [DllImport(Plugin)] static extern void RCFault(string message);
+        [DllImport(Plugin)] static extern void RCNotice(string message);
+        [DllImport(Plugin)] static extern int RCSave([In] double[] rows, int count, string gpu, double frameMs, double stepMs);
         [DllImport(Plugin)] static extern void RCStop(string message);
         [DllImport(Plugin)] static extern void RCClose();
 
@@ -50,10 +54,24 @@ namespace TomTom
         State state;
         Stage stage;
         int width, height, index, count, tick, serial;
-        bool opened, passed;
-        double nextTime, deadline, finishedAt;
+        bool opened, passed, trial;
+        double nextTime, deadline, finishedAt, rules;
 
-        public RiverCheck(Camera camera, string source)
+        // Without this, a failure here would leave a blank screen.
+        public static RiverCheck Open(Camera camera, string source)
+        {
+            Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            try { return new RiverCheck(camera,source); }
+            catch (Exception e)
+            {
+                camera.enabled = false;
+                Screen.sleepTimeout = SleepTimeout.SystemSetting;
+                RCNotice("River Check could not start\n\n"+e.Message+"\n\nClose it fully, then open it again.");
+                return null;
+            }
+        }
+
+        RiverCheck(Camera camera, string source)
         {
             this.camera = camera;
             camera.enabled = false;
@@ -64,8 +82,11 @@ namespace TomTom
                 plan.identifier != "com.seankoji.rivercheck.b26122801")
                 throw new InvalidDataException("Invalid River Check plan");
 #if UNITY_IOS
-            if (Application.identifier != plan.identifier || plan.quick)
-                throw new InvalidOperationException("River Check needs its own full iPad build");
+            if (Application.identifier != plan.identifier)
+                throw new InvalidOperationException("River Check needs its own app");
+#if !RIVER_SIMULATOR
+            if (plan.quick) throw new InvalidOperationException("River Check needs its full iPad build");
+#endif
             string basePath = Path.Combine(Application.persistentDataPath,"RiverCheck");
 #else
             string[] args = Environment.GetCommandLineArgs();
@@ -78,20 +99,34 @@ namespace TomTom
             Directory.CreateDirectory(output);
             File.Copy(path,Path.Combine(output,"plan.json"));
             helm = new NativeHelm(source);
-            deadline = Time.realtimeSinceStartupAsDouble + 35;
             Application.logMessageReceived += OnLog;
         }
 
         void OnLog(string condition, string trace, LogType type)
         {
             if (type == LogType.Exception || type == LogType.Error)
-                Stop("Player error. " + condition.Substring(0,Math.Min(140,condition.Length)));
+                Fault("Player error. " + condition.Substring(0,Math.Min(140,condition.Length)));
+        }
+
+        // The monitor retries a lost trial once, then moves on. It only takes
+        // a note if no trial is running. Nothing can be saved before it opens.
+        void Fault(string message)
+        {
+            if (state == State.Finished) return;
+            if (opened) RCFault(message);
+            else Stop(message);
         }
 
         public bool Step(FleetFrame frame)
         {
             try { return Advance(frame); }
-            catch (Exception e) { Stop(e.Message); return false; }
+            catch (Exception e)
+            {
+                if (!trial) { Stop(e.Message); return false; }
+                Fault(e.Message);
+                Schedule(Time.realtimeSinceStartupAsDouble);
+                return false;
+            }
         }
 
         bool Advance(FleetFrame frame)
@@ -104,10 +139,12 @@ namespace TomTom
 #endif
                 return false;
             }
-            if (now > deadline) throw new TimeoutException("Trial took too long");
             if (state == State.Setup)
             {
-                if (now < 1 || !Application.isFocused || RCStart(root,output)==0) return false;
+                // RCStart waits for a full landscape screen and says what to change.
+                if (now < nextTime || now < 1 || !Application.isFocused) return false;
+                nextTime = now+.5;
+                if (RCStart(root,output)==0) return false;
                 opened = true;
                 width = RCWidth(); height = RCHeight();
                 if (width < height || width < 480 || height < 300)
@@ -115,11 +152,19 @@ namespace TomTom
                 Schedule(now);
                 return false;
             }
-            if (RCState() < 0) { Stop("Trial interrupted. See the run log."); return false; }
+            int signal = RCState();
+            if (signal < 0) { Stop("The session stopped. See the run log."); return false; }
+            if (signal == 2 && state != State.Next) { Schedule(now); return false; }
+            if ((state == State.Sailing || state == State.Web) && now > deadline)
+                throw new TimeoutException("Trial took too long");
             if (state == State.Save)
             {
-                if (RCSave(rows,count,SystemInfo.graphicsDeviceName)!=1)
-                    throw new IOException("Could not write native results");
+                // The monitor has already recorded why if it refuses the result.
+                if (RCSave(rows,count,SystemInfo.graphicsDeviceName,rules/Math.Max(1,count-1),StepCost(frame))!=1)
+                {
+                    Fault("Could not write native results");
+                    return false;
+                }
 #if UNITY_STANDALONE_OSX
                 if (plan.quick && index<=4) SaveRehearsalView();
 #endif
@@ -134,15 +179,16 @@ namespace TomTom
             if (state == State.Next)
             {
                 if (now < nextTime) return false;
-                if (index == plan.steps.Length) { Stop(""); return false; }
-                stage = plan.steps[index++];
+                index = RCNext();
+                if (index > plan.steps.Length) { Stop(""); return false; }
+                if (!Application.isFocused || RCReady()==0) { nextTime = now+1; return false; }
+                stage = plan.steps[index-1];
                 if (stage.number != index || stage.end+15 > plan.controls.Length ||
                     (stage.engine != "unity" && stage.engine != "three"))
                     throw new InvalidDataException("Unexpected trial");
-                if (width!=RCWidth() || height!=RCHeight())
-                    throw new InvalidOperationException("The window changed size");
                 deadline = now+stage.end/60.0+80;
                 if (RCBegin(index)!=1) throw new InvalidOperationException("Cannot start trial");
+                trial = true;
                 if (stage.engine == "three")
                 {
                     state = State.Web;
@@ -156,6 +202,7 @@ namespace TomTom
                     throw new InvalidOperationException("Unexpected native sample count");
                 camera.targetTexture = picture;
                 serial = count = tick = 0;
+                rules = 0;
                 helm.Step(frame,0,(float)width/height,0,1,0,samples==4?0:2);
                 state = State.Sailing;
                 return true;
@@ -164,9 +211,24 @@ namespace TomTom
             // previous frame took a long time to present.
             int mask=0;
             for (int i=0;i<15;i++) mask |= plan.controls[tick+i] << (2*i);
+            long begun = Stopwatch.GetTimestamp();
             helm.Step(frame,Mathf.Min(.25f,Time.unscaledDeltaTime),(float)width/height,~mask,0,0,
                 stage.quality=="high"?0:2);
+            if (count > 0) rules += Milliseconds(begun);
             return true;
+        }
+
+        static double Milliseconds(long since) => (Stopwatch.GetTimestamp()-since)*1000.0/Stopwatch.Frequency;
+
+        // iOS gives JavaScriptCore no compiler inside an app, but WebKit has one.
+        // After the timed window, both players time the same 300 rules steps.
+        double StepCost(FleetFrame frame)
+        {
+            helm.Step(frame,0,(float)width/height,0,1,0,0);
+            for (int i=0;i<300;i++) helm.Step(frame,1/60f,(float)width/height,0,0,0,0);
+            long begun = Stopwatch.GetTimestamp();
+            for (int i=0;i<300;i++) helm.Step(frame,1/60f,(float)width/height,0,0,0,0);
+            return Milliseconds(begun)/300;
         }
 
         public void Drawn(FleetFrame frame)
@@ -180,7 +242,7 @@ namespace TomTom
                 picture.width != width || picture.height != height || !picture.IsCreated() ||
                 camera.pixelWidth != width || camera.pixelHeight != height || count >= rows.Length/18)
             {
-                Stop("Unexpected scene dimensions or fleet");
+                Fault("Unexpected scene dimensions or fleet");
                 return;
             }
             int p=count++*18;
@@ -231,9 +293,9 @@ namespace TomTom
         void Schedule(double now)
         {
             Release();
+            trial=false;
             state=State.Next;
             nextTime=now+(plan.quick ? .5 : 2);
-            deadline=now+20;
         }
 
         void Release()
@@ -251,8 +313,13 @@ namespace TomTom
             state = State.Finished;
             passed = string.IsNullOrEmpty(message);
             finishedAt = Time.realtimeSinceStartupAsDouble;
+            Screen.sleepTimeout = SleepTimeout.SystemSetting;
             if (opened) RCStop(message);
-            else File.WriteAllText(Path.Combine(output,"failed.txt"),message);
+            else
+            {
+                File.WriteAllText(Path.Combine(output,"failed.txt"),message);
+                RCNotice("River Check could not start\n\n"+message+"\n\nClose it fully, then open it again.");
+            }
         }
 
         public void Dispose()

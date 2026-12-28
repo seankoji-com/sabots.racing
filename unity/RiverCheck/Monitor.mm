@@ -35,6 +35,57 @@ static RCView *activeView(void) {
 #endif
 }
 
+// Nil when the view can host a trial. Otherwise, what the person should do.
+// The iOS 27 SDK no longer honours UIRequiresFullScreen, so check the size.
+static NSString *obstacle(RCView *view, CGSize wanted) {
+    CGSize now=view.bounds.size;
+#if TARGET_OS_IOS
+    if (UIApplication.sharedApplication.applicationState!=UIApplicationStateActive) return @"Waiting for River Check to be in front.";
+    if (NSProcessInfo.processInfo.lowPowerModeEnabled)
+        return @"Turn off Low Power Mode in Settings, under Battery.\nThen come back to River Check.";
+    if (NSProcessInfo.processInfo.thermalState==NSProcessInfoThermalStateCritical)
+        return @"The iPad is too hot. River Check will carry on when it has cooled.";
+    UIScreen *screen=view.window.windowScene.screen ?: UIScreen.mainScreen;
+    CGSize full=screen.bounds.size;
+    if (now.width<now.height) return @"Turn the iPad sideways.";
+    if (std::fabs(now.width-full.width)>1 || std::fabs(now.height-full.height)>1)
+        return @"Make River Check fill the whole screen.\nIn Settings, open Multitasking & Gestures and choose Full Screen Apps.";
+#endif
+    if (wanted.width>0 && (lround(now.width)!=lround(wanted.width) || lround(now.height)!=lround(wanted.height)))
+        return @"The window changed size. Put it back to carry on.";
+    return nil;
+}
+
+// A plain message over the whole view, before or between trials.
+static RCLabel *banner;
+static void notice(RCView *view, NSString *message) {
+    if (!message.length) { [banner removeFromSuperview]; banner=nil; return; }
+    if (!banner) {
+#if TARGET_OS_IOS
+        banner=[[UILabel alloc] initWithFrame:CGRectZero];
+        banner.numberOfLines=0;
+        banner.textAlignment=NSTextAlignmentCenter;
+        banner.textColor=UIColor.whiteColor;
+        banner.font=[UIFont systemFontOfSize:26 weight:UIFontWeightSemibold];
+        banner.backgroundColor=[UIColor colorWithRed:.035 green:.20 blue:.27 alpha:1];
+#else
+        banner=[NSTextField wrappingLabelWithString:@""];
+        banner.alignment=NSTextAlignmentCenter;
+        banner.textColor=NSColor.whiteColor;
+        banner.font=[NSFont systemFontOfSize:22 weight:NSFontWeightSemibold];
+        banner.drawsBackground=YES;
+        banner.backgroundColor=[NSColor colorWithRed:.035 green:.20 blue:.27 alpha:1];
+#endif
+    }
+#if TARGET_OS_IOS
+    banner.text=message;
+#else
+    banner.stringValue=message;
+#endif
+    banner.frame=view.bounds;
+    if (banner.superview!=view) [view addSubview:banner];
+}
+
 static NSDictionary *systemSample(void) {
     NSProcessInfo *process=NSProcessInfo.processInfo;
     NSArray *states=@[@"nominal",@"fair",@"serious",@"critical"];
@@ -97,6 +148,14 @@ static NSDictionary *systemSample(void) {
 @property(nonatomic,strong) NSTimer *sampler;
 @property(nonatomic,copy) NSString *problem;
 @property(nonatomic) NSInteger completed;
+@property(nonatomic) NSInteger position; // The trial to run next, from 1.
+@property(nonatomic) NSInteger attempt;
+@property(nonatomic,strong) NSMutableArray *faults;
+@property(nonatomic,strong) NSMutableArray *skipped;
+@property(nonatomic,strong) NSMutableArray *notes;
+@property(nonatomic) BOOL active;  // Between a trial's start and its result.
+@property(nonatomic) BOOL faulted; // The last attempt was lost.
+@property(nonatomic) BOOL waking;  // Unity should resume once we are in front.
 @property(nonatomic) BOOL saved;
 @property(nonatomic) BOOL stopped;
 @property(nonatomic) BOOL suspended;
@@ -107,6 +166,8 @@ static NSDictionary *systemSample(void) {
 @property(nonatomic) NSInteger height;
 - (BOOL)begin:(NSInteger)index;
 - (void)fail:(NSString *)reason;
+- (void)fault:(NSString *)reason;
+- (void)note:(NSString *)text;
 - (BOOL)save:(NSDictionary *)payload;
 - (void)finish:(NSString *)reason;
 @end
@@ -178,11 +239,50 @@ static NSDictionary *systemSample(void) {
     if (self.suspended) {
         self.suspended=NO;
         dispatch_async(dispatch_get_main_queue(),^{
-            UnityPause(0);
-            UIApplication.sharedApplication.idleTimerDisabled=self.stopped ? self.previousIdle : YES;
+            // Unity must not draw while another app is in front.
+            if (UIApplication.sharedApplication.applicationState==UIApplicationStateActive) [self wake];
+            else self.waking=YES;
         });
     }
 #endif
+}
+
+#if TARGET_OS_IOS
+- (void)wake {
+    self.waking=NO;
+    UnityPause(0);
+    UIApplication.sharedApplication.idleTimerDisabled=!self.stopped;
+}
+- (void)active:(NSNotification *)unused {
+    if (self.waking) dispatch_async(dispatch_get_main_queue(),^{ if (self.waking) [self wake]; });
+}
+#endif
+
+- (void)note:(NSString *)text {
+    if (self.notes.count<40) [self.notes addObject:@{@"trial":@(self.position),@"text":text ?: @"",
+        @"time":@(NSDate.date.timeIntervalSince1970)}];
+}
+
+// Lose one attempt, not the session. A trial gets two attempts. Keep every
+// lost attempt on disk. Give up early if the app plainly cannot work here.
+- (void)fault:(NSString *)reason {
+    if (self.stopped) return;
+    if (!reason.length) reason=@"Unexpected player failure";
+    if (!self.active) { [self note:reason]; return; }
+    self.active=NO;
+    self.faulted=YES;
+    [self.observations addObject:systemSample()];
+    [self write:@{@"stage":self.stage,@"attempt":@(self.attempt),@"problem":reason,@"system":self.observations}
+        name:[NSString stringWithFormat:@"fault-%02ld-%ld.json",(long)self.position,(long)self.attempt]];
+    [self.faults addObject:@{@"trial":@(self.position),@"attempt":@(self.attempt),@"problem":reason}];
+    if (self.attempt>=2) {
+        [self.skipped addObject:@(self.position)];
+        self.position++;
+        self.attempt=1;
+    } else self.attempt++;
+    [self closeWeb];
+    if ((self.faults.count>=4 && self.completed==0) || self.faults.count>=8)
+        [self finish:[@"Too many trials failed. The last problem was: " stringByAppendingString:reason]];
 }
 
 - (void)fail:(NSString *)reason {
@@ -191,13 +291,18 @@ static NSDictionary *systemSample(void) {
 
 - (void)finish:(NSString *)reason {
     if (self.stopped) return;
-    if (!reason.length && self.completed!=17) reason=@"The trial sequence was incomplete";
+    if (!reason.length && (self.position!=18 || !self.completed)) reason=@"The trial sequence was incomplete";
     self.stopped=YES;
+    self.active=NO;
+    notice(self.view,nil);
     [self.sampler invalidate];
-    [NSNotificationCenter.defaultCenter removeObserver:self];
+#if TARGET_OS_IOS
+    [NSNotificationCenter.defaultCenter removeObserver:self name:UIApplicationWillResignActiveNotification object:nil];
+#endif
     [self closeWeb];
     NSString *endName=reason.length?@"failed.json":@"done.json";
     NSDictionary *end=@{@"completed":@(self.completed),@"problem":reason ?: @"",
+        @"faults":self.faults,@"skipped":self.skipped,@"notes":self.notes,
         @"system":systemSample(),@"activeTrial":self.stage ?: @{},@"samples":self.observations ?: @[]};
     if (![self write:end name:endName]) reason=@"Unable to write the final record";
     self.problem=reason;
@@ -205,30 +310,36 @@ static NSDictionary *systemSample(void) {
     UIApplication.sharedApplication.idleTimerDisabled=self.previousIdle;
     UIDevice.currentDevice.batteryMonitoringEnabled=self.previousBattery;
 #endif
-    NSString *text=reason.length ? [@"River Check stopped\n\n" stringByAppendingString:reason] :
-        @"River Check finished\n\nAll 17 trials are saved.\nYou can use the device again.";
+    NSString *text=[NSString stringWithFormat:@"River Check %@\n\n%@%ld of 17 trials are saved.\n"
+        "You can use the device again. Leave River Check installed.",
+        reason.length ? @"stopped early" : @"finished",
+        reason.length ? [reason stringByAppendingString:@"\n\n"] : @"",(long)self.completed];
     [self status:text final:YES];
 }
 
-- (void)inactive:(NSNotification *)note { [self fail:@"The app was interrupted. No partial pair was scored."]; }
+- (void)inactive:(NSNotification *)note { [self fault:@"The app was interrupted"]; }
 
 - (void)sample {
     if (self.stopped) return;
     if (NSProcessInfo.processInfo.thermalState==NSProcessInfoThermalStateCritical) {
-        [self fail:@"The device reached its critical thermal state."];
+        [self fault:@"The device reached its critical thermal state"];
         return;
     }
     if (self.web && CACurrentMediaTime()>self.deadline) {
-        [self fail:@"The WebKit trial timed out."];
+        [self fault:@"The WebKit trial timed out"];
         return;
     }
-    if (!self.saved && self.stage) [self.observations addObject:systemSample()];
+    if (self.active) [self.observations addObject:systemSample()];
 }
 
 - (BOOL)open:(RCView *)view root:(NSString *)root output:(NSString *)output {
     self.root=root;
     self.output=output;
     self.view=view;
+    self.position=self.attempt=1;
+    self.faults=[NSMutableArray array];
+    self.skipped=[NSMutableArray array];
+    self.notes=[NSMutableArray array];
     self.width=lround(view.bounds.size.width);
     self.height=lround(view.bounds.size.height);
     NSData *json=[NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:@"plan.json"]];
@@ -236,23 +347,33 @@ static NSDictionary *systemSample(void) {
     self.plan=[NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
     if ([self.plan[@"steps"] count]!=17) return NO;
 #if TARGET_OS_IOS
-    self.previousIdle=UIApplication.sharedApplication.idleTimerDisabled;
+    // Unity has already asked for an awake screen. Normal sleep is what to restore.
+    self.previousIdle=NO;
     self.previousBattery=UIDevice.currentDevice.batteryMonitoringEnabled;
     UIApplication.sharedApplication.idleTimerDisabled=YES;
     UIDevice.currentDevice.batteryMonitoringEnabled=YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(inactive:)
         name:UIApplicationWillResignActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(active:)
+        name:UIApplicationDidBecomeActiveNotification object:nil];
     NSURL *folder=[NSURL fileURLWithPath:output isDirectory:YES];
     [folder setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
     UIScreen *screen=view.window.windowScene.screen ?: UIScreen.mainScreen;
     NSNumber *scale=@(screen.scale);
-    NSString *platform=@"iPadOS";
+    CGSize whole=screen.bounds.size;
+#if TARGET_OS_SIMULATOR
+    NSString *platform=@"iPadOS Simulator";
 #else
+    NSString *platform=@"iPadOS";
+#endif
+#else
+    CGSize whole=view.bounds.size;
     NSNumber *scale=@(view.window.backingScaleFactor);
     NSString *platform=@"macOS";
 #endif
     if (![self write:@{@"platform":platform,@"os":NSProcessInfo.processInfo.operatingSystemVersionString,
            @"bundle":NSBundle.mainBundle.bundleIdentifier ?: @"",@"width":@(self.width),@"height":@(self.height),
+           @"screenWidth":@(lround(whole.width)),@"screenHeight":@(lround(whole.height)),
            @"scale":scale,@"system":systemSample(),@"digest":self.plan[@"digest"]} name:@"system.json"]) {
         [self fail:@"Cannot start the log"]; return YES;
     }
@@ -265,10 +386,11 @@ static NSDictionary *systemSample(void) {
 - (void)sample:(NSTimer *)timer { [self sample]; }
 
 - (BOOL)begin:(NSInteger)index {
-    if (self.stopped || self.web || index!=self.completed+1 || index>17) return NO;
+    if (self.stopped || self.active || self.web || index!=self.position || index>17) return NO;
     self.stage=self.plan[@"steps"][index-1];
     self.observations=[NSMutableArray arrayWithObject:systemSample()];
-    self.saved=NO;
+    self.saved=self.faulted=NO;
+    self.active=YES;
     BOOL three=[self.stage[@"engine"] isEqual:@"three"];
     NSString *title=[NSString stringWithFormat:@"River Check   %ld / 17     %@   %@%@",
         (long)index,three?@"Three.js":@"Unity",[self.stage[@"quality"] capitalizedString],
@@ -311,9 +433,9 @@ static NSDictionary *systemSample(void) {
 }
 
 - (BOOL)save:(NSDictionary *)payload {
-    if (self.stopped || self.saved) return NO;
-    if (![payload isKindOfClass:NSDictionary.class]) { [self fail:@"Malformed result"]; return NO; }
-    if ([payload[@"error"] isKindOfClass:NSString.class]) { [self fail:payload[@"error"]]; return NO; }
+    if (self.stopped || !self.active) return NO;
+    if (![payload isKindOfClass:NSDictionary.class]) { [self fault:@"Malformed result"]; return NO; }
+    if ([payload[@"error"] isKindOfClass:NSString.class]) { [self fault:payload[@"error"]]; return NO; }
     NSArray *frames=payload[@"frames"];
     if (![payload[@"digest"] isEqual:self.plan[@"digest"]] ||
         ![payload[@"engine"] isEqual:self.stage[@"engine"]] ||
@@ -322,22 +444,22 @@ static NSDictionary *systemSample(void) {
         ![frames isKindOfClass:NSArray.class] || frames.count<2 ||
         [payload[@"width"] integerValue]!=self.width || [payload[@"height"] integerValue]!=self.height ||
         lround(self.view.bounds.size.width)!=self.width || lround(self.view.bounds.size.height)!=self.height) {
-        [self fail:@"Unexpected renderer, race or display size."]; return NO;
+        [self fault:@"Unexpected renderer, race or display size."]; return NO;
     }
     NSInteger last=0, previous=-1;
     double begin=0, end=0;
     for (NSArray *f in frames) {
-        if (![f isKindOfClass:NSArray.class] || f.count!=18) { [self fail:@"Incomplete positions"]; return NO; }
+        if (![f isKindOfClass:NSArray.class] || f.count!=18) { [self fault:@"Incomplete positions"]; return NO; }
         double stamp=[f[0] doubleValue];
         NSInteger tick=[f[1] integerValue], serial=[f[2] integerValue];
         if (previous<0) begin=stamp;
         else if (stamp<=end || serial!=previous+1 || tick<last || tick>last+15) {
-            [self fail:@"Interrupted frame sequence"]; return NO;
+            [self fault:@"Interrupted frame sequence"]; return NO;
         }
         if (![self.stage[@"adaptive"] boolValue] &&
             ([f[3] integerValue]!=self.width || [f[4] integerValue]!=self.height ||
             [f[5] integerValue]!=([self.stage[@"quality"] isEqual:@"high"]?4:0))) {
-            [self fail:@"Unexpected resolution or anti-aliasing"]; return NO;
+            [self fault:@"Unexpected resolution or anti-aliasing"]; return NO;
         }
         previous=serial;
         last=tick;
@@ -347,13 +469,20 @@ static NSDictionary *systemSample(void) {
     if (first<[self.stage[@"first"] integerValue] || first>[self.stage[@"first"] integerValue]+15 ||
         last<[self.stage[@"end"] integerValue] || last>[self.stage[@"end"] integerValue]+15 ||
         fabs(end-begin-(last-first)*1000.0/60)>250) {
-        [self fail:@"The timing window did not match the replay"]; return NO;
+        [self fault:@"The timing window did not match the replay"]; return NO;
     }
     [self.observations addObject:systemSample()];
-    NSDictionary *trial=@{@"stage":self.stage,@"system":self.observations,@"player":payload};
-    NSString *name=[NSString stringWithFormat:@"trial-%02ld.json",(long)self.completed+1];
-    if (![self write:trial name:name]) { [self fail:@"The result could not be saved"]; return NO; }
+    // WebKit limits pages to 30 frames per second in this mode. Unity has no such limit.
+    for (NSDictionary *s in self.observations) if ([s[@"lowPower"] boolValue]) {
+        [self fault:@"Low Power Mode was on"]; return NO;
+    }
+    NSDictionary *trial=@{@"stage":self.stage,@"attempt":@(self.attempt),@"system":self.observations,@"player":payload};
+    NSString *name=[NSString stringWithFormat:@"trial-%02ld.json",(long)self.position];
+    if (![self write:trial name:name]) { [self fault:@"The result could not be saved"]; return NO; }
     self.completed++;
+    self.position++;
+    self.attempt=1;
+    self.active=NO;
     self.saved=YES;
     [self closeWeb];
     return YES;
@@ -370,12 +499,12 @@ static NSDictionary *systemSample(void) {
         WKWebView *current=self.web;
         [current takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *image, NSError *error) {
             if (current!=self.web) return;
-            if (!image || error) { [self fail:@"No WebKit rehearsal picture"]; return; }
+            if (!image || error) { [self fault:@"No WebKit rehearsal picture"]; return; }
             NSBitmapImageRep *buffer=[[NSBitmapImageRep alloc] initWithData:image.TIFFRepresentation];
             NSData *png=[buffer representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
             NSString *name=[NSString stringWithFormat:@"three-%@.png",self.stage[@"quality"]];
             if (![png writeToFile:[self.output stringByAppendingPathComponent:name] atomically:YES]) {
-                [self fail:@"Unable to save rehearsal picture"]; return;
+                [self fault:@"Unable to save rehearsal picture"]; return;
             }
             [self save:payload];
         }];
@@ -392,13 +521,13 @@ static NSDictionary *systemSample(void) {
         WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)err {
-    if (web==self.web) [self fail:[@"WebKit could not load. " stringByAppendingString:err.localizedDescription]];
+    if (web==self.web) [self fault:[@"WebKit could not load. " stringByAppendingString:err.localizedDescription]];
 }
 - (void)webView:(WKWebView *)web didFailNavigation:(WKNavigation *)n withError:(NSError *)err {
-    if (web==self.web) [self fail:err.localizedDescription];
+    if (web==self.web) [self fault:err.localizedDescription];
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
-    if (web==self.web) [self fail:@"WebKit stopped"];
+    if (web==self.web) [self fault:@"WebKit stopped"];
 }
 @end
 
@@ -408,6 +537,9 @@ RC_API int RCStart(const char *root,const char *output) {
         if (flow) return 1;
         RCView *v=activeView();
         if (!v || v.bounds.size.width<1) return 0;
+        NSString *problem=obstacle(v,CGSizeZero);
+        notice(v,problem);
+        if (problem) return 0;
         RCMonitor *next=[RCMonitor new];
         if (![next open:v root:[NSString stringWithUTF8String:root]
                    output:[NSString stringWithUTF8String:output]]) return 0;
@@ -418,8 +550,28 @@ RC_API int RCStart(const char *root,const char *output) {
 RC_API int RCWidth(void) { return (int)lround(flow.view.bounds.size.width); }
 RC_API int RCHeight(void) { return (int)lround(flow.view.bounds.size.height); }
 RC_API int RCBegin(int index) { @autoreleasepool { return [flow begin:index] ? 1:0; } }
-RC_API int RCState(void) { return flow.problem.length ? -1 : (flow.saved ? 1 : 0); }
-RC_API int RCSave(const double *values,int count,const char *gpu) {
+RC_API int RCState(void) { return flow.problem.length ? -1 : flow.faulted ? 2 : flow.saved ? 1 : 0; }
+RC_API int RCNext(void) { return (int)flow.position; }
+// 1 when a trial may start. Otherwise the screen says what to change.
+RC_API int RCReady(void) {
+    @autoreleasepool {
+        NSString *problem=obstacle(flow.view,CGSizeMake(flow.width,flow.height));
+        notice(flow.view,problem);
+        return problem ? 0 : 1;
+    }
+}
+RC_API void RCFault(const char *message) {
+    @autoreleasepool { [flow fault:[NSString stringWithUTF8String:message]]; }
+}
+// For a failure before the first trial, when there is no monitor to show it.
+RC_API void RCNotice(const char *message) {
+    NSString *text=[NSString stringWithUTF8String:message];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        RCView *v=activeView();
+        if (v && !flow) notice(v,text);
+    });
+}
+RC_API int RCSave(const double *values,int count,const char *gpu,double frameMs,double stepMs) {
     if (count<2 || count>8192 || flow.web || ![flow.stage[@"engine"] isEqual:@"unity"]) return 0;
     @autoreleasepool {
         NSMutableArray *rows=[NSMutableArray arrayWithCapacity:count];
@@ -434,7 +586,7 @@ RC_API int RCSave(const double *values,int count,const char *gpu) {
         }
         return [flow save:@{@"stage":flow.stage[@"number"],@"engine":@"unity",@"digest":flow.plan[@"digest"],
             @"quality":flow.stage[@"quality"],@"width":@(flow.width),@"height":@(flow.height),
-            @"clock":@"Unity camera",@"gpu":[NSString stringWithUTF8String:gpu],@"frames":rows}] ? 1:0;
+            @"clock":@"Unity camera",@"rules":@{@"frameMs":@(frameMs),@"stepMs":@(stepMs)},@"gpu":[NSString stringWithUTF8String:gpu],@"frames":rows}] ? 1:0;
     }
 }
 RC_API void RCStop(const char *message) {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { schedule, helm, program, identifier } from "./plan.mjs";
-import { validate } from "./analyse.mjs";
+import { score, validate } from "./analyse.mjs";
 import { readFileSync } from "node:fs";
 
 test("17 automatic stages alternate browsers and cameras, and reverse the pair order",()=>{
@@ -53,9 +53,22 @@ test("matching intervals, battery and all four competitor poses are required",()
     assert.throws(()=>validate(data,stage,info,race));
     player.frames[2]=row(2);
   }
-  for(const bad of [{thermal:"none"},{batteryLevel:-1},{lowPower:undefined}]) {
+  for(const bad of [{thermal:"none"},{batteryLevel:-1},{lowPower:undefined},{lowPower:true}]) {
     assert.throws(()=>validate({...data,system:[{...system[0],...bad},system[1]]},stage,info,race));
   }
   assert.throws(()=>validate({...data,stage:{...stage,adaptive:true}},stage,info,race));
   assert.throws(()=>validate({...data,player:{...player,digest:"other"}},stage,info,race));
+  assert.throws(()=>validate({...data,player:{...player,rules:{stepMs:-1}}},stage,info,race));
+  assert.equal(validate({...data,player:{...player,rules:{stepMs:.6}}},stage,info,race).stepMs,.6);
+});
+
+test("a lost trial costs its pair and the winner, never the other pairs",()=>{
+  const run=(pair,fps,hot=false)=>({pair,fps,hot,p50:16,p95:17,p99:18,missedPct:0});
+  const three=[1,2,3,4].map(p=>run(p,40)), unity=[1,2,3,4].map(p=>run(p,50));
+  const full=score(three,unity);
+  assert.deepEqual([full.pairs,full.verdict,full.pairedPct],[4,"faster",25]);
+  const some=score(three.filter(t=>t.pair!==2),unity);
+  assert.deepEqual([some.pairs,some.verdict,some.pairedPct],[3,"partial",25]);
+  assert.deepEqual([score([],unity).pairs,score([],unity).pairedPct],[0,null]);
+  assert.equal(score(three,[run(1,50,true),...unity.slice(1)]).hot,1);
 });

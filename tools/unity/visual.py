@@ -153,6 +153,12 @@ def presets(prefix):
     return rows
 
 
+def movement(error, before, target, previous):
+    """Change in sampling error between frames, raw and against the change in the picture."""
+    change, reference = rms(error-before), rms(target-previous)
+    return {"changeError": change, "referenceChange": reference, "relativeError": change/max(1e-6, reference)}
+
+
 def analyse(prefix, motion=False):
     mode = "motion" if motion else "photos"
     results, hashes = [], {}
@@ -179,12 +185,12 @@ def analyse(prefix, motion=False):
                     roi = np.s_[y0:y1, x0:x1]
                     if motion:
                         if before is not None:
-                            row[name] = {"changeError":rms((current-target)[roi]-before[roi])}
+                            row[name] = movement((current-target)[roi],before[0][roi],target[roi],before[1][roi])
                     else:
                         row[name] = metrics(current[roi],target[roi])
                 if not motion or before is not None:
                     results.append(row)
-                before = current-target
+                before = (current-target, target)
     summary = {}
     for engine in dict.fromkeys(r["engine"] for r in results):
         subset = [r for r in results if r["engine"] == engine]

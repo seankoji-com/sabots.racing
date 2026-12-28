@@ -58,6 +58,8 @@ export async function prepare(quick) {
   html=replace(html,"</head>",setup+"</head>");
   writeFileSync(index,html);
   cpSync(fileURLToPath(new URL("./run.js",import.meta.url)),resolve(web,"run.js"));
+  // The page times the same rules script the Unity player runs.
+  cpSync(resolve(root,"../helm.js"),resolve(web,"helm.js"));
   cpSync("node_modules/three/LICENSE",resolve(web,"three-license.txt"));
   const manifest={};
   for (const f of readdirSync(web,{recursive:true,withFileTypes:true}).filter(e=>e.isFile())) {
@@ -65,7 +67,7 @@ export async function prepare(quick) {
     assert.ok(!f.name.endsWith(".map") && !f.name.startsWith("."),f.name);
     manifest[path.slice(web.length+1)]=hash(readFileSync(path));
   }
-  for(const file of ["index.html","run.js","environment/lane-cove.bin","environment/lane-cove.json","sailor.glb"])
+  for(const file of ["index.html","run.js","helm.js","environment/lane-cove.bin","environment/lane-cove.json","sailor.glb"])
     assert.ok(existsSync(resolve(web,file)),file);
   plan.webHash=hash(JSON.stringify(Object.entries(manifest).sort()));
   plan.helmHash=hash(readFileSync(resolve(root,"../helm.js")));

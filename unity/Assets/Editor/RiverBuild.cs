@@ -1,6 +1,7 @@
 #if UNITY_EDITOR_OSX
 using System;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 using UnityEditor;
 using UnityEditor.Build;
@@ -33,12 +34,12 @@ namespace TomTom
             PlayerSettings.SetApplicationIdentifier(platform,Bundle);
         }
 
-        static void Player(string output, BuildTarget target)
+        static void Player(string output, BuildTarget target, params string[] extra)
         {
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
                 scenes = new[] { "Assets/Generated/Mac.unity" },
                 target = target, locationPathName = output,
-                extraScriptingDefines = new[] { "TOMTOM_RIVER_CHECK" },
+                extraScriptingDefines = new[] { "TOMTOM_RIVER_CHECK" }.Concat(extra).ToArray(),
                 options = BuildOptions.None
             });
             if (report.summary.result != BuildResult.Succeeded)
@@ -61,10 +62,17 @@ namespace TomTom
 #endif
 
 #if UNITY_IOS
-        public static void Export()
+        public static void Export() => Export(false);
+
+        // The same app for an iPad simulator. It can rehearse the switch between
+        // players and the saving of results. Its frame rates mean nothing.
+        public static void Simulate() => Export(true);
+
+        static void Export(bool simulator)
         {
             Settings(NamedBuildTarget.iOS);
-            PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
+            PlayerSettings.iOS.sdkVersion = simulator ? iOSSdkVersion.SimulatorSDK : iOSSdkVersion.DeviceSDK;
+            if (simulator) PlayerSettings.iOS.simulatorSdkArchitecture = AppleMobileArchitectureSimulator.ARM64;
             PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPadOnly;
             PlayerSettings.iOS.targetOSVersionString = "16.4";
             PlayerSettings.iOS.buildNumber = "1";
@@ -73,7 +81,7 @@ namespace TomTom
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.iOS,false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.iOS,new[]{GraphicsDeviceType.Metal});
             var output = Path.GetFullPath(Root+"iPad");
-            Player(output,BuildTarget.iOS);
+            Player(output,BuildTarget.iOS,simulator ? new[] { "RIVER_SIMULATOR" } : new string[0]);
             string pbx = PBXProject.GetPBXProjectPath(output);
             var project = new PBXProject();
             project.ReadFromFile(pbx);

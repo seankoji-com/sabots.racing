@@ -6,7 +6,7 @@
   const race=window.riverRace;
   const stage=race.steps[Number(params.get("stage"))-1];
   const bridge=window.webkit?.messageHandlers?.riverCheck;
-  const frames=[];
+  const frames=[],notes=[];
   let done=false, previous=-1;
   function finish(payload) {
     if(done)return;
@@ -17,8 +17,23 @@
   function fail(reason) {
     finish({error:String(reason).slice(0,350)});
   }
-  window.addEventListener("error",e=>fail(e.message||"Player error"));
-  window.addEventListener("unhandledrejection",e=>fail(e.reason));
+  const note=text=>{ if(notes.length<20) notes.push(String(text).slice(0,200)); };
+  // Browsers report this one as an error when layout settles a frame late. It is harmless.
+  window.addEventListener("error",e=>/^ResizeObserver loop/.test(e.message)?note(e.message):fail(e.message||"Player error"));
+  // For example, a page may not start sound without a touch. If the game has
+  // really stopped, the clock check below ends the trial.
+  window.addEventListener("unhandledrejection",e=>note(e.reason));
+  // Outside the timed window. A failure here costs a note and nothing else.
+  async function rulesCost() {
+    try {
+      const render=(0,eval)(await (await fetch("/helm.js")).text()), aspect=innerWidth/innerHeight;
+      render(0,aspect,0,1,0,0);
+      for(let i=0;i<300;i++) render(1/60,aspect,0,0,0,0);
+      const begun=performance.now();
+      for(let i=0;i<300;i++) render(1/60,aspect,0,0,0,0);
+      return (performance.now()-begun)/300;
+    } catch(e) { note(e.message); return null; }
+  }
   if (!stage || stage.engine!=="three" || params.get("quality")!==stage.quality ||
       params.has("riverFixed")===stage.adaptive) return fail("Wrong Three.js test settings");
   const start=performance.now();
@@ -62,7 +77,10 @@
             system.canvas=[canvas.width,canvas.height];
             system.lastTick=s.tick;
             system.shore=g.environment().ready;
-            return finish(system);
+            system.secure=window.isSecureContext;
+            system.notes=notes;
+            rulesCost().then(stepMs=>{ system.rules={stepMs}; finish(system); });
+            return;
           }
         }
         requestAnimationFrame(sample);

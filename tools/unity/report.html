@@ -180,7 +180,7 @@ footer details{margin-top:22px}
   </header>
   <div class="intro wrap">
     <h1>Unity and Three.js on Lane Cove</h1>
-    <div><p class="lead">{{verdict}}</p><p>With each game’s <a href="#defaults">normal settings</a>, the gap mostly closes. {{defaults}} {{cost}}</p><p>Compare the same race at the same instant. Drag across the sails, shore and reflections before revealing the players.</p></div>
+    <div><p class="lead">{{verdict}}</p><p>With <a href="#defaults">normal settings</a>, both run near 60 FPS. {{trade}}</p><p>{{cost}}</p><p>Compare the same race at the same instant. Drag across the sails, shore and reflections before revealing the players.</p></div>
   </div>
   <figure id="viewer">
     <div class="rowtitle">
@@ -221,6 +221,8 @@ footer details{margin-top:22px}
   <h2>Frame rate at the same resolution</h2>
   <p class="lead">Each player drew every scene pixel at 720p and 1440p. The races used the same steering, starting positions and camera path.</p>
   {{fixedBars}}
+  <p><b>{{disturbed}}</b></p>
+  <p>{{scope}}</p>
   <p>Each race ran four times per player. A win needs a median paired gain of at least 5% and a higher frame rate in at least three pairs. If both medians reach 59.4 FPS, the 60 Hz limit can hide differences in rendering speed.</p>
   <h3>Frame pacing</h3>
   <p>A high average can hide a hitch. At 60 Hz a frame has about 16.7 ms. The p95 time is the gap that 95% of new game frames met or beat.</p>
@@ -240,6 +242,7 @@ footer details{margin-top:22px}
   <div class="document">
     <h2>What the defaults deliver</h2>
     <p class="lead">{{defaults}}</p>
+    <p>{{trade}} {{disturbedDefaults}}</p>
     <p>The window sizes stay the same here. Both games can choose how many pixels to draw. Read the frame rates alongside the pixel shares to see the trade-off.</p>
     {{autoBars}}
     {{pixels}}
@@ -257,7 +260,7 @@ footer details{margin-top:22px}
     <summary>How the image scores work</summary>
     <p>Ten views cover five instants in each race. For each view we averaged 2 × 2 blocks of a 2560 × 1440 image to form a 1280 × 720 reference. Luma uses the captured red, green and blue values with weights of 0.2126, 0.7152 and 0.0722. Root mean square error is in 8-bit luma levels. Strong edge error uses the strongest tenth of reference gradients in each region.</p>
     <p>Structural similarity uses non-overlapping 8 × 8 blocks. The contrast ratio divides the root mean square gradient by the reference gradient. The centre sample covers 448 × 496 pixels from (448, 112), including the boat and water around it. We take the median over views.</p>
-    <p>For motion, we measure how the sampling error changes between adjacent original PNGs over 119 steps. The score is the median root mean square change. It includes real changes in detail between resolutions. It cannot isolate every source of flicker.</p>
+    <p>For motion, we measure how the sampling error changes between adjacent original PNGs over 119 steps. The raw score is the median root mean square change. A picture that moves less scores lower without being any steadier, so the table also divides it by how much the reference picture itself changed. It includes real changes in detail between resolutions. It cannot isolate every source of flicker.</p>
   </details>
   <h3>Reading the sail numbers</h3>
   <p>We ran {{ocrVersion}} across each unedited image and counted distinct four-digit matches to that race’s entry list. The last column tracks the player’s own number.</p>
@@ -306,7 +309,7 @@ footer details{margin-top:22px}
     <h2>How the races were matched</h2>
     <p class="lead">{{system}}</p>
     <p>The first timed run started on {{dates}}. The test compared the Lane Cove production build with Unity {{version}} Web. Both use the same TypeScript race and camera code. Unity draws the 3D scene in C# and shares the browser interface and audio with the original player.</p>
-    <p>Trials ran one at a time, alternating the starting player in each pair. Every timing run used five seconds of warm-up and then 30 seconds of racing, except the separate GPU tests. A fresh browser ran at device pixel ratio 1. We checked the build, steering, simulation ticks, boat count, player position and new game frames.</p>
+    <p>Trials ran one at a time in headless Chrome, alternating the starting player in each pair. Every timing run used five seconds of warm-up and then 30 seconds of racing, except the separate GPU tests. A fresh browser ran at device pixel ratio 1. We checked the build, steering, simulation ticks, boat count, player position and new game frames.</p>
     <p>The clock records gaps between browser animation callbacks that drew a new game frame. Display latency and input lag fall outside the test. The estimate of missed frames rounds each gap to the nearest 60 Hz interval and counts intervals above one.</p>
     <h3>Host activity</h3>
     <p>Every launch needed two consecutive three-second samples with at least 70% idle CPU, one-minute load no higher than the core count and Apple GPU use at most 20%. {{load}}</p>

@@ -63,7 +63,7 @@ namespace TomTom
             // The scene texture applies the measured sample count, once.
             QualitySettings.antiAliasing = 0;
             Application.targetFrameRate = 60;
-            check = new RiverCheck(lens,macRules.text);
+            check = RiverCheck.Open(lens,macRules.text);
 #elif UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
             if (macRules) mac = new MacSailing(macRules.text);
             #if UNITY_EDITOR_OSX

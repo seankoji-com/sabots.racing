@@ -131,7 +131,10 @@ function imageTable(v,m) {
     row("Structural similarity","ssim",4),row("Edge contrast ratio","contrastRatio",3),
     row("Centre error","rmse",2,"centre"),row("Centre edge error","edgeRmse",2,"centre"),
     row("Centre similarity","ssim",4,"centre"),row("Centre contrast ratio","contrastRatio",3,"centre"),
-    row("Motion error","changeError",2,"full",m),row("Centre motion error","changeError",2,"centre",m),
+    row("Motion error, raw","changeError",2,"full",m),row("Picture change per frame","referenceChange",2,"full",m),
+    row("Motion error for each unit of change","relativeError",3,"full",m),
+    row("Centre motion error, raw","changeError",2,"centre",m),
+    row("Centre motion error for each unit of change","relativeError",3,"centre",m),
   ],"Median image scores. Changes in similarity and contrast ratio are absolute differences.");
 }
 
@@ -184,10 +187,36 @@ function direction(a,b,noun) {
 }
 
 function visuals(v,m,n) {
-  const a=v.three.full,b=v.unity.full, t=m.three.full.changeError,u=m.unity.full.changeError;
-  const three = n.totals["three-1280x720"], unity=n.totals["unity-1280x720"];
-  return `${direction(a.edgeRmse,b.edgeRmse,"Strong edge error")}. Whole-frame structural similarity was ${fmt(b.ssim,4)} in Unity and ${fmt(a.ssim,4)} in Three.js. ${direction(t,u,"Motion error")}. At 720p, the text reader found ${unity.matched} exact sail numbers in Unity and ${three.matched} in Three.js.`;
+  const a=v.three.full,b=v.unity.full, t=m.three.full,u=m.unity.full;
+  const [three,unity,wideThree,wideUnity] = ["three-1280x720","unity-1280x720","three-2560x1440","unity-2560x1440"].map(k=>n.totals[k]);
+  return `${direction(a.edgeRmse,b.edgeRmse,"Strong edge error")}. Whole-frame structural similarity was ${fmt(b.ssim,4)} in Unity and ${fmt(a.ssim,4)} in Three.js. ${direction(t.relativeError,u.relativeError,"Motion error for each unit of picture change")}. ${direction(t.changeError,u.changeError,"The raw motion error")}, but its picture also changes ${u.referenceChange<t.referenceChange ? "less" : "more"} between frames. The text reader found ${unity.matched} exact sail numbers in Unity and ${three.matched} in Three.js at 720p, and ${wideUnity.matched} and ${wideThree.matched} at 1440p.`;
 }
+
+// Say which player the interference hit. A median cannot show that.
+export function interference(trials,rows) {
+  const at=rows.filter(r=>r.size==="2560x1440"), {phase}=rows[0];
+  const count=engine=>trials.filter(t=>t.phase===phase && t.size==="2560x1440" && t.engine===engine);
+  const hit=engine=>count(engine).filter(t=>t.saturated>0).length;
+  const [three,unity]=[hit("three"),hit("unity")];
+  const quiet=activityCheck(trials,at);
+  const lean=three>unity ? "so the full figures may flatter Unity" : three<unity ? "so the full figures may flatter Three.js" :
+    "so neither player was clearly favoured";
+  return `At 1440p, other work left under 10% idle CPU at some point in ${three} of the ${count("three").length} Three.js runs and ${unity} of the ${count("unity").length} Unity runs, ${lean}. `+
+    quiet.map(([race,,kept,subset])=>`Without the affected pairs, ${race} changes by ${subset} (${kept} pairs).`).join(" ");
+}
+
+export function pixelTrade(auto) {
+  const wide=auto.filter(r=>r.size==="2560x1440");
+  return "At 1440p, each game reaches that rate by drawing fewer pixels than the window has. "+wide.map(r=>{
+    const a=r.baseline.meanPixelShare,b=r.candidate.meanPixelShare;
+    const [more,times]=b>a ? ["Unity",b/a] : ["Three.js",a/b];
+    return `In ${course(r.course)}, Three.js draws ${fmt(100*a,0)}% of them and Unity ${fmt(100*b,0)}%, so ${more} draws ${fmt(times)} times as many.`;
+  }).join(" ");
+}
+
+const scope="This compares this Unity version of the game with this Three.js game. It is not a general verdict on the two engines. "+
+  "The two draw the scene differently. On its High setting, Three.js adds wide-range light, glow round bright glints, film grading and sharpening. "+
+  "Unity Balanced draws in ordinary 8-bit colour with reflections at 42% of the scene’s width and height.";
 
 function summaryMarkdown(info) {
   const {fixed,auto,tune,hardware,startup,visual,motion,numbers,native,stamp,version}=info;
@@ -196,7 +225,9 @@ function summaryMarkdown(info) {
     `| ${caseName(r)} | ${fmt(r.baseline.fps,2)} | ${fmt(r.candidate.fps,2)} | ${change(r.pairedPct)} | ${r.wins} / 4 | ${verdicts[r.verdict]} |`).join("\n");
   const contents=[
     "# Unity and Three.js on Lane Cove","",headline(fixed),"",
-    `The first timing trial began on ${stamp}. The test used an ${hardware.cpu} with ${hardware.memory/2**30} GiB, Chrome ${hardware.browser} and hardware WebGL 2 through Metal. The Web edition ran Unity ${version}. The Three.js baseline used ${load("package.json").dependencies.three}.`,"",
+    "With normal settings both games run near 60 FPS. "+pixelTrade(auto),"",
+    interference(info.timing.trials,fixed),"",scope,"",
+    `The first timing trial began on ${stamp}. The test used an ${hardware.cpu} with ${hardware.memory/2**30} GiB, headless Chrome ${hardware.browser} and hardware WebGL 2 through Metal. The Web edition ran Unity ${version}. The Three.js baseline used ${load("package.json").dependencies.three}.`,"",
   ];
   for(const [heading,data] of [["Fixed drawing size",fixed],["Player defaults",auto]]) {
     contents.push("## "+heading,"","| Race | Three.js FPS | Unity FPS | Paired change | Unity wins | Result |",
@@ -204,6 +235,10 @@ function summaryMarkdown(info) {
     if (data===auto) contents.push("The default tests allow the internal resolution to change. Median mean pixel shares follow in Three.js and Unity order.","",
       ...data.map(r=>`* ${caseName(r)} drew ${fmt(r.baseline.meanPixelShare*100)}% and ${fmt(r.candidate.meanPixelShare*100)}% of the window pixels.`),"");
   }
+  contents.push(interference(info.timing.trials,auto),"");
+  contents.push("### Change within each pair","","| Test | Pair 1 | Pair 2 | Pair 3 | Pair 4 |","| --- | ---: | ---: | ---: | ---: |",
+    ...[["fixed",fixed],["defaults",auto],["4K",info.stress ? group(info.stress,"stress") : []]].flatMap(([label,data])=>
+      data.map(r=>`| ${caseName(r)}, ${label} | ${r.changes.map(change).join(" | ")} |`)),"");
   if (info.stress) {
     contents.push("## Additional 4K rendering test","",
       "This separate workload forces both games to draw 3840 × 2160 pixels in headless Chrome. The four primary comparisons above keep their original decision rule and results.","",
@@ -215,6 +250,9 @@ function summaryMarkdown(info) {
     "Dropping every pair where either run had such a sample leaves these fixed-size results.","",
     ...activityCheck(info.timing.trials,fixed).map(([race,all,kept,subset])=>
       `* ${race} changed by ${all} over all pairs. ${kept} pairs remained, with a change of ${subset}.`),"");
+  contents.push("## GPU time","",
+    "These separate 720p runs read the browser’s GPU timer. They are noisy on this hardware and do not enter the comparison.","",
+    ...info.gpu.map(r=>`* ${caseName(r)} took a mean of ${fmt(r.baseline.gpuMean,2)} ms in Three.js and ${fmt(r.candidate.gpuMean,2)} ms in Unity.`),"");
   contents.push("## Cost and tuning","",
     `Over 16 fixed-size starts each, the median time to an interactive dock was ${seconds(a.readyMs.median)} for Three.js and ${seconds(b.readyMs.median)} for Unity. Median encoded response bodies totalled ${mb(a.bytes.median)} and ${mb(b.bytes.median)} respectively over localhost.`,"",
     `In Full river at 1440p, the Unity full-reflection preset delivered ${fmt(tune.baseline.fps,2)} FPS and Balanced delivered ${fmt(tune.candidate.fps,2)} FPS. The paired change was ${change(tune.pairedPct)}. Balanced won ${tune.wins} of four pairs.`,"",
@@ -222,7 +260,8 @@ function summaryMarkdown(info) {
     "| Median | Three.js | Unity Web |","| --- | ---: | ---: |",
     ...[["Luma RMSE","rmse"],["Strong edge RMSE","edgeRmse"],["Block SSIM","ssim"],["Contrast ratio","contrastRatio"]].map(([label,k])=>
       `| ${label} | ${fmt(visual.summary.three.full[k],4)} | ${fmt(visual.summary.unity.full[k],4)} |`),
-    `| Motion RMSE | ${fmt(motion.summary.three.full.changeError,4)} | ${fmt(motion.summary.unity.full.changeError,4)} |`,"",
+    ...[["Motion RMSE, raw","changeError"],["Picture change per frame","referenceChange"],["Motion RMSE for each unit of change","relativeError"]].map(([label,k])=>
+      `| ${label} | ${fmt(motion.summary.three.full[k],4)} | ${fmt(motion.summary.unity.full[k],4)} |`),"",
     "These scores compare each renderer with its own 2× linear-resolution reference. They describe sampling consistency. No human preference score was collected.","");
   if (native.length) contents.push("## Native Mac","",
     ...native.flatMap(n=>n.summary.map(r=>`* ${course(r.id)} at ${n.results[0].height}p delivered ${fmt(r.fps,2)} camera callbacks per second and a p95 interval of ${fmt(r.p95)} ms.`)),"",
@@ -427,6 +466,8 @@ export async function generate(root,prefix) {
     film:uri(path("both.mp4"),"video/mp4"),
     verdict:html(headline(fixed)),
     defaults:html(headline(auto).replaceAll("fixed-size","default-settings")),
+    trade:html(pixelTrade(auto)),scope:html(scope),
+    disturbed:html(interference(timing.trials,fixed)),disturbedDefaults:html(interference(timing.trials,auto)),
     visualSummary:html(visuals(visual.summary,motion.summary,numbers)),
     scenes:html(pairedImages(visual)),
     system:html(`${hardware.cpu}, ${hardware.memory/2**30} GiB, Chrome ${hardware.browser}. GPU reported as ${hardware.gpu}.`),

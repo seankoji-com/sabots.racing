@@ -70,7 +70,7 @@ def verify_payload(app):
     require(all(s["engine"] == ("three" if i%2 == 0 else "unity") for i, s in enumerate(steps)),
             "The players do not alternate.")
     require([s["number"] for s in steps if s["adaptive"]] == [9], "Wrong adaptive trial.")
-    for path in ("index.html", "run.js", "environment/lane-cove.bin", "environment/lane-cove.json", "sailor.glb"):
+    for path in ("index.html", "run.js", "helm.js", "environment/lane-cove.bin", "environment/lane-cove.json", "sailor.glb"):
         require((root / "Web" / path).is_file(), "Incomplete Three.js player.")
     return dict(identifier=IDENTIFIER, name=DISPLAY, build=info["CFBundleVersion"],
                 replay=plan["digest"], three=plan["webHash"], native=plan["helmHash"])
