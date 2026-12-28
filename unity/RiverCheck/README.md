@@ -69,14 +69,20 @@ python3 -B tools/unity/ipad/export.py
 ```
 
 A quick rehearsal uses two seconds of warm-up and six measured seconds per
-trial. It captures both renderers at both settings after sampling. The
+trial. It captures both renderers at both settings after sampling. Unlock
+the Mac first. With its screen locked, the player loads and then waits
+without drawing until the runner stops it. The
 full rehearsal uses the complete schedule. The analysis labels all Mac
 results as rehearsals. Each rehearsal needs a fresh output name.
 
 The build tools stage temporary Unity projects under
 `.artifacts/unity-port/river-check/` and build against a generic iOS
-destination. The resulting MacBook package contains an unsigned app, a
-manifest and a local signing tool. It checks the app identity, device family,
+destination. iPad textures use ASTC 4×4, because Unity will not write the
+desktop DXT5 format to an iOS player. Both use eight bits per pixel. The
+export script makes one unsigned archive and saves it in two forms.
+`River-Check-Unsigned.xcarchive.zip` is for `xcodebuild -exportArchive`.
+`River-Check-For-MacBook.zip` is the other. That package contains an
+unsigned app, a manifest and a local signing tool. It checks the app identity, device family,
 replay, embedded frameworks and file hashes. Signing requires an existing
 Apple Development identity and a current profile covering the intended
 device and test bundle. It does not create a profile or install anything.

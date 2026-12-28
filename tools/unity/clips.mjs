@@ -16,7 +16,7 @@ const inputs = jobs.map(({engine,result,shots})=>{
   assert.equal(meta.engine,engine);
   assert.deepEqual(frames.map(f=>f.tick),shots);
   assert.deepEqual(readdirSync(dir).filter(n=>/^\d+\.png$/.test(n)).sort(),shots.map(t=>t+".png"));
-  return ["-framerate","30","-pattern_type","glob","-i",resolve(dir,"[0-9][0-9][0-9][0-9].png")];
+  return ["-framerate","30","-pattern_type","glob","-i",resolve(dir,"????.png")];
 });
 const files = {};
 for (const which of ["three","unity","both"]) {

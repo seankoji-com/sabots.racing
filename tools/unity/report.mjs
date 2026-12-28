@@ -171,7 +171,7 @@ function scoreNumbers(numbers) {
 }
 
 function nativeTable(native) {
-  if (!native.length) return "<p>Native frame timings were unavailable. The Mac app passed a separate gameplay check.</p>";
+  if (!native.length) return "<p>There are no frame timings for the Mac app. The test Mac’s screen was locked when they were due, and the app stopped before its first frame. It had passed a separate gameplay check earlier with the screen unlocked.</p>";
   return table(["Native Mac","Size","Frames/s","p95 ms","p99 ms","Missed at 60 Hz","Trials"],
     native.flatMap(n=>n.summary.map(r=>[course(r.id),n.results[0].width+" × "+n.results[0].height,
       fmt(r.fps,2),fmt(r.p95),fmt(r.p99),fmt(r.missedPct)+"%",n.results.filter(t=>t.id===r.id).length])),
@@ -210,6 +210,11 @@ function summaryMarkdown(info) {
       "| Race | Three.js FPS | Unity FPS | Paired change | Unity wins | Result |",
       "| --- | ---: | ---: | ---: | ---: | --- |",rows(group(info.stress,"stress")),"");
   }
+  contents.push("## Other work on the Mac","",
+    evidence(info.timing),"",
+    "Dropping every pair where either run had such a sample leaves these fixed-size results.","",
+    ...activityCheck(info.timing.trials,fixed).map(([race,all,kept,subset])=>
+      `* ${race} changed by ${all} over all pairs. ${kept} pairs remained, with a change of ${subset}.`),"");
   contents.push("## Cost and tuning","",
     `Over 16 fixed-size starts each, the median time to an interactive dock was ${seconds(a.readyMs.median)} for Three.js and ${seconds(b.readyMs.median)} for Unity. Median encoded response bodies totalled ${mb(a.bytes.median)} and ${mb(b.bytes.median)} respectively over localhost.`,"",
     `In Full river at 1440p, the Unity full-reflection preset delivered ${fmt(tune.baseline.fps,2)} FPS and Balanced delivered ${fmt(tune.candidate.fps,2)} FPS. The paired change was ${change(tune.pairedPct)}. Balanced won ${tune.wins} of four pairs.`,"",
@@ -222,6 +227,8 @@ function summaryMarkdown(info) {
   if (native.length) contents.push("## Native Mac","",
     ...native.flatMap(n=>n.summary.map(r=>`* ${course(r.id)} at ${n.results[0].height}p delivered ${fmt(r.fps,2)} camera callbacks per second and a p95 interval of ${fmt(r.p95)} ms.`)),"",
     "The windowed Mac build uses Metal, VSync, a separate HUD and JavaScriptCore. Its camera timings are diagnostic and do not enter the Web speed comparison.","");
+  if (!native.length) contents.push("## Native Mac","",
+    "There are no frame timings for the Mac app. The test Mac was locked when they were due, and the app stopped before its first frame.","");
   contents.push("See [the build and measurement guide](README.md) for the workload, decision rule, limits and reproduction steps.","");
   return contents.join("\n");
 }

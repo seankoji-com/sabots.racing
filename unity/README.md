@@ -98,6 +98,8 @@ Open `.artifacts/unity-port/results/release-comparison.html` for an offline repo
 
 For the separate 3840 × 2160 rendering test, run `node tools/unity/suite.mjs release stress` followed by `node tools/unity/compare.mjs release stress` before generating the report. This uses a headless browser with the same 5-second warm-up, 30-second sample and four matched pairs per race. The main results always cover 720p and 1440p.
 
+Unlock the Mac before any native measurement. With its screen locked, the app loads and then waits without drawing, and the runner stops it after 150 seconds.
+
 If the Mac can open a 2560 × 1440 window, repeat the native command with that size before generating the report. Check the window first with `node tools/unity/mac-bench.mjs sizecheck check 2560x1440`. A mismatch between requested and actual pixels fails the test.
 
 Use a fresh label in place of `release` for another suite. The Web runner writes the trial order first. If the host stays busy for 20 minutes, repeat that command with `--resume` before the label. For a native measurement, replace `measure` with `resume`. The runners preserve completed trials and reject mixed builds. A failed partial trial stays available for inspection. Move just that failed directory aside after diagnosing the failure.

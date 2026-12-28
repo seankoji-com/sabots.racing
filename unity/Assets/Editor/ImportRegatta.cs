@@ -81,8 +81,15 @@ namespace TomTom
                     };
                     if (!texture.LoadImage(reader.ReadBytes(item.length)))
                         throw new InvalidDataException("Invalid map " + item.name);
+                    // An A14 cannot sample DXT5, and Unity will not write it to an iOS player.
+                    // ASTC 4×4 uses the same eight bits per pixel.
+#if UNITY_IOS
+                    const TextureFormat packed = TextureFormat.ASTC_4x4;
+#else
+                    const TextureFormat packed = TextureFormat.DXT5;
+#endif
                     if (Mathf.IsPowerOfTwo(texture.width) && Mathf.IsPowerOfTwo(texture.height))
-                        EditorUtility.CompressTexture(texture, TextureFormat.DXT5, TextureCompressionQuality.Normal);
+                        EditorUtility.CompressTexture(texture, packed, TextureCompressionQuality.Normal);
                     texture.Apply(false, true);
                     regatta.maps[i] = texture;
                     AssetDatabase.AddObjectToAsset(texture, regatta);
