@@ -41,7 +41,7 @@ test("a gybe earns nothing, a slow recovery breaks the run and capsizing clears 
   sample("port", 55);
   expect(stats.total).toBe(1);
   sample("starboard", 15);
-  sample("starboard", 55, 420);
+  sample("starboard", 55, 360);
   expect(stats.streak).toBe(0);
   sample("port", 15);
   state.boat.recover = 1;
@@ -104,6 +104,16 @@ test("a short luff that never comes through is neither a tack nor the end of a r
   expect(stats.streak).toBe(2);
 });
 
+test("a slow tack that never stops turning counts, and touching the wind again as she gathers way doesn't end it", () => {
+  const { sample, stats } = outing();
+  for (const angle of [40, 27, 14, 1]) sample("port", angle, 72);
+  for (const angle of [12, 25, 38]) sample("starboard", angle, 72);
+  sample("starboard", 50);
+  sample("starboard", 44);
+  sample("starboard", 55);
+  expect(stats.streak).toBe(1);
+});
+
 test("a recall or a wreck cancels a run", () => {
   for (const spoil of ["recall", "wreck"] as const) {
     const { state, sample, stats } = outing();
@@ -150,6 +160,25 @@ test.each([7, 9, 11, 13.2])("tacking up a beat at 54 degrees in %f knots earns e
   }
   expect(race.highlights!.tacks.total).toBe(4);
   expect(race.highlights!.tacks.streak).toBe(4);
+});
+
+// A touch tiller or a stick can ask for part of the rudder, which takes her round slowly.
+test("a tack with the tiller held part way over is as clean as a quick one", () => {
+  const race = createRace({ assistance: "fun", physics: LIVE_PHYSICS, freeWind: 9 });
+  let held: "ArrowLeft" | "ArrowRight" | undefined;
+  for (let tick = 0; tick < 1800; tick++) {
+    const most = tick < 900 ? 1 : .6;
+    const off = (tick < 900 ? 60 : -70) - difference(race.boat.heading, race.boat.from);
+    const more = Math.max(-most, Math.min(most, off / 25)) - race.boat.steer;
+    const key = more > .04 ? "ArrowRight" : more < -.04 ? "ArrowLeft" : undefined;
+    if (key !== held) {
+      if (held) applyEvent(race, { type: "up", key: held, tick: race.tick, analogue: true });
+      if (key) applyEvent(race, { type: "down", key, tick: race.tick, analogue: true });
+      held = key;
+    }
+    stepRace(race);
+  }
+  expect(race.highlights!.tacks.streak).toBe(1);
 });
 
 test("a shore turn on a sample tick cannot start or extend a run", () => {
