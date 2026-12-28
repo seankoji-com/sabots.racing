@@ -115,8 +115,9 @@ export const waterFragment = /* glsl */ `
     return (slope.x * heading + slope.y * side) * RIPPLE_SPAN;
   }
 
-  // The short ripples smear along the boat's travel while the shutter is open. The water by the lens crosses the
-  // screen fastest and smears most. The two ends draw together with distance, so the blur leaves no line.
+  // The short ripples soften along the boat's travel while the shutter is open: the average of where each one was when
+  // it opened and when it closed. Two reads, not a full smear, so the finest can look doubled. The water by the lens
+  // crosses the screen fastest and softens most. The two ends draw together with distance, so the blur leaves no line.
   vec2 exposedRipples(vec2 p, vec2 dx, vec2 dy, vec2 heading, float tile, float pace, float range) {
     if (range >= 20.0 || dot(shutterOffset, shutterOffset) == 0.0) return ripplesNear(p, dx, dy, heading, tile, pace);
     vec2 travel = shutterOffset * (1.0 - smoothstep(5.0, 20.0, range));

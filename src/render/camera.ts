@@ -30,8 +30,8 @@ const NEAR_LIFT = 3.4;
 /** A boat moved further than this between frames was put there (a reset, a tow), not sailed there. */
 const JUMP = 4;
 /** Degrees the camera rolls for each degree of heel, and the most it leans. */
-const LEAN = 0.24;
-const MAX_LEAN = 7;
+const LEAN = 0.2;
+const MAX_LEAN = 6;
 /**
  * At full power the lens opens this many degrees while the camera comes this much closer and lower (m). Moving in as
  * the lens widens keeps her about the same size, so what changes is how fast the water runs past.
@@ -67,7 +67,7 @@ export class ChaseCamera {
   private readonly glanced = new Spring(11);
   private readonly followX = new Spring(14);
   private readonly followZ = new Spring(14);
-  private readonly power = new Spring(2.5);
+  private readonly power = new Spring(1.8);
   private readonly lean = new Spring(3.2);
   private readonly bob = new Spring(3.5);
   private readonly beside = new Spring(2.8);
@@ -137,19 +137,18 @@ export class ChaseCamera {
     const pressing = boat.finished || boat.recover > 0 ? 0
       : clamp(wayOn * (1 + clamp((ride.gust ?? 1) - 1, -0.18, 0.18)), 0, 1);
     const power = calm ? this.power.snap(0) : to(this.power, pressing);
-    const fov = FOV + RUSH.lens * power;
-    if (Math.abs(this.camera.fov - fov) > 0.005) {
-      this.camera.fov = fov;
-      this.camera.updateProjectionMatrix();
-    }
-
     // Finish the move into Close with the countdown. The spring also
     // handles a change of camera in the pause menu while underway.
     const preference = ride.close ? 1 : 0;
     const close = (calm ? this.tight.snap(preference) : to(this.tight, preference)) * (1 - wide);
     // Bow is local −Z, so "behind" is +Z rotated by yaw; port is −X.
-    // The Close camera is already down by the water, so it moves in half as far.
+    // The Close camera is already down by the water, so it moves in half as far and opens half as wide.
     const rush = power * (1 - 0.5 * close);
+    const fov = FOV + RUSH.lens * rush;
+    if (Math.abs(this.camera.fov - fov) > 0.005) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
     const distance = BACK - RUSH.closer * rush - 1.5 * close + wide * 5 + extra * 10;
     const height = UP - RUSH.lower * rush - close + wide * 10 + extra * 10;
     const backX = Math.sin(yaw) * distance;
