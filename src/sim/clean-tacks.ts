@@ -16,6 +16,8 @@ export class CleanTacks {
 
   sample(boat: Boat, tick: number, angle: number) {
     if (this.crossed !== undefined && (tick - this.crossed >= 360 || this.side !== boat.tack)) {
+      // Falling back onto the original tack ends the attempt, not a second crossing.
+      this.side = boat.tack;
       this.streak = 0;
       this.crossed = undefined;
     }

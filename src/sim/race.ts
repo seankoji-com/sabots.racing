@@ -514,12 +514,14 @@ function sailTick(state: RaceState, dt: number) {
   else stepTraffic(state, dt);
   if ((state.physics ?? 0) >= 5) resolveRowers(state, boats);
   const event = events[0];
+  if (event === "Back on the course.") state.highlights?.interruptTack(state.tick);
   if (!before[0].finished && before[0].tack !== boat.tack && !onRun(boat.heading, boat.from))
     announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5, felt(state, "tack"));
   if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4, boat.leg > legBefore ? felt(state, "mark") : undefined);
   if (state.outing) {
     const outing = state.outing;
     const contact = state.voyage?.coast(boat, before[0], state.tick);
+    if (state.voyage?.turnedAt(state.tick)) state.highlights?.interruptTack(state.tick);
     if (contact) announce(state, contact, 3.7);
     // On the harbour wait for the ferry to clear, then right the boat in place.
     // The legacy course-only outing still uses its original boatshed reset.

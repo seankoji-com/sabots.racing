@@ -18,11 +18,17 @@ export class Highlights {
   cheer = "";
   until = 0;
 
+  private interruptedAt = -1;
+  interruptTack(tick: number) {
+    this.interruptedAt = tick;
+    this.tacks.reset();
+    this.tackUntil = 0;
+  }
+
   observe({ boat, rivals, tick, wind, sailors }: RaceState, tacksOnly = false) {
     if (boat.recover || boat.wreck || sailors[0].penalty || sailors[0].recalled) {
       this.flat = 0;
-      this.tacks.reset();
-      this.tackUntil = 0;
+      this.interruptTack(tick);
       this.level.clear();
       return;
     }
@@ -36,7 +42,8 @@ export class Highlights {
       this.nextCall = tick + 360;
     };
     // A new tack gets immediate feedback even if a gust just earned a cheer.
-    if (this.tacks.sample(boat, tick, angle)) {
+    // Automatic turns change heading before the next step updates the sail side.
+    if (tick !== this.interruptedAt && this.tacks.sample(boat, tick, angle)) {
       this.tackUntil = tick + 120;
       this.nextCall = tick + 360;
       this.until = 0;
