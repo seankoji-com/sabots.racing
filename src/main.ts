@@ -843,7 +843,7 @@ let graphicsLost = false;
 canvas.addEventListener("webglcontextlost", event => {
   event.preventDefault();
   graphicsLost = true;
-  sound.soften(true);
+  sound.soften(true, couch.isOpen);
 });
 canvas.addEventListener("webglcontextrestored", () => {
   graphicsLost = false;
@@ -917,14 +917,14 @@ function frame(now: number) {
     requestAnimationFrame(frame);
     return;
   }
+  const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
+  sound.soften(paused && !docked, couch.isOpen);
   // The local multiplayer game renders its own scene. The dock is drawn no more than 60 times a second, 30 on low quality.
   if (docked && (couch.isOpen || (!resized && !jump && now - previous < (quality === "high" ? 15 : 32)))) {
     requestAnimationFrame(frame);
     return;
   }
   const frameStart = telemetry ? performance.now() : 0;
-  const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
-  sound.soften(paused);
   const rawDtMs = now - previous;
   const dt = studio?.frozen ? 0 : Math.max(0, Math.min(rawDtMs / 1000, 0.25));
   previous = now;
@@ -1122,7 +1122,7 @@ function frame(now: number) {
   // visuals, audio shouts and hull collisions line up exactly.
   const rowerTime = drawnTick * TICK;
   rowingTime = !preview && !ladder.run ? rowerTime : null;
-  sound.update(chase.camera, rowingTime);
+  sound.update(chase.camera, rowingTime, docked);
   // The ghost is a learn-mode best race; it doesn't line up with a club start.
   const ghostVisible = !race.freeSail && !preview && !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
   ghost.update(race.tick, ghostVisible, elapsed, dt, water.heightAt, 1 + drawnTick - shown.tick);

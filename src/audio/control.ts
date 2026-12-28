@@ -13,7 +13,7 @@ const defaultVolume = 0.75;
 export function bindAudio(quality: Quality, race: () => RaceState) {
   const button = document.querySelector<HTMLButtonElement>("#speaker")!;
   const slider = document.querySelector<HTMLInputElement>("#volume")!;
-  let volume = defaultVolume, muted = false, soft = false;
+  let volume = defaultVolume, muted = false, soft = false, covered = false;
   try {
     const saved = localStorage.getItem(volumeKey);
     if (saved?.trim() && Number.isFinite(Number(saved))) {
@@ -23,6 +23,11 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   } catch { /* Private browsing can disable storage. */ }
   let engine: AudioEngine | undefined;
   let heard = false; // the engine has been running at least once
+  let audible = volume || defaultVolume;
+  let audition: number | undefined;
+  let pressedLocked: boolean | undefined;
+  // Saved preferences say what is wanted; only the context says whether anything can be heard.
+  const locked = () => engine?.context.state !== "running";
   let prev = snapshot(race());
   let levels: Partial<Mix["levels"] & { windPan: number }> = {};
   const cues: { tick: number; name: string }[] = [];
@@ -35,14 +40,14 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   let cpuMs = 0, frames = 0;
 
   function syncVolume() {
-    const silent = muted || volume === 0;
-    button.classList.toggle("silent", silent);
-    button.setAttribute("aria-pressed", String(silent));
-    const action = silent ? "Unmute sound" : "Mute sound";
+    const off = muted || volume === 0 || locked();
+    button.classList.toggle("silent", off);
+    button.setAttribute("aria-pressed", String(muted || volume === 0));
+    const action = muted ? "Unmute sound" : off ? "Turn on sound" : "Mute sound";
     button.setAttribute("aria-label", action);
     button.title = action + " (M)";
     slider.value = String(volume);
-    engine?.setVolume(muted ? 0 : soft ? volume * 0.12 : volume);
+    engine?.setVolume(muted || covered ? 0 : soft && audition === undefined ? volume * 0.12 : volume);
   }
   syncVolume();
   function persist() {
@@ -52,15 +57,31 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
       localStorage.setItem(muteKey, String(muted));
     } catch { /* Session controls still work. */ }
   }
-  function toggle() {
-    if (volume === 0) {
-      volume = defaultVolume;
+  /** `wasLocked` is how things stood before this press, which may itself have just unlocked the audio. */
+  function toggle(wasLocked: boolean) {
+    if (muted || volume === 0) {
       muted = false;
-    } else muted = !muted;
+      volume ||= audible;
+      activate();
+    } else if (wasLocked) return syncVolume(); // asked for sound: unlocking it was the whole job
+    else muted = true;
     persist();
   }
-  button.addEventListener("click", toggle);
-  button.addEventListener("keydown", e => { if (e.key === " ") e.stopPropagation(); });
+  // Noted on the way down: the context can start running before the click arrives.
+  button.addEventListener("pointerdown", () => { pressedLocked = locked(); });
+  button.addEventListener("pointercancel", () => { pressedLocked = undefined; });
+  button.addEventListener("blur", () => { pressedLocked = undefined; });
+  button.addEventListener("keydown", e => {
+    if (e.key === " ") e.stopPropagation();
+    if ((e.key === " " || e.key === "Enter") && !e.repeat) pressedLocked = locked();
+  });
+  button.addEventListener("click", event => {
+    // Controller clicks have no matching press and must ignore a cancelled drag.
+    const wasLocked = event.isTrusted ? pressedLocked ?? locked() : locked();
+    pressedLocked = undefined;
+    activate();
+    toggle(wasLocked);
+  });
   slider.addEventListener("keydown", e => {
     if (e.key.startsWith("Arrow")) e.stopPropagation(); // native volume keys while the slider has focus
   });
@@ -68,40 +89,59 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   slider.addEventListener("input", () => {
     volume = slider.valueAsNumber;
     muted = false;
+    activate();
+    // Settings holds the mix down, so lift it for a moment to let the chosen level be heard.
+    window.clearTimeout(audition);
+    audition = window.setTimeout(() => { audition = undefined; syncVolume(); }, 1500);
     persist();
   });
+  slider.addEventListener("change", () => { audible = slider.valueAsNumber || audible; });
 
+  function resume() {
+    if (!engine || document.hidden || engine.context.state === "running") return;
+    void engine.context.resume().then(syncVolume, () => {});
+  }
   function activate() {
-    if (document.hidden) return;
+    if (document.hidden || muted || !volume || covered) return;
     if (!engine) {
       engine = new AudioEngine(quality === "low");
       prev = snapshot(race()); // joining mid-race must not play earlier announcements
+      engine.context.addEventListener("statechange", syncVolume); // unlocked, suspended or interrupted
       syncVolume();
     }
-    if (engine.context.state !== "running") void engine.context.resume().catch(() => {});
+    resume();
   }
+  // A touch only counts as the gesture that unlocks audio when the finger lifts.
   window.addEventListener("pointerdown", activate, { passive: true });
-  // A controller presses a button with click() alone, which raises no pointer or key event. Where a browser
-  // still wants a real gesture the engine waits suspended, and the next press or key starts it.
-  window.addEventListener("click", activate, { capture: true, passive: true });
+  window.addEventListener("pointerup", activate, { capture: true, passive: true });
+  window.addEventListener("touchend", activate, { capture: true, passive: true });
+  // Controllers can generate click alone. The speaker handles its own unlock before toggling.
+  window.addEventListener("click", e => {
+    if (!e.composedPath().includes(button)) activate();
+  }, { capture: true, passive: true });
   window.addEventListener("keydown", e => {
     if (e.metaKey || e.altKey || e.ctrlKey) return;
+    const wasLocked = locked();
     activate();
-    if (e.key.toLowerCase() === "m" && !e.repeat) toggle();
+    if (e.key.toLowerCase() === "m" && !e.repeat) toggle(wasLocked);
   });
+  // Back from another app, a call or the page cache: try at once, and failing that the next press does it.
+  window.addEventListener("focus", resume);
+  window.addEventListener("pageshow", resume);
   document.addEventListener("visibilitychange", () => {
     if (!engine) return;
     // Skip what happened while hidden, but keep the warnings' pauses: a horn cut off by hiding the tab resumes
     // with it, and must not be joined by a second one.
     const { hornFor, hornTick, shoutTicks } = prev;
     prev = { ...snapshot(race()), hornFor, hornTick, shoutTicks };
-    const change = document.hidden ? engine.context.suspend() : engine.context.resume();
-    void change.catch(() => {});
+    if (document.hidden) void engine.context.suspend().then(syncVolume, () => {});
+    else resume();
   });
   return {
-    soften(paused: boolean) {
-      if (paused === soft) return;
+    soften(paused: boolean, otherGame = false) {
+      if (paused === soft && covered === otherGame) return;
       soft = paused;
+      covered = otherGame;
       syncVolume();
     },
     reset() {
@@ -112,7 +152,7 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
       engine?.stopShots();
     },
     /** `rowing` is the scene time the rowing quads are drawn at, or null while they are not on the water. */
-    update(camera: Camera, rowing: number | null = null) {
+    update(camera: Camera, rowing: number | null = null, docked = false) {
       if (!engine || document.hidden) return;
       if (engine.context.state !== "running") {
         // Still waiting for the browser to allow sound: what is missed meanwhile must not play later.
@@ -154,7 +194,8 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
       // Direction the wind comes FROM, in Three space, against the listener's right ear.
       windToward(state.boat.from, point).negate();
       const windPan = point.dot(right);
-      const mix = mixRace(state, prev, positions, sternPan, windPan, traffic, crews);
+      const starboardPan = right.x * Math.cos(heading) + right.z * Math.sin(heading);
+      const mix = mixRace(state, prev, positions, sternPan, windPan, traffic, crews, starboardPan, docked);
       prev = mix.next;
       levels = { ...mix.levels, windPan: mix.windPan };
       engine.update(mix);

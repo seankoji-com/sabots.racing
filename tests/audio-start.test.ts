@@ -5,7 +5,7 @@ const played: string[] = [];
 let allowed = true;
 vi.mock("../src/audio/engine", () => ({
   AudioEngine: class {
-    context = { state: allowed ? "running" : "suspended", resume: () => Promise.resolve() };
+    context = Object.assign(new EventTarget(), { state: allowed ? "running" : "suspended", resume: () => Promise.resolve() });
     constructor() { engines.push(this); }
     setVolume() {}
     update(mix: { cues: { name: string }[] }) { played.push(...mix.cues.map(cue => cue.name)); }
