@@ -126,6 +126,8 @@ kbd.lit,.pad.lit{background:var(--gold);color:#08213d;border-color:var(--gold);b
 #rudder-mark{position:absolute;top:-4px;width:8px;height:14px;margin-left:-4px;border-radius:4px;background:var(--gold)}
 .feel #good-trim,.trim.into-wind #good-trim{display:none}
 #message.cheer::before{content:"★ ";color:var(--gold)}
+#top #stage-label.clean-tack{color:var(--gold)}
+#message.cheer.tack-run{border-color:var(--gold);box-shadow:inset 4px 0 var(--gold),var(--soft)}
 @media(prefers-reduced-motion:no-preference){
   #message.cheer,.trophy,.river-medals{animation:reward .45s ease-out}
   @keyframes reward{0%{scale:.75}55%{scale:1.09}100%{scale:1}}

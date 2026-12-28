@@ -23,7 +23,7 @@ export function earned(state: RaceState) {
   if (state.cleanCrossings > 0) keys.push("wash");
   if (state.startMode === "club" && !state.log.some(e => e.protest?.boat === 0)) keys.push("rules");
   const stats = state.highlights;
-  if (stats?.cleanTacks) keys.push("tack");
+  if (state.startMode === "club" && !state.freeSail && stats?.cleanTacks) keys.push("tack");
   if (stats?.caughtGust) keys.push("gust");
   if (stats && stats.passes.size >= 3) keys.push("pass");
   if (stats?.streak) keys.push("streak");
