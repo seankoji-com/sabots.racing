@@ -885,6 +885,8 @@ function labelBlur() {
 labelBlur();
 reducedMotion.addEventListener("change", labelBlur);
 blurButton.addEventListener("click", () => {
+  // A press can land before the button hears of reduced motion. The saved choice waits for it to end.
+  if (reducedMotion.matches) return labelBlur();
   blurOn = !blurOn;
   save(BLUR_KEY, blurOn ? "1" : "0");
   labelBlur();
