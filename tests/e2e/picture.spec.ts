@@ -12,6 +12,9 @@ test("reduced motion suspends blur without losing the sailor's choice", async ({
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true");
   await page.reload();
+  // Let startup shader compilation finish before timing a live system preference change.
+  await page.waitForFunction(() => window.__tomtom?.environment().ready && window.__tomtom.frames() > 2);
+  await page.locator("#settings").click();
   await expect(button).toHaveAttribute("aria-pressed", "true");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(button).toBeDisabled();

@@ -935,6 +935,8 @@ function frame(now: number) {
     return;
   }
   const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
+  // A media change can reach the renderer before its change event reaches the open dialog.
+  if (optionsPanel.open && blurButton.disabled !== reducedMotion.matches) labelBlur();
   sound.soften(paused && !docked, couch.isOpen);
   // The local multiplayer game renders its own scene. The dock is drawn no more than 60 times a second, 30 on low quality.
   if (docked && (couch.isOpen || (!resized && !jump && now - previous < (quality === "high" ? 15 : 32)))) {
