@@ -543,8 +543,14 @@ export function syncHud(
       !boat.recover && state.announcementTime <= 0 && !state.sailors[0].penalty && !state.pass && !gybeAhead(state) && boat.trimState === "drawing") {
     tip = state.highlights.cheer;
   }
+  const praise = state.highlights;
+  const run = !challenge && praise && state.tick < praise.tackUntil && state.mode === "sailing" && !boat.finished
+    ? praise.tacks.streak : 0;
+  const tackLabel = run > 1 ? `Clean tacks ×${run}` : "Clean tack";
+  // Keep the ferry warning in the message area for the whole crossing.
+  byId("stage-label").classList.toggle("clean-tack", !!state.freeSail && run > 0);
   if (state.freeSail) {
-    setText(byId("stage-label"), "Free sail");
+    setText(byId("stage-label"), run ? tackLabel : "Free sail");
     setText(byId("race-stage"), state.voyage ? locality(boat) : pointOfSail(difference(boat.heading, boat.from)));
     setText(byId("place-label"), "Best speed");
     setText(byId("race-place"), ((state.outing?.peak ?? 0) * 1.944).toFixed(1) + " kn");
@@ -575,17 +581,14 @@ export function syncHud(
     const turning = !!gybe || !!gybeAhead(state) || !!cue && !justMissed(state) && (cue.tack && led(state) || cue.stalled && cue.turn !== 0);
     if (!tip || tip.includes("round it again") || (!washing && !turning && state.announcementTime <= 0)) tip = reminder;
   }
-  const praise = state.highlights;
   const tackCall = state.announcementTime > 0 && /^(Port|Starboard) tack\.$/.test(state.announcement);
-  const run = !challenge && praise && state.tick < praise.tackUntil && state.mode === "sailing" &&
-    !boat.finished && !reminder && !traffic && !gybe && !gybeAhead(state) && !count && boat.trimState === "drawing" &&
-    (state.announcementTime <= 0 || tackCall) && (!state.freeSail || !tip || tip === state.announcement && tackCall)
-    ? praise.tacks.streak : 0;
-  if (run) tip = run > 1 ? `Clean tacks ×${run}!` : "Clean tack! Full sail and moving again.";
-  message.classList.toggle("tack-run", run > 1);
+  const showTack = run > 0 && !state.freeSail && !reminder && !traffic && !state.pass && !gybe &&
+    !gybeAhead(state) && !count && boat.trimState === "drawing" && (state.announcementTime <= 0 || tackCall);
+  if (showTack) tip = run > 1 ? tackLabel + "!" : "Clean tack! Full sail and moving again.";
+  message.classList.toggle("tack-run", showTack && run > 1);
   message.classList.toggle("mark-hit", !!reminder && tip === reminder);
   if (coached) syncLessonPanels(state, coached);
-  message.classList.toggle("cheer", !!run || /^(Finished in |Good start!|\w+ mark rounded!|Lap \d!|Last turn!|Nice |Nice!)/.test(tip));
+  message.classList.toggle("cheer", showTack || /^(Finished in |Good start!|\w+ mark rounded!|Lap \d!|Last turn!|Nice |Nice!)/.test(tip));
   message.hidden = !tip;
   setText(message, controlNames(tip));
   // The touch tiller shows a gold patch on the side to push. It is a tiller: pushed left, the boat turns right.

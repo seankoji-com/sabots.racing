@@ -1,5 +1,20 @@
 import { test, expect } from "@playwright/test";
 
+test("Free sail shows a clean tack alongside the speedboat warning", async ({ page }, info) => {
+  await page.clock.install({ time: new Date("2026-12-28T00:00:00Z") });
+  await page.goto("/?quality=" + info.project.name);
+  await page.waitForFunction(() => window.__tomtom?.environment().ready && window.__tomtom.frames() > 2);
+  await page.clock.pauseAt(new Date("2026-12-28T01:00:00Z"));
+  await page.evaluate(() => window.__tomtom.replay([
+    { tick: 120, type: "down", key: "ArrowLeft" }, { tick: 310, type: "up", key: "ArrowLeft" },
+  ], { assistance: "fun", physics: 7, freeWind: 12 }));
+  for (let i = 0; i < 24; i++) await page.clock.fastForward(250);
+  await expect(page.locator("#stage-label")).toHaveText("Clean tack");
+  await expect(page.locator("#message")).toContainText("Speedboat coming!");
+  for (let i = 0; i < 8; i++) await page.clock.fastForward(250);
+  await expect(page.locator("#stage-label")).toHaveText("Free sail");
+});
+
 test("Flash and the fleet sail two-up only on Easy", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name + "&touch=1&debugCam=portquarter");
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);
