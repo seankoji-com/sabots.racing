@@ -20,6 +20,57 @@ test("the speaker restores sound from zero and updates Settings", async ({ page 
   await expect(page.locator("#volume")).toHaveValue("0.75");
 });
 
+test("the first speaker press produces stereo water and the second silences it", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name);
+  const button = page.locator("#speaker");
+  await expect(button).toHaveAccessibleName("Turn on sound");
+  await button.click();
+  await expect(button).toHaveAccessibleName("Mute sound");
+  await page.waitForFunction(() => window.__tomtom.audio().levels.ripples > 0);
+  // Measure the final signal, including panning, peak protection and saved volume.
+  const measure = () => page.evaluate(async () => {
+    const { stream, release } = window.__tomtom.captureAudio();
+    const ctx = new AudioContext();
+    try {
+      const split = ctx.createMediaStreamSource(stream).connect(ctx.createChannelSplitter(2));
+      const ears = [0, 1].map(i => {
+        const meter = ctx.createAnalyser();
+        meter.fftSize = 16384;
+        split.connect(meter, i);
+        return meter;
+      });
+      await new Promise(resolve => setTimeout(resolve, 900));
+      const [left, right] = ears.map(meter => {
+        const samples = new Float32Array(meter.fftSize);
+        meter.getFloatTimeDomainData(samples);
+        return samples;
+      });
+      const rms = (data: Float32Array) => Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
+      return [rms(left), rms(right), rms(left.map((v, i) => v - right[i]))];
+    } finally { release(); await ctx.close(); }
+  });
+  const [left, right, width] = await measure();
+  console.log("Dock RMS", { left, right, width });
+  expect(Math.min(left, right)).toBeGreaterThan(0.008);
+  expect(width).toBeGreaterThan(0.001);
+  await button.click();
+  await expect(button).toHaveAccessibleName("Unmute sound");
+  expect(Math.max(...await measure())).toBeLessThan(0.0001);
+});
+
+test("M starts sound on first use and restores a saved zero volume", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#speaker")).toHaveAccessibleName("Turn on sound");
+  await page.keyboard.press("m");
+  await expect(page.locator("#speaker")).toHaveAccessibleName("Mute sound");
+  await page.evaluate(() => localStorage.setItem("tom-tom-audio-volume", "0"));
+  await page.reload();
+  await expect(page.locator("#speaker")).toHaveAccessibleName("Turn on sound");
+  await page.keyboard.press("m");
+  await expect(page.locator("#speaker")).toHaveAccessibleName("Mute sound");
+  await expect(page.locator("#volume")).toHaveValue("0.75");
+});
+
 test("a learn race's sounds follow the boat and the race clock", async ({ page }, info) => {
   // Two laps round the bend, about 330 s of race at four sim ticks per real tick.
   test.setTimeout(240_000);
@@ -181,10 +232,12 @@ test("mute, volume and tab visibility control the running mix", async ({ page })
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);
   await expect(mute).toHaveAttribute("aria-pressed", "true");
   await page.locator("#settings").click();
+  expect(await page.evaluate(() => window.__tomtom.audio().state)).toBe("suspended");
   await expect(slider).toHaveValue("0.4");
   await page.locator("#resume").click();
   await mute.click();
   await expect(mute).toHaveAttribute("aria-pressed", "false");
+  await expect(mute).toHaveAccessibleName("Mute sound");
   await page.locator("#settings").click();
   await slider.focus();
   await page.keyboard.press("ArrowRight");

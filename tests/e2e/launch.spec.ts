@@ -13,6 +13,9 @@ test("the start screen keeps the boat, sailing choices and sound controls in rea
   await expect(page.locator("#scene")).toHaveAccessibleName(/Tom Tom, sail 7000/);
   await expect(page.locator("#difficulty button")).toHaveText(["Easy", "Normal", "Hard"]);
   await page.waitForFunction(() => window.__tomtom?.frames() > 1);
+  await expect(page.locator("#speaker")).toHaveAccessibleName("Turn on sound");
+  await page.keyboard.press("m");
+  await expect(page.locator("#speaker")).toHaveAccessibleName("Mute sound");
   await page.keyboard.press("Tab");
   await expect(page.locator("#sail")).toBeFocused();
   await page.locator("#sail").blur();
