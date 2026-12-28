@@ -843,7 +843,7 @@ let graphicsLost = false;
 canvas.addEventListener("webglcontextlost", event => {
   event.preventDefault();
   graphicsLost = true;
-  sound.soften(true);
+  sound.soften(true, couch.isOpen);
 });
 canvas.addEventListener("webglcontextrestored", () => {
   graphicsLost = false;

@@ -75,8 +75,9 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
     if (e.key === " ") e.stopPropagation();
     if ((e.key === " " || e.key === "Enter") && !e.repeat) pressedLocked = locked();
   });
-  button.addEventListener("click", () => {
-    const wasLocked = pressedLocked ?? locked();
+  button.addEventListener("click", event => {
+    // Controller clicks have no matching press and must ignore a cancelled drag.
+    const wasLocked = event.isTrusted ? pressedLocked ?? locked() : locked();
     pressedLocked = undefined;
     activate();
     toggle(wasLocked);
