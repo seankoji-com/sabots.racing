@@ -1190,7 +1190,7 @@ function frame(now: number) {
   blurred.speed = !preview && !debugCam && !overhead && heading === undefined && wreckAt === null && !shown.boat.recover &&
     !shown.boat.finished && shown.mode === "sailing" && !shown.countdown ? shown.boat.speed : 0;
   blurred.heading = shown.boat.heading;
-  openShutter(dt);
+  openShutter(reducedMotion.matches ? 0 : dt);
   spray.update(waterFrame);
   const waterMs = telemetry ? performance.now() - waterFrom : 0;
   const boatsFrom = performance.now();

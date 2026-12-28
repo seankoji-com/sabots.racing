@@ -232,7 +232,7 @@ describe("glancing round with Q and E", () => {
     }
   });
 
-  it("opens the lens and leans gently enough to watch", () => {
+  it("opens the lens gently enough to watch", () => {
     const boat = makeBoat(), view = new ChaseCamera(16 / 9);
     view.reset({ ...boat, speed: .5 });
     let lens = view.camera.fov, fastest = 0;
