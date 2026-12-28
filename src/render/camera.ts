@@ -30,13 +30,13 @@ const NEAR_LIFT = 3.4;
 /** A boat moved further than this between frames was put there (a reset, a tow), not sailed there. */
 const JUMP = 4;
 /** Degrees the camera rolls for each degree of heel, and the most it leans. */
-const LEAN = 0.2;
-const MAX_LEAN = 6;
+const LEAN = 0.24;
+const MAX_LEAN = 7;
 /**
  * At full power the lens opens this many degrees while the camera comes this much closer and lower (m). Moving in as
  * the lens widens keeps her about the same size, so what changes is how fast the water runs past.
  */
-const RUSH = { lens: 11, closer: 1.7, lower: 0.65 };
+const RUSH = { lens: 15, closer: 2.1, lower: 0.9 };
 
 /** What the camera feels besides the boat: all optional, so a bare `update(boat, dt)` is a plain chase. */
 export interface Ride {

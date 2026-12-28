@@ -214,7 +214,7 @@ describe("glancing round with Q and E", () => {
     };
     expect(lens(2.65)).toBeGreaterThan(lens(2.25));
     expect(lens(0, 1.5)).toBe(lens(0));
-    expect(lens(4, 1.5)).toBeLessThanOrEqual(69);
+    expect(lens(4, 1.5)).toBeLessThanOrEqual(73);
   });
 
   it("draws in and widens as she powers up, leans with her, and holds still for reduced motion", () => {
