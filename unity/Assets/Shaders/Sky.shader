@@ -1,0 +1,31 @@
+Shader "TomTom/Sky"
+{
+    SubShader
+    {
+        Tags { "Queue"="AlphaTest+90" }
+        Pass
+        {
+            Cull Off ZWrite Off ZTest LEqual
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "Lighting.cginc"
+            struct Varying { float4 pos:SV_POSITION; float3 dir:TEXCOORD0; };
+            Varying vert(float4 p:POSITION)
+            {
+                Varying o;
+                o.pos = mul(UNITY_MATRIX_VP,float4(_WorldSpaceCameraPos + p.xyz*1000,1));
+                #if defined(UNITY_REVERSED_Z)
+                o.pos.z = 0;
+                #else
+                o.pos.z = o.pos.w;
+                #endif
+                o.dir = p.xyz;
+                return o;
+            }
+            half4 frag(Varying i) : SV_Target { return half4(skyColour(normalize(i.dir),1),1); }
+            ENDCG
+        }
+    }
+}

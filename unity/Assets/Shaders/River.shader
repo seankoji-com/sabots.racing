@@ -1,0 +1,102 @@
+Shader "TomTom/River"
+{
+    Properties { _Mirror ("Reflected bank", 2D) = "white" {} }
+    SubShader
+    {
+        Tags { "Queue"="AlphaTest+20" }
+        Pass
+        {
+            Cull Off
+            // Bit 0 excludes the cockpit. Bit 1 marks exposed water for the wake ribbons.
+            Stencil { ReadMask 1 WriteMask 2 Ref 3 Comp NotEqual Pass Replace }
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "Waves.cginc"
+            sampler2D _Mirror, _Gusts;
+            float4 _Mirror_TexelSize;
+            float _WindPower, _GustRange, _GustTile;
+            float2 _Breeze;
+            struct Varying { float4 pos:SV_POSITION; float4 screen:TEXCOORD0; float3 p:TEXCOORD1; float3 wave:TEXCOORD2; float2 wash:TEXCOORD3; };
+            Varying vert(float4 p:POSITION)
+            {
+                Varying o;
+                float3 world = mul(unity_ObjectToWorld,p).xyz;
+                float2 slope; float crest;
+                o.p = swell(world,slope,crest,o.wash);
+                o.pos = mul(UNITY_MATRIX_VP,float4(o.p,1));
+                o.screen = ComputeScreenPos(o.pos);
+                o.wave = float3(slope,crest);
+                return o;
+            }
+            float2 capillary(float2 p, float2 dir, float span, float drift)
+            {
+                float2 side = float2(dir.y,-dir.x);
+                float2 uv = float2(dot(dir,p)-drift,dot(side,p)) / span;
+                float2 slopes = (tex2D(_Ripples,uv).rg-.5)*7.2;
+                return dir*slopes.x + side*slopes.y;
+            }
+            half4 frag(Varying i) : SV_Target
+            {
+                float3 ray = _WorldSpaceCameraPos-i.p;
+                float dist = length(ray);
+                float3 view = ray/max(dist,.0001);
+                float2 p = i.p.xz;
+                float2 crosswind = float2(_Breeze.y,-_Breeze.x);
+                float drift = _Clock*.73;
+                float draw = saturate(30/max(1,dist));
+                float pull = tex2D(_Ripples,(p-_Breeze*drift*.52)*.017).a;
+                float gust = _GustRange > 0 ? (255*tex2D(_Gusts,p/max(1,_GustTile)).r-128)/127 : 0;
+                float nearWater = 1-smoothstep(140,260,dist);
+                float paw = _GustRange > 0 ? smoothstep(.12,.44,gust+.42*(pull-.5))*nearWater : 0;
+                float lull = smoothstep(.08,.65,-gust-.24*(pull-.5))*nearWater;
+                float2 rough = capillary(p,normalize(_Breeze+.95*crosswind),7.9,drift*.95)*lerp(.045,.079,1-draw);
+                rough += capillary(p-3.1,normalize(_Breeze-1.1*crosswind),33,drift*1.7)*lerp(.023,.058,1-draw);
+                rough += capillary(p,normalize(_Breeze-.55*crosswind),2.9,drift*.52)*.071;
+                rough += capillary(p+1.7,normalize(_Breeze-.8*crosswind),1.13,drift*.31)*.072*draw;
+                rough *= _WindPower*(.75 + .82*pull + .63*i.wash.x)*(1+_GustRange*gust+.38*paw);
+                float2 slope = i.wave.xy * (.87+.45*i.wave.z) + rough;
+                float3 n = normalize(float3(-slope.x,1,-slope.y));
+                float incidence = saturate(max(.034, dot(n,view)));
+                float3 reflected = reflect(-view,n);
+                float grazing = 1-incidence;
+                float fresnel = .036 + .92*grazing*grazing*grazing*(.16+.84*grazing);
+                float2 mirrorUv = i.screen.xy / i.screen.w;
+                float2 normalView = mul((float3x3)UNITY_MATRIX_V, float3(n.x,0,n.z)).xy;
+                float2 offset = float2(normalView.x*.58, dot(n.xz,view.xz)*1.22) * (.15+.25*draw);
+                float2 sampleUv = mirrorUv + offset;
+                float margin = min(min(sampleUv.x, 1-sampleUv.x),min(sampleUv.y,1-sampleUv.y));
+                float3 reflectedSky = skyColour(float3(reflected.x,max(.04,reflected.y),reflected.z),0)*.79;
+                // Filter subpixel highlights where ripples stretch a single reflected
+                // sail across many texels. Limit blur so the sail colours stay legible.
+                float2 spread = fwidth(sampleUv)*_Mirror_TexelSize.zw;
+                float level = clamp(.5*log2(max(1,dot(spread,spread)))-1.75,.35,2.8);
+                float3 scene = tex2Dlod(_Mirror,float4(clamp(sampleUv,.003,.997),0,level)).rgb;
+                scene *= float3(.84,.90,.985);
+                scene = lerp(reflectedSky, scene, smoothstep(-.003,.033,margin));
+                float3 deep = lerp(float3(.019,.083,.092),float3(.061,.228,.229),saturate(.30+3.4*i.p.y+pull*.51));
+                deep *= .93+.78*dot(_Sun.xz,n.xz);
+                float glint = saturate(dot(_Sun.xyz,reflected));
+                // Gamma output needs the two light contributions mixed in
+                // approximately linear space. Preserve glints from pale sails.
+                float3 reflectedLight = lerp(scene,reflectedSky,.045+.059*pull);
+                float3 body = deep*_Sunlight.rgb;
+                float3 rgb = sqrt(lerp(body*body,reflectedLight*reflectedLight,fresnel));
+                rgb *= max(.60,1+.42*lull-.42*paw*(.55+.9*pull));
+                rgb *= lerp(1,float3(.80,.95,1.14),paw);
+                rgb += _Sunlight.rgb*(1.6*pow(glint,850) + .29*pow(glint,65));
+                rgb *= lerp(1,float3(.58,.71,.81),fleetShade(i.p));
+                float2 lace = tex2D(_Lace,p*1.42 + .113*rough).rg;
+                float surge = saturate(1.06*i.wash.x+.74*i.wash.y);
+                float torn = tex2D(_Ripples,p*.122+rough*.035).b;
+                float white = .31*smoothstep(.45,.69,i.wave.z + .13*pull + rough.x);
+                float froth = smoothstep(1.01,1.59,surge*.83 + lace.x*.4 + torn*.62 + rough.x*.48);
+                float scatter = (.17+surge)*smoothstep(.65,.89,torn*.52+lace.x*.41+abs(rough.y));
+                rgb = lerp(rgb,float3(.86,.93,.95),saturate(white + froth*.74 + .097*surge*lace.y + scatter*.64));
+                return half4(mist(rgb,dist),1);
+            }
+            ENDCG
+        }
+    }
+}

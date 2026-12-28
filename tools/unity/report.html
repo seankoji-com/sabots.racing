@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Tom Tom · Unity and Three.js on Lane Cove</title>
+<style>
+@font-face{font-family:Lilita;src:url("{{titleFont}}") format("woff2");font-display:swap}
+@font-face{font-family:Nunito;src:url("{{copyFont}}") format("woff2");font-weight:200 1000;font-display:swap}
+:root{--ink:#103b52;--sea:#006f68;--swell:#d8f0ee;--mist:#eef8fc;--sun:#ffcf46;--water:#1d65ab;--text:#284c60;--edge:#b7d3df;--faint:#497081;--white:white;--w:1168px;--gap:clamp(16px,4vw,52px)}
+*{box-sizing:border-box}
+html{scroll-padding-top:18px}
+body{margin:0;background:var(--white);color:var(--text);font:550 17px/1.5 Nunito,system-ui,sans-serif}
+main{overflow:clip}
+a{color:var(--water);font-weight:850;text-underline-offset:.22em}
+a:hover{color:var(--sea)}
+button,select{font:inherit;font-weight:850;line-height:1.22;min-height:44px;border:1.5px solid var(--edge);background:var(--white);border-radius:9px;color:var(--ink);padding:9px 15px;cursor:pointer}
+button:hover,select:hover{border-color:var(--sea)}
+button:active{translate:0 1px}
+button[aria-pressed=true],.primary{background:var(--ink);border-color:var(--ink);color:var(--white)}
+button.primary:hover,button[aria-pressed=true]:hover{background:#0b516a}
+button:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible,.scroll:focus-visible{outline:3px solid var(--water);outline-offset:4px}
+h1,h2,h3,p,figure{margin:0}
+h1,h2,h3,.brand{font-family:Lilita,system-ui,sans-serif;font-weight:400;line-height:1.05;color:var(--ink);text-wrap:balance}
+h1{font-size:clamp(44px,5.7vw,76px);letter-spacing:-.025em;max-width:15ch}
+h2{font-size:clamp(34px,4.6vw,52px);letter-spacing:-.02em;margin-bottom:15px}
+h3{font-size:clamp(25px,3vw,32px);margin:32px 0 10px}
+p{max-width:72ch;text-wrap:pretty}
+p+p{margin-top:12px}
+b,strong{color:var(--ink);font-weight:900}
+.wrap{margin:auto;width:min(var(--w),100% - var(--gap)*2)}
+.document{width:min(948px,100% - var(--gap)*2);margin:auto}
+.band{padding:clamp(44px,6.5vw,80px) 0}
+.ice{background:var(--mist)}
+.note,small,figcaption,caption{font-size:15px;line-height:1.42;color:var(--faint);font-weight:650}
+.lead{font-size:clamp(18px,2.1vw,22px);font-weight:750;line-height:1.38;max-width:60ch;color:var(--ink)}
+.sr{position:absolute;height:1px;width:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip:focus{z-index:5;position:absolute;top:8px;left:10px;background:white;padding:16px}
+.skip:not(:focus){position:absolute;left:-10000px}
+header{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:24px 0}
+.brand{display:flex;align-items:center;gap:9px;font-size:32px;color:var(--ink);text-decoration:none;white-space:nowrap}
+.brand svg{width:40px;height:36px}
+nav,.row,.group,.rowtitle{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+nav{gap:clamp(11px,3vw,34px);font-size:16px}
+nav a{color:var(--ink);text-decoration:none}
+nav a:hover{text-decoration:underline}
+.intro{display:grid;grid-template-columns:1.04fr 1fr;gap:24px;align-items:center;padding:clamp(12px,2.4vw,30px) 0 30px}
+.intro p{max-width:46ch}
+.lagoon{background:var(--mist);padding-bottom:clamp(24px,4.5vw,50px)}
+#viewer{margin:auto;width:min(1280px,100% - 2*var(--gap))}
+#plate{position:relative;aspect-ratio:16/9;border-radius:17px;overflow:hidden;background:var(--ink);isolation:isolate;--cut:50%;--knob:clamp(18px,var(--cut),100% - 18px)}
+#plate img{position:absolute;display:block;height:100%;width:100%;object-fit:contain;inset:0;user-select:none;pointer-events:none}
+#leftShot{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#split{width:100%;margin:0;opacity:0;position:absolute;inset:0;height:100%;cursor:ew-resize;touch-action:pan-y}
+#plate:has(#split:focus-visible){outline:4px solid var(--water);outline-offset:4px}
+#boundary{position:absolute;inset:0 auto 0 var(--cut);translate:-50% 0;width:3px;background:white;box-shadow:0 0 4px #10253966}
+#knob{width:44px;height:44px;position:absolute;top:50%;left:var(--knob);translate:-50% -50%;background:var(--white);color:var(--ink);border-radius:50%;box-shadow:0 1px 4px #08213b55;display:grid;place-items:center}
+#plate.one :is(#boundary,#knob){display:none}
+.flag{position:absolute;top:12px;border-radius:6px;background:var(--ink);color:white;font:800 15px/1.15 Nunito,sans-serif;padding:7px 12px;box-shadow:0 1px 4px #1233}
+#leftLabel{left:12px}
+#rightLabel{right:12px}
+#viewer .row{justify-content:space-between;margin:15px 0}
+#viewer .rowtitle{justify-content:space-between;margin-bottom:12px}
+#sceneName{font-size:18px;font-weight:850;color:var(--ink)}
+.group{gap:6px}
+.group button{min-width:45px}
+#number{font-weight:900;min-width:67px;text-align:center;color:var(--ink);font-variant-numeric:tabular-nums}
+#viewer figcaption{max-width:100%}
+#viewScores{display:flex;gap:10px 28px;flex-wrap:wrap;margin-top:8px}
+#viewScores span{display:block}
+#viewer figcaption label{display:inline-flex;align-items:center;min-height:35px;gap:6px;margin-top:6px;color:var(--ink);cursor:pointer}
+#viewer input[type=checkbox]{height:18px;width:18px;accent-color:var(--water)}
+#viewer figcaption label[hidden], [hidden]{display:none!important}
+#scene{max-width:100%}
+.chart{margin:30px 0 24px;background:var(--white);padding:clamp(16px,3.7vw,36px);border:2px solid #c7e2ed;border-radius:18px;font-variant-numeric:tabular-nums}
+.legend{display:flex;align-items:center;flex-wrap:wrap;gap:6px 22px;font-weight:850;color:var(--ink);font-size:16px;margin-bottom:20px}
+.legend span:first-child:before,.legend span:nth-child(2):before{display:inline-block;content:"";height:.8em;width:.8em;background:var(--water);margin-right:.5em;border-radius:3px}
+.legend span:nth-child(2):before{background:var(--sea)}
+.legend span:last-child{margin-left:auto;font-size:14px;color:var(--faint)}
+.race{display:grid;grid-template-columns:144px 1fr 110px;column-gap:20px;align-items:center;padding:14px 0;border-top:1px solid #d4e7ee}
+.race small,.race b{display:block}
+.which b,.verdict b{font-size:20px}
+.verdict{text-align:right}
+.which small,.verdict small{font-size:14px}
+.plot{margin-right:48px}
+.track{height:24px;display:flex;align-items:center;gap:7px}
+.track b{font-size:16px}
+.fill{height:17px;border-radius:0 5px 5px 0;background:var(--water);flex:none}
+.r1 .fill{background:var(--sea)}
+.chart p{margin:11px 0 0}
+.scroll{overflow:auto;max-height:620px;margin:18px 0 26px;scrollbar-color:var(--edge) transparent}
+table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums;color:var(--ink);font-size:16px;white-space:nowrap;text-align:right}
+td,th{padding:11px 13px;border-bottom:1px solid #cce1e9}
+td{font-weight:680}
+th{font-weight:900}
+th:first-child{text-align:left}
+tbody th{background:white;position:sticky;left:0}
+thead th{color:var(--ink);background:#d8edf5;position:sticky;top:0;z-index:1}
+thead th:first-child{left:0;z-index:2}
+tbody tr{background:white}
+tbody tr:nth-child(even),tbody tr:nth-child(even) th{background:#f4fafd}
+tbody tr:hover,tbody tr:hover th{background:#fff6da}
+caption{text-align:left;caption-side:bottom;padding:10px 0;white-space:normal;max-width:calc(100vw - 2*var(--gap))}
+details{border-top:1px solid var(--edge)}
+details:last-child{border-bottom:1px solid var(--edge)}
+details p{padding-bottom:14px}
+summary{font-weight:900;font-size:18px;color:var(--ink);cursor:pointer;min-height:48px;padding:15px 0}
+summary:hover{color:var(--sea)}
+summary::marker{color:var(--sea)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monospace;max-width:100%;color:var(--text)}
+.video{margin:26px 0 0}
+video{width:100%;border-radius:13px;background:var(--ink);aspect-ratio:32/9;display:block}
+.sides{display:grid;grid-template-columns:1fr 1fr;text-align:center;color:var(--ink);font-weight:900;gap:4px;margin:0 auto 8px;font-size:18px}
+.video .row{justify-content:space-between;margin-top:13px}
+#tick{font-variant-numeric:tabular-nums;font-weight:800}
+#steps{min-width:min(180px,100%);flex:1 1 160px;margin-inline:10px;accent-color:var(--sea);height:32px}
+#motion figcaption{margin-top:14px}
+#method{background:var(--swell)}
+footer{padding:30px 0}
+footer .row{justify-content:space-between}
+footer details{margin-top:22px}
+@media(max-width:800px){
+  .intro{grid-template-columns:1fr;gap:12px}
+  .intro p{max-width:62ch}
+  .race{grid-template-columns:120px 1fr 86px;column-gap:15px}
+  .wrap,.document{width:calc(100% - 2*var(--gap))}
+  #viewer{width:100%}
+  #viewer :is(.row,.rowtitle,figcaption){margin-inline:var(--gap)}
+  #plate{border-radius:0}
+  #plate:has(#split:focus-visible){outline-offset:-4px}
+  .group button{font-size:16px}
+}
+@media(max-width:620px){
+  body{font-size:16px}
+  .intro{padding:12px 0 22px}
+  .intro h1{font-size:clamp(40px,10vw,51px)}
+  header{padding:15px 0;gap:12px;flex-wrap:wrap}
+  .brand{font-size:27px}
+  .brand svg{width:32px;height:32px}
+  nav{font-size:15px;gap:15px;flex-wrap:wrap}
+  .rowtitle #sceneName{font-size:16px}
+  #viewer .rowtitle{margin-bottom:8px}
+  .flag{font-size:13px;top:6px;padding:5px 8px}
+  #leftLabel{left:6px}
+  #rightLabel{right:6px}
+  #knob{width:34px;height:34px}
+  .race{grid-template-columns:1fr 1fr;row-gap:7px}
+  .which b,.verdict b{font-size:18px}
+  .plot{grid-area:2/1/3/3}
+  .legend{font-size:15px;gap:8px 14px;margin-bottom:15px}
+  .legend span:last-child{width:100%}
+  .chart{padding:14px;margin-top:20px}
+  table,caption,.note,figcaption,small{font-size:14px}
+  td,th{padding:10px 9px}
+  button,select{font-size:15px;padding:8px 11px}
+  #steps{flex-basis:100%;margin:0;order:3}
+  .video .row{gap:6px}
+  .video{margin-inline:calc(-1 * var(--gap))}
+  .video :is(.row,figcaption){margin-inline:var(--gap)}
+  video{border-radius:0}
+  #viewer .row{display:grid;grid-template-columns:1fr auto}
+  #viewer .row>select{grid-column:1/-1;width:100%}
+  #viewer .group{gap:5px}
+  #viewer .row>.group button{padding:8px 10px;min-width:43px}
+  #toggle{max-width:165px}
+  #number{min-width:54px}
+}
+@media(max-width:370px){#viewer .row{grid-template-columns:1fr}#toggle{max-width:none}nav{font-size:14px;gap:10px}.rowtitle{gap:5px}}
+@media print{nav,button,select,input,video,#knob,footer,.video,.skip{display:none}#viewer .rowtitle{margin-top:0}.band{padding:20px 0}.chart,figure,table{break-inside:avoid}.scroll{max-height:none;overflow:visible}.fill{print-color-adjust:exact}table{font-size:11px}td,th{padding:5px}}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#speed">Skip to the timing results</a>
+<main>
+<section class="lagoon" id="compare" aria-label="Compare the players">
+  <header class="wrap">
+    <a class="brand" href="#top"><svg viewBox="0 0 50 44" aria-hidden="true"><path fill="#1d65ab" d="M26 1 5 30l21-4z"/><path fill="#0b736e" d="M29 9 45 30l-16-3z"/><path fill="#ffcf46" stroke="#103b52" stroke-width="2.7" d="M3 33q20 3 44-1l-6 7q-17 4-32 0Z"/></svg>Tom Tom</a>
+    <nav aria-label="Report contents"><a href="#speed">Speed</a><a href="#quality">Images</a><a href="#motion">Replay</a><a href="#mac">Mac</a><a href="#method">Test setup</a></nav>
+  </header>
+  <div class="intro wrap">
+    <h1>Unity and Three.js on Lane Cove</h1>
+    <div><p class="lead">{{verdict}}</p><p>Compare the same race at the same instant. Drag across the sails, shore and reflections before revealing the players.</p></div>
+  </div>
+  <figure id="viewer">
+    <div class="rowtitle">
+      <span aria-live="polite" id="sceneName"></span>
+      <div class="group">
+        <button id="prev" aria-label="Previous scene">←</button>
+        <span id="number"></span>
+        <button id="next" aria-label="Next scene">→</button>
+      </div>
+    </div>
+    <div id="plate">
+      <img id="rightShot" alt="Right view of the race" draggable="false">
+      <img id="leftShot" alt="Left view of the same race" draggable="false">
+      <span class="flag" id="leftLabel"></span><span class="flag" id="rightLabel"></span>
+      <span id="boundary"></span>
+      <span id="knob"><svg viewBox="0 0 32 20" width="29" aria-hidden="true"><path d="m10 4-6 6 6 6m12-12 6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
+      <input type="range" id="split" min="0" max="100" step="0.5" value="50" aria-label="Share of the image showing the left player">
+    </div>
+    <div class="row">
+      <select id="scene" aria-label="Choose a race and instant"></select>
+      <div class="group" role="group" aria-label="View controls">
+        <button id="onlyA" aria-pressed="false">A</button>
+        <button id="both" aria-pressed="true">Split</button>
+        <button id="onlyB" aria-pressed="false">B</button>
+      </div>
+      <button id="toggle" class="primary" aria-pressed="false">Reveal players</button>
+    </div>
+    <figcaption>
+      <div id="identity" aria-live="polite">The order is random for each scene. Use A or B to see a whole frame.</div>
+      <div id="viewScores" hidden></div>
+      <label id="presetChoice" hidden><input type="checkbox" id="preset"> Compare Unity’s two reflection presets in Full river</label>
+    </figcaption>
+    <noscript>Enable JavaScript in this local file to switch race views. All measurements are also in the tables below.</noscript>
+  </figure>
+</section>
+
+<section class="band document" id="speed">
+  <h2>Frame rate at the same resolution</h2>
+  <p class="lead">Each player drew every scene pixel at 720p and 1440p. The races used the same steering, starting positions and camera path.</p>
+  {{fixedBars}}
+  <p>Each race ran four times per player. A win needs a median paired gain of at least 5% and a higher frame rate in at least three pairs. If both medians reach 59.4 FPS, the 60 Hz limit can hide differences in rendering speed.</p>
+  <h3>Frame pacing</h3>
+  <p>A high average can hide a hitch. At 60 Hz a frame has about 16.7 ms. The p95 time is the gap that 95% of new game frames met or beat.</p>
+  {{fixedPace}}
+  <h3>Did other work affect the result?</h3>
+  <p>The Mac could get busy after a trial started. This follow-up check drops an entire pair if either run had a two-second sample with less than 10% idle CPU. That leaves fewer observations and cannot rule out competition for the GPU. The original results above include all valid trials.</p>
+  {{fixedActivity}}
+  <details><summary>Inspect the four pairs</summary>{{fixedPairs}}</details>
+  {{stressTest}}
+  <h3>Getting to the dock</h3>
+  <p>{{cost}}</p>
+  {{launch}}
+  <p>{{breakdown}}</p>
+  <p class="note">The browser opened a new session against a local production build each time. This measures the first usable dock and same-origin resources loaded by the start of sailing. Operating system caches can be warm. A slower network would change the wait.</p>
+</section>
+<section class="ice band" id="defaults">
+  <div class="document">
+    <h2>What the defaults deliver</h2>
+    <p class="lead">{{defaults}}</p>
+    <p>The window sizes stay the same here. Both games can choose how many pixels to draw. Read the frame rates alongside the pixel shares to see the trade-off.</p>
+    {{autoBars}}
+    {{pixels}}
+    <details><summary>Frame pacing, individual pairs and host activity</summary>{{autoPace}}{{autoPairs}}{{autoActivity}}</details>
+  </div>
+</section>
+<section class="band document" id="quality">
+  <h2>Sails, water and the shoreline</h2>
+  <p class="lead">{{visualSummary}}</p>
+  <p>We compared each 720p frame with a higher-resolution view from the same player. A smaller error means the two resolutions agree more closely. The two engines can still differ in colour, lighting, geometry and what detail they draw.</p>
+  {{scores}}
+  <p>{{scenes}} Reveal either player above to see the scores for that instant.</p>
+  <p><b>How to read the scores.</b> Lower image and motion errors are better. Structural similarity is best at 1. A contrast ratio near 1 means the edge strength is close to the larger image. Smoothing away detail can reduce error, so use <a href="#compare">the matched views</a> to judge the artwork.</p>
+  <details>
+    <summary>How the image scores work</summary>
+    <p>Ten views cover five instants in each race. For each view we averaged 2 × 2 blocks of a 2560 × 1440 image to form a 1280 × 720 reference. Luma uses the captured red, green and blue values with weights of 0.2126, 0.7152 and 0.0722. Root mean square error is in 8-bit luma levels. Strong edge error uses the strongest tenth of reference gradients in each region.</p>
+    <p>Structural similarity uses non-overlapping 8 × 8 blocks. The contrast ratio divides the root mean square gradient by the reference gradient. The centre sample covers 448 × 496 pixels from (448, 112), including the boat and water around it. We take the median over views.</p>
+    <p>For motion, we measure how the sampling error changes between adjacent original PNGs over 119 steps. The score is the median root mean square change. It includes real changes in detail between resolutions. It cannot isolate every source of flicker.</p>
+  </details>
+  <h3>Reading the sail numbers</h3>
+  <p>We ran {{ocrVersion}} across each unedited image and counted distinct four-digit matches to that race’s entry list. The last column tracks the player’s own number.</p>
+  {{sailNumbers}}
+  <p class="note">An exact match can be accidental. A sail may also be facing away, partly covered or off screen. This is a machine-reading check. No human preference or readability scores were collected.</p>
+</section>
+<section class="ice band" id="motion">
+  <div class="wrap">
+    <div class="document"><h2>Four seconds in Sprint</h2>
+      <p>The left and right views advance at the same 30 frames per second. Pause and step through the wake, rigging and reflected sail. This silent clip shows how the scene changes at matching instants.</p>
+    </div>
+    <figure class="video">
+      <div class="sides"><span>Three.js</span><span>Unity Web</span></div>
+      <video id="film" src="{{film}}" muted playsinline preload="metadata" controls
+        aria-label="Synchronised Sprint replay with Three.js on the left and Unity Web on the right"></video>
+      <div class="row">
+        <div class="group"><button id="rewind" aria-label="Previous replay frame">−1 frame</button><button id="forward" aria-label="Next replay frame">+1 frame</button></div>
+        <input type="range" id="steps" aria-label="Select a replay frame" min="0" max="119" value="0" step="1">
+        <span id="tick">Frame 1 of 120</span>
+      </div>
+      <figcaption>Each side is 1280 × 720. The four-second recording starts at simulation tick 1580. The measurements use lossless captures taken before video compression.</figcaption>
+    </figure>
+  </div>
+</section>
+<section class="band document" id="tune">
+  <h2>The cost of river reflections</h2>
+  <p>The Unity Web player defaults to Balanced. Its reflection texture is 42% of the scene width and height, or about 18% as many pixels. It keeps four-sample anti-aliasing, updates the reflection every frame and draws less detail on distant boats. Full reflections uses the scene dimensions and keeps more small fittings.</p>
+  {{tuneBars}}
+  <p>This comparison measures those settings together in the 21-boat race. To see what changes, choose a Full river view in the <a id="jumpFleet" href="#compare">image comparison</a> and select the reflection presets.</p>
+  <h3>How much of the picture changes?</h3>
+  <p>This check puts the two Unity presets side by side at exactly the same resolution. The last column counts the share of pixels that differ by more than ten luma levels out of 255. The threshold describes the size of a change. It does not predict whether you will notice it.</p>
+  {{sameSize}}
+  <details><summary>Preset timings and image checks</summary>{{tunePairs}}{{tunePace}}{{tuneActivity}}{{presetScores}}
+    <p>Each preset uses its own 1440p image as a reference. A lower error can coexist with a loss of detail, especially in distant reflections.</p>
+  </details>
+</section>
+<section class="band ice" id="mac">
+  <div class="document"><h2>Native Mac player</h2>
+    <p>The Apple silicon app renders with Metal and VSync. It uses the same race rules through JavaScriptCore, with its own Unity controls and HUD. These timings count camera callbacks inside the app. The Web comparisons use Chrome’s frame clock.</p>
+    {{mac}}
+    <p>The Mac build supports Sprint, Full river and Free sail. For audio, lessons, the ladder, replays or local two-player sailing, use Unity Web. Touch checks used a simulated phone viewport in Chrome.</p>
+  </div>
+</section>
+<section class="band" id="method">
+  <div class="document">
+    <h2>How the races were matched</h2>
+    <p class="lead">{{system}}</p>
+    <p>The first timed run started on {{dates}}. The test compared the Lane Cove production build with Unity {{version}} Web. Both use the same TypeScript race and camera code. Unity draws the 3D scene in C# and shares the browser interface and audio with the original player.</p>
+    <p>Trials ran one at a time, alternating the starting player in each pair. Every timing run used five seconds of warm-up and then 30 seconds of racing, except the separate GPU tests. A fresh browser ran at device pixel ratio 1. We checked the build, steering, simulation ticks, boat count, player position and new game frames.</p>
+    <p>The clock records gaps between browser animation callbacks that drew a new game frame. Display latency and input lag fall outside the test. The estimate of missed frames rounds each gap to the nearest 60 Hz interval and counts intervals above one.</p>
+    <h3>Host activity</h3>
+    <p>Every launch needed two consecutive three-second samples with at least 70% idle CPU, one-minute load no higher than the core count and Apple GPU use at most 20%. {{load}}</p>
+    <p>Other work could start after those checks. The four pairs describe a single machine and browser. Variations across drivers, displays, devices and thermal conditions remain open.</p>
+    <h3>Trial records</h3>
+    <details><summary>All 88 Web timing trials</summary>{{allTrials}}</details>
+    <details><summary>Separate GPU timings</summary>
+      <p>These browser timer queries can affect scheduling. On a tile-based GPU, the measured work can cross rendering boundaries. Use the frame delivery results above for speed comparisons.</p>
+      {{queries}}
+    </details>
+    <details><summary>Build and replay checksums</summary>
+      <p>The Web hashes cover complete build directories. The Mac hash covers the executable and signature resource list. Track hashes identify the exact recorded helms. The evidence archive contains the checks, frame samples, captures and timings.</p>
+      <pre>{{digests}}</pre>
+    </details>
+  </div>
+</section>
+</main>
+<footer class="document">
+  <div class="row"><b>Tom Tom on Lane Cove</b><a href="#top">Back to the comparison</a></div>
+  <details><summary>Font credits</summary><pre>{{copyright}}</pre></details>
+</footer>
+<script id="captures" type="application/json">{{frames}}</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const frames=JSON.parse(el("captures").textContent);
+const blindOrder=()=>Array.from(crypto.getRandomValues(new Uint8Array(frames.length)),n=>n%2);
+const orders=[blindOrder(),blindOrder()];
+let index=frames.findIndex(f=>f.id==="sprint"&&f.tick===1720);
+let visible=false, sides=[];
+const names={three:"Three.js",unity:"Unity Balanced",full:"Unity Full reflections"};
+const slider=el("split");
+const frameTime=tick=>(tick/60).toFixed(2).replace(/\.00$/,"")+" s";
+const description=f=>f.course+" · "+f.boats+" boats · "+frameTime(f.tick);
+frames.forEach((f,i)=>el("scene").add(new Option(f.course+" at "+frameTime(f.tick),String(i))));
+function setCut(position){
+  slider.value=position;
+  el("plate").style.setProperty("--cut",position+"%");
+  el("plate").classList.toggle("one",position===0||position===100);
+  el("leftLabel").hidden=position<18;
+  el("rightLabel").hidden=position>82;
+  el("onlyA").setAttribute("aria-pressed",String(position===100));
+  el("onlyB").setAttribute("aria-pressed",String(position===0));
+  el("both").setAttribute("aria-pressed",String(position!==0&&position!==100));
+  slider.setAttribute("aria-valuetext",position+"% A, "+(100-position)+"% B");
+}
+function nameSides(){
+  const [a,b]=sides.map(k=>names[k]);
+  el("leftLabel").textContent=visible?"A · "+a:"A";
+  el("rightLabel").textContent=visible?"B · "+b:"B";
+  el("toggle").textContent=visible?"Hide players":"Reveal players";
+  el("toggle").setAttribute("aria-pressed",String(visible));
+  el("identity").textContent=visible?"A shows "+a+". B shows "+b+".":
+    "The order is random for each scene. Use A or B to see a whole frame.";
+  el("viewScores").hidden=!visible;
+  el("viewScores").replaceChildren();
+  if(visible) sides.forEach((side,i)=>{
+    const score=frames[index].stats[side];
+    const span=document.createElement("span");
+    span.textContent=(i===0?"A":"B")+" · Edge error "+score.edge+" · Centre "+score.centre+
+      " · SSIM "+score.similarity+" · Sail matches "+score.hits;
+    el("viewScores").append(span);
+  });
+}
+function showScene(i){
+  index=(i+frames.length)%frames.length;
+  const f=frames[index];
+  el("presetChoice").hidden=f.id!=="fleet";
+  if(f.id!=="fleet")el("preset").checked=false;
+  const preset=el("preset").checked;
+  sides=preset?["full","unity"]:["three","unity"];
+  if(orders[Number(preset)][index])sides.reverse();
+  el("sceneName").textContent=description(f);
+  el("scene").value=String(index);
+  el("number").textContent=(index+1)+" / "+frames.length;
+  el("leftShot").src=f[sides[0]];
+  el("rightShot").src=f[sides[1]];
+  visible=false;
+  nameSides();
+  setCut(50);
+}
+el("prev").onclick=()=>showScene(index-1);
+el("next").onclick=()=>showScene(index+1);
+el("scene").onchange=e=>showScene(Number(e.target.value));
+el("toggle").onclick=()=>{visible=!visible;nameSides()};
+el("preset").onchange=()=>showScene(index);
+el("onlyA").onclick=()=>setCut(100);
+el("onlyB").onclick=()=>setCut(0);
+el("both").onclick=()=>setCut(50);
+slider.oninput=()=>setCut(Number(slider.value));
+el("jumpFleet").onclick=()=>{showScene(frames.findIndex(f=>f.id==="fleet" && f.tick===1720))};
+showScene(index);
+const video=el("film");
+const step=el("steps");
+const frameAt=t=>Math.max(0,Math.min(119,Math.floor(t*30+.000001)));
+function update(i){
+  step.value=String(i);
+  el("tick").textContent="Frame "+(i+1)+" of 120";
+}
+function seek(i){
+  video.pause();
+  const n=Math.max(0,Math.min(119,i));
+  video.currentTime=(n+.25)/30;
+  update(n);
+}
+el("rewind").onclick=()=>seek(Number(step.value)-1);
+el("forward").onclick=()=>seek(Number(step.value)+1);
+step.oninput=()=>seek(Number(step.value));
+video.ontimeupdate=()=>update(frameAt(video.currentTime));
+video.onseeked=()=>update(frameAt(video.currentTime));
+if("requestVideoFrameCallback" in video){
+  function onFrame(_,info){
+    if(!video.paused)update(frameAt(info.mediaTime));
+    video.requestVideoFrameCallback(onFrame);
+  }
+  video.requestVideoFrameCallback(onFrame);
+}
+</script>
+</body>
+</html>
