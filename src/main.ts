@@ -45,6 +45,7 @@ import { wreckOrigin, wreckView } from "./render/wreck";
 import { smoothstep } from "./render/sabot/dims";
 import { loadSeason, recordSeason, showTimeSheet } from "./timesheet";
 import { createSpray } from "./render/spray";
+import { BLUR_KEY, blurChoice, shutterTravel } from "./render/motion-blur";
 import { createWindArrows } from "./render/wind-arrows";
 import { createGulls } from "./render/gulls";
 import { createFish } from "./render/fish";
@@ -867,6 +868,20 @@ world.environment.ready.then((data) => {
   windArrows.setLand(onBank);
 }, () => {});
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const blurButton = document.querySelector<HTMLButtonElement>("#blur-toggle")!;
+let blurOn = blurChoice(saved(BLUR_KEY), quality, navigator.maxTouchPoints);
+function labelBlur() {
+  blurButton.disabled = reducedMotion.matches;
+  blurButton.setAttribute("aria-pressed", String(blurOn && !reducedMotion.matches));
+  blurButton.textContent = reducedMotion.matches ? "Motion blur off (reduced motion)" : blurOn ? "Motion blur on" : "Motion blur off";
+}
+labelBlur();
+reducedMotion.addEventListener("change", labelBlur);
+blurButton.addEventListener("click", () => {
+  blurOn = !blurOn;
+  save(BLUR_KEY, blurOn ? "1" : "0");
+  labelBlur();
+});
 // With reduced motion a wreck is shown as it ends, not thrown about; its crew are posed to match.
 showWrecksStill(reducedMotion.matches);
 reducedMotion.addEventListener("change", () => showWrecksStill(reducedMotion.matches));
@@ -1140,6 +1155,8 @@ function frame(now: number) {
   fish.update(sceneTime, shown.boat, !preview && !debugCam && !reducedMotion.matches && environmentReady,
     (x, z) => !onBank(x, z) && !onBank(x + 3, z) && !onBank(x - 3, z) && !onBank(x, z + 3) && !onBank(x, z - 3), impacts, water.heightAt);
   const waterFrame: WaterFrame = {
+    shutter: shutterTravel(shown.boat.speed, blurOn && !preview && !debugCam && !overhead && heading === undefined &&
+      wreckAt === null && !shown.boat.recover && !shown.boat.finished && shown.mode === "sailing" && !shown.countdown, reducedMotion.matches),
     impacts,
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.voyage?.sea.speed ?? shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,

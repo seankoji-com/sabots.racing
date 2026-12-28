@@ -369,6 +369,10 @@ export function legText(boat: Boat) {
  */
 export function spinHud(state: RaceState) {
   windClock?.spin(state.boat);
+  // Confirm steering on the same frame as the tiller, including a quick tap between HUD refreshes.
+  const rudder = byId("rudder-mark");
+  const left = Math.round(500 + state.boat.steer * 460) / 10 + "%";
+  if (rudder.style.left !== left) rudder.style.left = left;
 }
 
 export function syncHud(
@@ -412,7 +416,6 @@ export function syncHud(
   const windDescription = "Wind from " + compassPoint(boat.from) + " " + bearingText(boat.from)
     + " · " + Math.round(boat.wind) + " kn · " + pointOfSail(difference(boat.heading, boat.from));
   setText(byId("tack"), (boat.tack === "port" ? "Port" : "Starboard") + " tack");
-  byId("rudder-mark").style.left = (50 + boat.steer * 46).toFixed(1) + "%";
   document.body.classList.toggle("auto-balance", !!state.assistance);
   document.body.classList.toggle("crew-trim", state.assistance === "fun");
   // Through a gybe the sheet is held in for the boom, not trimmed for speed: the gold band and the words say so.

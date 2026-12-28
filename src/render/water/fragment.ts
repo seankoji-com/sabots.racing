@@ -23,6 +23,7 @@ export const waterFragment = /* glsl */ `
     uniform float skySize;
   #endif
   uniform sampler2D rippleMap;
+  uniform vec2 shutterOffset;
   uniform sampler2D foamMap;
   #ifdef RIVER_MIRROR
     uniform sampler2D riverMap;
@@ -206,7 +207,16 @@ export const waterFragment = /* glsl */ `
     rippled += ripples(p - 3.1, normalize(wind - 1.1 * crosswind), 24.0, 1.7) * mix(.023, .064, smoothstep(12.0, 38.0, distanceToEye));
     // The short ones, until they are too small to tell apart, and the smallest, that crinkle the waves beside the boat.
     if (distanceToEye < 95.0) {
-      rippled += ripplesNear(p, stepX, stepY, normalize(wind - .29 * crosswind), 2.22, .46) * .081 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
+      vec2 shortWind = normalize(wind - .29 * crosswind);
+      vec2 shortWave = ripplesNear(p, stepX, stepY, shortWind, 2.22, .46);
+      // Integrate the near water along the boat's travel. No screen copy or extra draw,
+      // and the two outer samples are skipped entirely with the shutter closed.
+      if (distanceToEye < 17.0 && dot(shutterOffset, shutterOffset) > 0.0) {
+        vec2 ends = ripplesNear(p - shutterOffset, stepX, stepY, shortWind, 2.22, .46)
+                  + ripplesNear(p + shutterOffset, stepX, stepY, shortWind, 2.22, .46);
+        shortWave = mix(shortWave, .5 * ends, .62 * (1.0 - smoothstep(6.0, 17.0, distanceToEye)));
+      }
+      rippled += shortWave * .081 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
       #ifdef HIGH_QUALITY
         if (distanceToEye < 28.0) rippled += ripplesNear(p + 1.7, stepX, stepY, normalize(wind - .96 * crosswind), .87, .265) * .082 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
       #endif

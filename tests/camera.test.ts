@@ -206,6 +206,17 @@ describe("glancing round with Q and E", () => {
     expect(spring.x).toBeCloseTo(370, 2);
   });
 
+  it("keeps widening on a fast reach and ignores gusts at rest", () => {
+    const lens = (speed: number, gust = 1) => {
+      const view = new ChaseCamera(16 / 9);
+      view.update({ ...makeBoat(), speed }, 0, [], 0, { gust });
+      return view.camera.fov;
+    };
+    expect(lens(2.65)).toBeGreaterThan(lens(2.25));
+    expect(lens(0, 1.5)).toBe(lens(0));
+    expect(lens(4, 1.5)).toBeLessThanOrEqual(65);
+  });
+
   it("draws in and widens as she powers up, leans with her, and holds still for reduced motion", () => {
     const boat = { ...makeBoat(), heading: 85 };
     function framed(speed: number, heel: number, calm: boolean) {

@@ -62,7 +62,7 @@ export class ChaseCamera {
   private readonly glanced = new Spring(11);
   private readonly followX = new Spring(14);
   private readonly followZ = new Spring(14);
-  private readonly power = new Spring(1.8);
+  private readonly power = new Spring(2.5);
   private readonly lean = new Spring(3.2);
   private readonly bob = new Spring(3.5);
   private readonly beside = new Spring(2.8);
@@ -127,10 +127,12 @@ export class ChaseCamera {
     this.target.set(to(this.followX, this.target.x), 0, to(this.followZ, this.target.z));
 
     // How hard she is sailing: way on, and a gust in the sail.
+    // Leave room for the last knot on a fast reach. A gust can't zoom a stationary boat.
+    const wayOn = clamp((boat.speed - 0.65) / 2.05, 0, 1);
     const pressing = boat.finished || boat.recover > 0 ? 0
-      : clamp((boat.speed - 0.8) / 1.4 + clamp(((ride.gust ?? 1) - 1) * 1.5, -0.2, 0.3), 0, 1);
+      : clamp(wayOn * (1 + clamp((ride.gust ?? 1) - 1, -0.18, 0.18)), 0, 1);
     const power = calm ? this.power.snap(0) : to(this.power, pressing);
-    const fov = FOV + 6 * power;
+    const fov = FOV + 7 * power;
     if (Math.abs(this.camera.fov - fov) > 0.005) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();

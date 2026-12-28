@@ -2,6 +2,24 @@
 import { expect, test } from "@playwright/test";
 import { startRiver } from "./start";
 
+test("reduced motion suspends blur without losing the sailor's choice", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/?quality=low");
+  await startRiver(page);
+  await page.keyboard.press("Escape");
+  const button = page.locator("#blur-toggle");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+});
+
 test("the picture turns Sharp where there is time for it, Smooth again where there is not, and is left alone once chosen", async ({ page }, info) => {
   // The clock is the test's, so frames come on time or late however busy this machine is. The graphics card's own time
   // would still be the machine's, so the page is told it cannot be had.

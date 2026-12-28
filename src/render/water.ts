@@ -35,6 +35,7 @@ export interface SurfaceImpact {
 }
 
 export interface WaterFrame {
+  shutter?: number;
   voyage?: Voyage;
   waveScale?: number;
   /** Seconds since page load; continuous, not reset by restarts. */
@@ -149,6 +150,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     shoreRange: { value: 48 },
     bankReflection: { value: new Color(0x2c3b27) },
     rippleMap: { value: ripple },
+    shutterOffset: { value: new Vector2() },
     foamMap: { value: foam },
     wakeMap: { value: wake.texture },
     wakeOrigin: { value: wake.origin },
@@ -333,6 +335,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     update(frame) {
       const { time, camera, wind } = frame;
       uniforms.time.value = time;
+      const travel = frame.shutter ?? 0;
+      const heading = travel ? frame.boats[0].heading * Math.PI / 180 : 0;
+      uniforms.shutterOffset.value.set(travel * Math.sin(heading), -travel * Math.cos(heading));
       pass = frame.pass ?? null;
       ferryWash.update(pass ? frame.voyage?.vessels : undefined, frame.boats[0], time);
       if (pass) {
