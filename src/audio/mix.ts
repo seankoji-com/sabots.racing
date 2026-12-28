@@ -48,7 +48,7 @@ function chance(seed: number) {
 export function snapshot(race: RaceState) {
   const b = race.boat;
   return {
-    tick: race.tick, countdown: race.countdown, log: race.log.length,
+    tick: race.tick, countdown: race.countdown, log: (race.logStart ?? 0) + race.log.length,
     sheet: b.sheet, boomSide: Math.sign(b.boom), trim: b.trimState,
     board: b.boardRaised, luffTicks: 0, recovering: b.recover > 0, steerAnchor: b.steer,
     rivalFinishes: race.rivals.map(r => r.finished), sheetTravel: 0, ropeRun: 0, slapPhase: 0,
@@ -84,7 +84,7 @@ export function gustComing(race: RaceState) {
  */
 export function mixRace(
   race: RaceState, prev: Snapshot, positions: readonly RivalPosition[], sternPan = 0, windPan = 0,
-  traffic: RivalPosition | null = null, rowers: readonly Rowers[] = [],
+  traffic: RivalPosition | null = null, rowers: readonly Rowers[] = [], starboardPan = 1, docked = false,
 ) {
   const b = race.boat;
   const next = snapshot(race);
@@ -98,7 +98,7 @@ export function mixRace(
   const angle = radians(b.heading - b.from);
   const apparent = Math.hypot(trueWind + b.speed * Math.cos(angle), b.speed * Math.sin(angle));
   const wind = unit(apparent / 7.5);
-  const sailing = race.mode === "sailing" && !b.finished && b.recover <= 0;
+  const sailing = !docked && race.mode === "sailing" && !b.finished && b.recover <= 0;
   const speed = sailing ? unit(b.speed / 2.6) : 0;
   const luff = sailing ? flutter(b) : 0;
   const sheetDelta = sailing && !prev.recovering ? b.sheet - prev.sheet : 0;
@@ -118,7 +118,7 @@ export function mixRace(
   // Announcements retain the exact tick even when a frame spans several steps.
   let heardGybe = false;
   const hitRowerTicks = new Map<number, number>();
-  for (let i = prev.log; i < race.log.length; i++) {
+  for (let i = Math.max(0, prev.log - (race.logStart ?? 0)); i < race.log.length; i++) {
     const entry = race.log[i];
     const { signal, tick } = entry;
     if (signal === "gybe" || signal === "crash-gybe") {
@@ -207,34 +207,57 @@ export function mixRace(
   // Integrate a wave encounter rate. A stationary hull still rocks.
   const wave = Math.sin(race.tick * 0.013 + Math.sin(race.tick * 0.027));
   next.slapPhase = prev.slapPhase + dt * (0.46 + speed * 1.65) * (1 + 0.27 * wave);
+  // Water piles up on the low rail, which changes ears when looking astern.
+  const lowRail = Math.max(-1, Math.min(1, b.heel / 25)) * starboardPan;
   if (next.slapPhase >= 1) {
     next.slapPhase %= 1;
-    if (!next.recovering) cue("hull-slap", (0.2 + speed * 0.8) * (0.8 + wave * 0.2));
+    if (!next.recovering) {
+      const side = chance(race.tick) * 2 - 1;
+      cue("hull-slap", (0.32 + speed * 0.68) * (0.8 + wave * 0.2), race.tick, 0.55 * side + 0.45 * lowRail);
+    }
   }
   // A powerboat is heard well before it is close: loud alongside, a murmur at the far end of its pass.
   const motor = race.pass && traffic && race.mode === "sailing" ? MOTORS[race.pass.kind] : null;
+  const sea = race.voyage?.sea;
+  const seaNoise = sea ? .045 * Math.min(1, sea.fetch / 1800) + .09 * sea.swell : 0;
+  const revs = race.pass?.service ? unit(race.pass.speed / 8) : 1;
+  // Project the motor's velocity toward the sailor for a pitch drop as it passes.
+  let closing = 0;
+  if (pass) {
+    const dx = b.x - pass.x, dz = b.z - pass.z;
+    const dir = unitHeading(pass.heading);
+    closing = pass.speed * (dx * dir.x + dz * dir.z) / Math.max(1, Math.hypot(dx, dz));
+  }
   const levels = {
     wind: 0.045 + 0.38 * wind * wind, wash: 0.48 * speed ** 1.45 + (race.assistance ? 0.09 * unit(Math.abs(b.trimPitch ?? 0) / 8) : 0),
-    wake: speed * 0.32 + (next.recovering ? 0.62 : 0), lap: 0.13,
+    wake: speed * 0.32 + (next.recovering ? 0.62 : 0), lap: 0.14 + seaNoise,
+    ripples: 0.16 + 0.13 * speed + (next.recovering ? 0.25 : 0),
     luff: 0.58 * luff, rope: 0.30 * next.ropeRun,
     creak: sailing ? 0.40 * unit((b.sheetLoad - 0.55) / 0.24) : 0,
     // A rudder held hard over at speed drags and hums.
     hum: sailing ? 0.22 * unit((Math.abs(b.steer) - 0.6) / 0.4) * unit((b.speed - 1.3) / 0.8) : 0,
     // The rush of a stronger breeze, heard from upwind just before it arrives.
     gust: sailing ? 0.3 * unit(gustComing(race) * 5) : 0,
-    motor: motor && traffic ? motor.level / (1 + (traffic.distance / 30) ** 2) : 0,
+    motor: motor && traffic ? motor.level * (.35 + .65 * revs) / (1 + (traffic.distance / (pass?.service === "F1" ? 65 : 30)) ** 2) : 0,
   };
-  const rivals = race.rivals.map((rival, i) => {
+  // The dock previews a boat from the race, sometimes still at speed or capsized.
+  // Keep only the breeze and water here, independent of that frozen state.
+  if (docked) {
+    cues.length = 0;
+    Object.assign(levels, { wind: 0.11, lap: 0.21, ripples: 0.28, wake: 0, wash: 0, motor: 0, rope: 0 });
+  }
+  const rivals = docked ? [] : race.rivals.map((rival, i) => {
     const { pan, distance } = positions[i];
     const attenuation = race.mode === "sailing" && !rival.finished && !b.finished ? 0.35 / (1 + (distance / 7) ** 2) : 0;
     return { pan, distance, wash: 0.48 * unit(rival.speed / 2.6) * attenuation, luff: 0.58 * flutter(rival) * attenuation };
   });
   return {
-    next, cues, levels, rivals, sternPan, windPan: Math.max(-1, Math.min(1, windPan)) * 0.75,
-    windHz: 310 + 1850 * wind * wind, washHz: 1250 + speed * 2400,
+    next, cues, levels, rivals, sternPan, lowRail, windPan: Math.max(-1, Math.min(1, windPan)) * 0.75,
+    windHz: docked ? 740 : 310 + 1850 * wind * wind, washHz: 1250 + speed * 2400,
     flutterHz: 6 + luff * 3 + wind * 3, clothHz: 650 + 1100 * luff,
     creakHz: 195 + 170 * b.sheetLoad, wakeHz: next.recovering ? 370 : 175 + speed * 150,
-    motorHz: motor?.hz ?? MOTORS.Speedboat.hz, motorPan: motor && traffic ? Math.max(-1, Math.min(1, traffic.pan)) * 0.85 : 0,
+    motorHz: (pass?.service === "F1" ? 40 : motor?.hz ?? MOTORS.Speedboat.hz) * (.72 + .28 * revs) * 343 / (343 - closing),
+    motorPan: motor && traffic ? Math.max(-1, Math.min(1, traffic.pan)) * 0.85 : 0,
   };
 }
 export type Mix = ReturnType<typeof mixRace>;

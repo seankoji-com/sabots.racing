@@ -88,12 +88,39 @@
     <button class="round" id="settings" aria-label="Settings"><svg><use href="#gear"/></svg></button>
   </div>
   <dialog id="outing" aria-labelledby="outing-title">
-    <h2 id="outing-title">Free sail</h2>
-    <p>Pick a breeze. Sail through the yellow gates, find four orange buoys in any order or ride the ferry wash. Pause to go home.</p>
-    <button data-wind="5">Light · 5 kn</button>
-    <button data-wind="9" autofocus>Steady · 9 kn</button>
-    <button data-wind="14">Fresh · 14 kn</button>
-    <button id="outing-back">Back</button>
+    <div class="outing-head"><span>Free sail</span><button id="outing-back">Back</button></div>
+    <h2 id="outing-title">Sydney Harbour</h2>
+    <p>Cast off from Lane Cove Sailing Club. Explore the river and bays or sail all the way to the Heads.</p>
+    <div class="harbour-preview">
+      <canvas aria-label="Sydney Harbour from the club to the Heads, north up" role="img"></canvas>
+      <a class="chart-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+      <div id="chart-status" role="status">Loading the harbour chart…</div>
+    </div>
+    <fieldset class="breezes">
+      <legend>Wind direction</legend>
+    </fieldset>
+    <fieldset class="pressures">
+      <legend>Pick a breeze to set sail</legend>
+      <button data-wind="5" disabled><span>Light</span>5 kn</button>
+      <button data-wind="9" disabled><span>Moderate</span>9 kn</button>
+      <button data-wind="14" disabled><span>Fresh</span>14 kn</button>
+    </fieldset>
+    <small>Pause to check your chart. Watch for ferries on the dotted lines.</small>
+  </dialog>
+  <dialog id="harbour-map" aria-labelledby="harbour-title">
+    <header><div><h2 id="harbour-title">Harbour chart</h2><output></output></div>
+      <button class="primary" data-map="close" autofocus>Done</button></header>
+    <canvas role="img" aria-label="North-up chart of Sydney Harbour. The white arrow marks your boat. Drag to pan."></canvas>
+    <div class="chart-legend">
+      <span>Your track</span><span>Ferry lanes</span><span>Harbour limit</span><span>Ferries</span>
+    </div>
+    <div class="chart-controls">
+      <button data-map="overview">Whole harbour</button>
+      <button data-map="boat">My boat</button>
+      <button data-map="out" aria-label="Zoom out">−</button>
+      <button data-map="in" aria-label="Zoom in">+</button>
+    </div>
+    <small>Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · For play only</small>
   </dialog>
   <dialog id="briefing" aria-labelledby="brief-title">
     <div id="chart"></div>
@@ -159,6 +186,16 @@
     </div>
     <div class="actions"><button id="resume" class="primary" autofocus>Done</button><button id="skills">River ladder</button><button id="course-map">Course map</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
   </dialog>
+  <dialog id="end-voyage" aria-labelledby="voyage-title" aria-describedby="voyage-progress">
+    <form method="dialog">
+      <h2 id="voyage-title">End this sail?</h2>
+      <p id="voyage-progress"></p>
+      <div class="dialog-actions">
+        <button value="keep" class="primary" autofocus>Keep sailing</button>
+        <button value="end">Start over</button>
+      </div>
+    </form>
+  </dialog>
   <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
   <svg id="sail-guide" class="hud" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
     <g id="trim-action">
@@ -191,7 +228,7 @@
   <div id="protest" class="hud" aria-hidden="true" hidden><svg viewBox="0 0 24 20" aria-hidden="true">
     <path d="m2 2 8 4m12-4-8 4M6 17q6-6 12 0" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
     <path d="M5 6h4v4H5zm10 0h4v4h-4z" fill="currentColor"/></svg><span id="protest-text">Oi!</span></div>
-  <div id="guide" aria-hidden="true"></div>
+  <div id="guide" class="hud" aria-hidden="true"></div>
   <div id="countdown" class="hud" aria-hidden="true" hidden></div>
   <div id="bearing" class="hud card">Steer</div>
   <div id="message" role="status" class="hud card" hidden></div>
@@ -245,6 +282,8 @@
     aria-label="Tiller. Drag it left to turn right, right to turn left. Let go to centre the rudder.">
     <svg viewBox="-92 -100 184 108" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
       <path class="tiller-track" d="M-57.8 -68.9A90 90 0 0 1 57.8 -68.9"/>
+      <path class="tiller-push" data-side="left" d="M-57.8 -68.9A90 90 0 0 1 -26.3 -86.1"/>
+      <path class="tiller-push" data-side="right" d="M26.3 -86.1A90 90 0 0 1 57.8 -68.9"/>
       <line class="tiller-mid" x1="0" y1="-97" x2="0" y2="-83"/>
       <g class="tiller-ghost" style="display:none"><circle cy="-90" r="13"/></g>
       <g class="tiller-arm"><line x1="0" y1="4" x2="0" y2="-90"/><circle class="tiller-grip" cy="-90" r="14"/></g>
@@ -304,7 +343,7 @@
     <button id="review-map" type="button" aria-pressed="false" aria-label="Course map. Select to make it bigger" hidden><canvas id="review-map-canvas" aria-hidden="true"></canvas></button>
     <details open id="review-notes" class="card"><summary>Key moments</summary><ol id="moments"></ol></details>
     <div id="review-playback" class="card">
-      <div class="review-row"><strong>Race replay</strong><output id="review-time"></output></div>
+      <div class="review-row"><button id="review-results" type="button">Back to results</button><output id="review-time"></output></div>
       <div class="review-track"><input id="scrub" aria-label="Replay position" type="range" min="0" step="1"><div id="markers" aria-hidden="true"></div></div>
       <div class="review-row"><button id="play" type="button">Pause</button>
         <label>Speed <select id="review-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>

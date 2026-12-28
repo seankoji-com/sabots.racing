@@ -1,8 +1,8 @@
 # Tom Tom
 
-Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks and home through a finish line of its own. Pick one, two or three laps in the briefing; two is the default. Full river goes round the top, reach and bottom marks, then sails a clockwise upriver loop round the south, upriver and north marks back to the top mark, before the leg home. It takes about six to seven minutes. The whole club fleet races it, 20 rival Sabots starting in three rows, and a speedboat, a cruiser and the RiverCat ferry all cross it. River laps sails two laps of the top, reach, bottom and wing marks, as Full river did before, and keeps its saved best time, ghost and stars. Club races sail the same laps. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys. A green chevron with its distance hangs over the line or buoy you are sailing for.
+Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks and home through a finish line of its own. Pick one, two or three laps in the briefing; two is the default. Full river goes round the top, reach and bottom marks, then sails a clockwise upriver loop round the south, upriver and north marks back to the top mark, before the leg home. It takes about six to seven minutes. The whole club fleet races it, 20 rival Sabots starting in three rows, and a speedboat, a cruiser and the RiverCat ferry all cross it. River laps sails two laps of the top, reach, bottom and wing marks, as Full river did before, and keeps its saved best time, ghost and stars. Club races sail the same laps. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys. A green chevron with its distance hangs over the line or buoy you are sailing for. Close to a buoy, "Pass here" marks the side to pass it on. Miss one and the game says so and shows the way back.
 
-Keep clear of the powerboats. A powerboat sounds its horn when a Sabot is in its path ahead: the speedboat beeps twice, the cruiser gives a blast on its air horn and the RiverCat a long, deep one. The rowing crews just shout "Hey!". A collision throws the crew into the water and ends the race for any Sabot it hits, including your rivals. The crew swim back and sit on the upturned hull, and the wreck stays in the way, so steer around it. In free sailing the boatshed lends you a new boat.
+Keep clear of the powerboats. When a Sabot is in its path, the speedboat beeps twice, the cruiser gives a blast on its air horn and the RiverCat sounds a long, deep note. The rowing crews shout "Hey!". A collision throws the crew into the water and ends the race for any Sabot it hits, including your rivals. The crew swim back and sit on the upturned hull, and the wreck stays in the way, so steer around it. In Free sail, the crew rights your boat at the scene once the ferry has passed.
 
 If you see **MARK HIT!**, go back and round the numbered buoy again. Keep it on your right. The reminder clears when the turn counts.
 
@@ -54,7 +54,7 @@ Select **Change boat** on the start screen to try the club’s Sabots. Pick one 
 Choose a difficulty on the home screen. You can change it in the race briefing or while paused.
 
 - **Easy** (2-up) lets you steer with the tiller while your crew trims the sail.
-- **Normal** (1-up) gives you the tiller and mainsheet in steady wind.
+- **Normal** (1-up) gives you the tiller and mainsheet. Race wind is steady. In Free sail the wind varies with the shoreline on every difficulty.
 - **Hard** (1-up) adds small wind shifts and moving patches of stronger and lighter wind. Watch the white trails to spot gusts and lulls.
 
 In races and free sailing, the boat balances automatically and adjusts the centreboard. Release the steering keys to straighten the rudder. On Normal and Hard, sheet in before you gybe. If the sheet is still out when the boom swings across, it is a crash gybe and knocks the boat. The coach warns you when you are running dead downwind with the sheet out. On Easy your crew handles the sheet, so you can't crash-gybe.
@@ -81,7 +81,13 @@ Keep the sheet marker in the gold band to fill the sail. The red part of the win
 
 **River ladder** has six short games. Read the goal before you press **Set sail**. You can also start a club series straight from the dock. Each sailor has a separate scorebook in this browser. Choose a sailor in the clubhouse before racing. Finish three series in the same boat for a season cup.
 
-**Free sail** lets you choose a breeze and explore without a clock. Find four buoys in any order, cross the wash and catch gusts on Hard. For a local race with a friend, choose the two-player game. Share a keyboard, use controllers or take turns against a ghost.
+**Free sail** starts just off Lane Cove Sailing Club. Choose a nor'easter, southerly or westerly at 5, 9 or 14 knots. Follow the river around Greenwich, sail under the Harbour Bridge and past the Opera House, then look for the red and white lighthouse on South Head. The line between the Heads is the seaward limit. You can turn back, explore the bays or head upriver at any time.
+
+Allow a few hours for a return trip. You sail the whole distance at normal speed. Headlands shelter you from the breeze and swell rolls in through the Heads. Give the ferries room to turn and watch for their wash after they pass. If you capsize, you recover where you fell in.
+
+Pause and choose **Harbour chart** to see your track, ferry lanes and the harbour limit. Drag to pan, use the zoom buttons or press **My boat** to centre the chart. The boat stays put while you look around. **R** asks before starting over at the club. Leaving Free sail or reloading the page ends the trip. The chart, weather and traffic are for play only.
+
+For a local race with a friend, choose the two-player game. Share a keyboard, use controllers or take turns against a ghost.
 
 With an Xbox controller, steer with the left stick, pull RT to sheet in or LT to ease, and use the right stick in balance lessons. Press Menu for button assignments, stick sensitivity and vibration.
 
@@ -103,6 +109,7 @@ Press O, or the view button, to watch a lesson from above (heading and wind) or 
 | Steer | ← → | Helm pads |
 | Centre the rudder | Space or C | Centre |
 | Sheet in / ease | ↑ / ↓ | Sheet in / Ease |
+| Look to port or starboard | Hold Q or E, or both for astern | Swipe left or right on the water and hold |
 | Move your weight (balance drills) | W A S D | Fwd / Port / Stbd / Aft |
 | Raise or lower the centreboard (drills) | B | Board |
 | Turn the wind / change its strength (wind lab) | Q E / Z X | Wind ⟲ ⟳ / Lighter, Stronger |
@@ -130,6 +137,7 @@ The plan, milestones and decisions are in [docs/PLAN.md](docs/PLAN.md).
 ```sh
 npm run build          # type check and production build
 npx vitest run         # sim parity, rules, sound mixer, camera, boat parts
+HARBOUR_ALL_WINDS=1 npx vitest run tests/harbour-passage.test.ts   # sail to the Heads and home in all nine wind presets
 npx playwright test    # replays a recorded race in Chrome at high and low quality
 FPS=1 npx playwright test tests/e2e/fps.spec.ts   # frame-rate sample (add DPR=2 for Retina)
 ```

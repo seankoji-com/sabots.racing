@@ -3,6 +3,7 @@
 // heading looks slightly toward the next race target, as the prototype's did.
 import { PerspectiveCamera, Vector3 } from "three";
 import { courseHeading, markPoint, raceTarget, type Boat } from "../sim/boat";
+import type { Voyage } from "../harbour/voyage";
 import { bearingTo, clamp, difference, radians, unit, wrap } from "../sim/math";
 import { heelFor, toWorld, yawFor } from "./frame";
 import { Spring } from "./spring";
@@ -34,6 +35,7 @@ const MAX_LEAN = 4.5;
 
 /** What the camera feels besides the boat: all optional, so a bare `update(boat, dt)` is a plain chase. */
 export interface Ride {
+  harbour?: Voyage;
   /** Height of the water under the boat, metres, to breathe with. */
   heave?: number;
   /** The breeze on the boat against the race's own: above 1 in a gust. */
@@ -49,9 +51,11 @@ export interface Ride {
 export class ChaseCamera {
   readonly camera: PerspectiveCamera;
   heading = 96;
-  /** Degrees the view is turned from ahead, in [−180, 180), easing toward where the held Q and E keys look. */
+  /** Degrees the view is turned from ahead, in [−180, 180), easing toward where the held Q and E keys or a swipe look. */
   viewOffset = 0;
   private readonly glancing = new Set<"q" | "e">();
+  /** Where a finger swiped across the water looks, in degrees from ahead (src/swipe-glance.ts). */
+  swiped = 0;
   /** Current extra height used to see over a rival between the camera and Tom Tom. */
   lift = 0;
   private readonly chase = new Spring(4.2);
@@ -64,6 +68,7 @@ export class ChaseCamera {
   private readonly beside = new Spring(2.8);
   private readonly tight = new Spring(8);
   private readonly lifted = new Spring(4);
+  private readonly tucked = new Spring(10);
   private snapping = true;
   private readonly target = new Vector3();
   private readonly look = new Vector3();
@@ -78,14 +83,15 @@ export class ChaseCamera {
     else this.glancing.delete(key);
   }
 
-  /** Where the held keys point the view, in degrees from ahead. */
+  /** Where the held keys, or else the swiping finger, point the view, in degrees from ahead. */
   get glanceTarget() {
     const port = this.glancing.has("q"), starboard = this.glancing.has("e");
-    return port && starboard ? 180 : port ? -90 : starboard ? 90 : 0;
+    return port && starboard ? 180 : port ? -90 : starboard ? 90 : this.swiped;
   }
 
   reset(boat: Boat) {
     this.viewOffset = 0;
+    this.swiped = 0;
     this.glancing.clear();
     this.glanced.snap(0);
     this.snapping = true;
@@ -98,7 +104,7 @@ export class ChaseCamera {
     const to = (spring: Spring, goal: number) => snap ? spring.snap(goal) : spring.step(goal, dt);
     const calm = !!ride.calm;
 
-    const goal = boat.finished ? null : raceTarget(boat);
+    const goal = boat.finished || ride.harbour ? null : raceTarget(boat);
     const bias = goal ? clamp(difference(bearingTo(boat.x, boat.z, goal), boat.heading), -7, 7) : 0;
     // The rudder says which way she is about to go, so the view starts round with it.
     const lead = calm ? 0 : boat.steer * 9 * clamp(boat.speed / 1.4, 0, 1);
@@ -165,6 +171,14 @@ export class ChaseCamera {
     const aim = LOOK_UP + close * (1.15 - 0.5 * this.lift);
     this.look.set(this.target.x - Math.sin(yaw) * LOOK_AHEAD + sideX, aim + bob * 0.5,
       this.target.z - Math.cos(yaw) * LOOK_AHEAD + sideZ);
+    if (ride.harbour) {
+      const lens = this.camera.position, look = this.look;
+      const dx = lens.x - boat.x, dz = lens.z + boat.z;
+      const pull = to(this.tucked, coastAvoidance(ride.harbour, boat, dx, dz));
+      lens.set(lens.x - dx * pull, lens.y + 2.4 * pull, lens.z - dz * pull);
+      // Close in and high up, the point ahead of her would push the hull out of the bottom of the picture.
+      look.set(look.x + (boat.x - look.x) * pull, look.y, look.z - (boat.z + look.z) * pull);
+    } else this.tucked.snap(0);
     // The overhead view turns the camera's up; the chase view keeps the sky up, then leans with her.
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.look);
@@ -173,6 +187,22 @@ export class ChaseCamera {
     const lean = calm ? this.lean.snap(0) : to(this.lean, heel);
     this.camera.rotateZ(heelFor(lean));
   }
+}
+
+// Start swinging up and in before a bank, pile or rig reaches the sight line.
+// Fade each sample in over a boat width. Taking the strongest request avoids
+// switching abruptly between a nearby jetty and the bank behind it.
+function coastAvoidance({ chart, berths }: Voyage, boat: Boat, dx: number, dz: number) {
+  if (Math.min(chart.distance(boat.x, boat.z), berths.clearance(boat.x, boat.z)) >= 18) return 0;
+  let pull = 0;
+  for (let i = 1; i <= 16; i++) {
+    const fraction = i / 16;
+    const x = boat.x + dx * fraction, z = boat.z - dz * fraction;
+    const room = Math.min(chart.distance(x, z), berths.clearance(x, z));
+    const near = clamp((2.6 - room) / 1.9, 0, 1);
+    pull = Math.max(pull, Math.min(.77, 1.14 - fraction) * near * near * (3 - 2 * near));
+  }
+  return pull;
 }
 
 /** Height of the lessons' overhead view: high enough to see the boat, the buoy and the wind together. */

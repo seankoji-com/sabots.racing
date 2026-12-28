@@ -162,7 +162,7 @@ const ONE_CARD = 200;
  * One upright card, a unit wide and tall, standing on the origin. `bush` cuts off the trunk and marks the card, so its
  * flat lower edge can be broken up in the shader.
  */
-function treeCard(tile: number, bush = false, plain = false) {
+export function treeCard(tile: number, bush = false, plain = false) {
   const picture = PICTURES[tile];
   const hull: [number, number][] = plain ? [[0, 0], [1, 0], [1, 1], [0, 1]] : bush ? BUSHES[tile] : picture.hull;
   const [left, right, bottom, top] = picture.cell;
@@ -192,7 +192,7 @@ function treeCard(tile: number, bush = false, plain = false) {
  * Leaves lit as one rounded crown rather than as a flat card: a sunny side and a shaded side that agree with the sun,
  * a darker heart, light coming through the leaves at the edge, and soft edges where the frame has samples to make them.
  */
-function leafMaterial(atlas: Texture, soft: boolean, wind: Vector3, clumps = false) {
+export function leafMaterial(atlas: Texture, soft: boolean, wind: Vector3, clumps = false) {
   // `soft` is high quality: tablets keep the flat leaf lighting, which costs less. `clumps` draws the leaf clusters
   // that stand out from the near trees' cards and turn to the camera, so those crowns have depth.
   atlas.colorSpace = SRGBColorSpace;

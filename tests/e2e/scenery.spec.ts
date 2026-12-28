@@ -18,10 +18,10 @@ function watchErrors(page: Page) {
   return errors;
 }
 
-async function open(page: Page, query: string) {
+async function open(page: Page, query: string, timeout = 30_000) {
   await page.goto("/?" + query);
   if (!query.includes("debugCam=")) await startRiver(page);
-  await page.waitForFunction(() => window.__tomtom?.environment().ready && window.__tomtom.frames() > 20, null, { timeout: 30_000 });
+  await page.waitForFunction(() => window.__tomtom?.environment().ready && window.__tomtom.frames() > 20, null, { timeout });
   // Let the first frames with scenery compile their shaders before the picture is taken.
   await page.waitForTimeout(700);
 }
@@ -81,12 +81,16 @@ test("river scenery from the chase and scenery cameras", async ({ page }, testIn
 // water inside the boat. The hook draws the frame with and without the sheet and counts the pixels
 // around Tom Tom that differ.
 test("far water stays out of a heeled cockpit", async ({ page }, testInfo) => {
+  test.slow();
+  // The cockpit coverage check below counts physical pixels. Keep the
+  // sample fixed even when software rendering triggers automatic scaling.
+  await page.setViewportSize({ width: 1280, height: 800 });
   const errors = watchErrors(page);
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
   for (const { heel, camera } of [
     { heel: 35, camera: "" }, { heel: -35, camera: "" }, { heel: 35, camera: "cockpit" }, { heel: -35, camera: "portquarter" },
   ]) {
-    await open(page, `quality=${quality}&debugHeel=${heel}` + (camera ? `&debugCam=${camera}` : ""));
+    await open(page, `quality=${quality}&fixedDpr=1&sharp=1&debugHeel=${heel}` + (camera ? `&debugCam=${camera}` : ""), 90_000);
     const tilt = await page.evaluate(() => window.__tomtom.playerTiltDeg());
     expect(tilt, `drawn heel for ${heel}°`).toBeGreaterThan(30);
     const leak = await page.evaluate(() => window.__tomtom.farWaterLeak());
@@ -130,7 +134,7 @@ test("credit links lead to the licence and the full credits", async ({ page, con
   await expect(creditsPage.locator('a[href="https://www.openstreetmap.org/copyright"]')).toHaveText("© OpenStreetMap contributors");
   await expect(creditsPage.locator('a[href="https://creativecommons.org/publicdomain/zero/1.0/"]')).toBeVisible();
   await expect(creditsPage.locator('a[href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md"]')).toBeVisible();
-  for (const text of ["MakeHuman", "Mapzen", "Geoscience Australia", "U.S. Geological Survey", "ODbL", "lane-cove-river-view.jpg"]) {
+  for (const text of ["MakeHuman", "Mapzen", "Geoscience Australia", "U.S. Geological Survey", "ODbL", "port-jackson.bin", "lane-cove-river-view.jpg"]) {
     await expect(creditsPage.locator("body")).toContainText(text);
   }
   await creditsPage.screenshot({ path: shots + "credits-page.png", fullPage: true });

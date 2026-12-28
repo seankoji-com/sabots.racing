@@ -1,6 +1,7 @@
 import { coursePoint, finishLine, lineCentre, lineEnds, markPoint, roundings, startLine } from "./sim/boat";
 import { radians, type Point } from "./sim/math";
 import type { RaceState } from "./sim/race";
+import { harbourInset } from "./harbour/navigation";
 
 /** Frame the whole course and every boat still racing, with room for the symbols at the edges. */
 export function minimapLayout({ boat, rivals }: RaceState) {
@@ -25,6 +26,7 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing:
   const { boat } = state;
   canvas.hidden = !racing || boat.finished || state.mode !== "sailing";
   if (canvas.hidden) return;
+  if (state.voyage) return harbourInset(canvas, state);
   const ctx = canvas.getContext("2d")!;
   const { marks, pins, finishPins, active, x, y } = minimapLayout(state);
   const gate = lineCentre(), home = finishLine(boat.course).centre;

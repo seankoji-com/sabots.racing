@@ -20,6 +20,29 @@ function rig() {
 }
 
 describe("sailing sound", () => {
+  it("keeps the dock ambience independent of a moving or capsized boat", () => {
+    const { race, b } = rig();
+    const prev = snapshot(race);
+    const dock = () => mixRace(race, prev, [], 0, 0, null, [], 1, true);
+    const initial = dock();
+    Object.assign(b, { speed: 4, recover: 2, wind: 25 });
+    const after = dock();
+    expect(after.windHz).toBe(initial.windHz);
+    expect(after.levels).toEqual(initial.levels);
+    expect(after.cues).toEqual([]);
+    expect(after.rivals).toEqual([]);
+  });
+  it("moves spray with heel and reverses the stereo image when looking aft", () => {
+    const { race, b } = rig();
+    const positions = race.rivals.map(() => ({ pan: 0, distance: 40 }));
+    const listen = (side: number) => mixRace(race, snapshot(race), positions, 0, 0, null, [], side);
+    b.heel = 20;
+    expect(listen(1).lowRail).toBeCloseTo(0.8);
+    expect(listen(-1).lowRail).toBeCloseTo(-0.8);
+    b.heel = -40;
+    expect(listen(1).lowRail).toBe(-1);
+    expect(listen(0).lowRail).toBeCloseTo(0);
+  });
   it("adds boat velocity to the true wind-from vector in metres per second", () => {
     const { b, frame } = rig();
     b.speed = 2;
@@ -246,6 +269,11 @@ describe("sailing sound", () => {
     expect(near.levels.motor).toBeGreaterThan(far.levels.motor * 3);
     expect(far.motorPan).toBeGreaterThan(0);
     expect(near.motorPan).toBeLessThan(0);
+    race.pass.x = race.boat.x;
+    race.pass.z = race.boat.z - 12;
+    expect(mix(12).motorHz).toBeGreaterThan(104);
+    race.pass.z = race.boat.z + 12;
+    expect(mix(12).motorHz).toBeLessThan(104);
     // Without a position to hear it from, the engine stays off.
     expect(frame().levels.motor).toBe(0);
     race.pass.kind = "RiverCat";

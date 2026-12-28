@@ -22,7 +22,7 @@ export function sailingHeading(boat: Boat, target: Point) {
 }
 
 /** Where a point is from the boat's mark, measured the way boats reach that mark (fromMark). */
-function seenFromMark(boat: Boat, point: Point) {
+export function seenFromMark(boat: Boat, point: Point) {
   const { along, across } = coursePosition(point);
   return fromMark(courseMark(boat), along, across);
 }

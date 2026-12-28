@@ -1,8 +1,30 @@
 import { startRiver } from "./start";
 // The touch tiller and mainsheet drive the same sim inputs as the keyboard, with several fingers at once.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test.use({ hasTouch: true });
+
+test("letting go centres the tiller with a second finger still on the arc", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await startRiver(page);
+  const box = (await page.locator("#tiller").boundingBox())!;
+  const grip = { id: 1, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const over = { ...grip, x: grip.x - 100 };
+  const rest = { ...grip, id: 2, x: grip.x + 25 };
+  const cdp = await page.context().newCDPSession(page);
+  const steer = () => page.evaluate(() => window.__tomtom.state().boat.steer);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [over] });
+  await expect.poll(steer).toBeGreaterThan(0.8);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [over, rest] });
+  // CDP takes the finger that lifts, not the one still touching the screen.
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [over] });
+  await expect.poll(steer).toBe(0);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...rest, x: grip.x }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  expect(await steer()).toBe(0);
+});
 
 test("drag the tiller and the rope together, and the tiller springs back when let go", async ({ page }) => {
   const errors: string[] = [];
@@ -133,6 +155,52 @@ test("switches to the keyboard on a sailing key and back to touch on a tap", asy
   expect(errors).toEqual([]);
 });
 
+test("the first drag after a sailing key steers the hidden tiller", async ({ page }) => {
+  await page.goto("/");
+  await startRiver(page);
+  const box = (await page.locator("#tiller").boundingBox())!;
+  const grip = { id: 1, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.keyboard.press("ArrowDown");
+  await dragHiddenTiller(page, grip);
+});
+
+test("a race started on the keyboard accepts its very first tiller drag", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#sail").waitFor();
+  await page.keyboard.press("ArrowDown");
+  await startRiver(page);
+  const { width, height } = page.viewportSize()!;
+  await dragHiddenTiller(page, { id: 1, x: width / 2, y: height - 75 });
+});
+
+async function dragHiddenTiller(page: Page, grip: { id: number; x: number; y: number }) {
+  await expect(page.locator("#tiller")).toBeHidden();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip] });
+  await expect(page.locator("#tiller")).toBeVisible();
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...grip, x: grip.x - 120 }] });
+  const steer = () => page.evaluate(() => window.__tomtom.state().boat.steer);
+  await expect.poll(steer).toBeGreaterThan(0.8);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(steer).toBe(0);
+}
+
+test("the first vertical drag after a sailing key also hauls the rope", async ({ page }) => {
+  await page.goto("/");
+  await startRiver(page);
+  const box = (await page.locator("#rope").boundingBox())!;
+  const grip = { id: 1, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("#rope")).toBeHidden();
+  const sheet = () => page.evaluate(() => window.__tomtom.state().boat.sheet);
+  const before = await sheet();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...grip, y: grip.y + 80 }] });
+  await expect.poll(sheet).toBeLessThan(before - 0.1);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+});
+
 test("?touch=1 and ?touch=0 pin the controls", async ({ page }) => {
   await page.goto("/?touch=1");
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);
@@ -142,4 +210,41 @@ test("?touch=1 and ?touch=0 pin the controls", async ({ page }) => {
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);
   await page.touchscreen.tap(200, 200);
   expect(await page.evaluate(() => document.body.classList.contains("touch"))).toBe(false);
+});
+
+test("a buoy passed on the wrong side is called out, and the label, the message and the gold patch agree on the way back", async ({ page }) => {
+  await page.goto("/?touch=1");
+  await startRiver(page);
+  await page.waitForFunction(() => window.__tomtom?.frames() > 10);
+  // Racing up to the first buoy, with it on her left.
+  await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    const buoy = state.buoys.find((b) => b.radius > 0.4)!;
+    const heading = 90, along = { x: Math.sin(heading * Math.PI / 180), z: Math.cos(heading * Math.PI / 180) };
+    state.countdown = 0;
+    state.sailors[0].recalled = false;
+    for (const rival of state.rivals) rival.x += 400;
+    Object.assign(state.boat, { phase: 1, leg: 0, heading, speed: 2, tack: "port", markAngle: undefined,
+      x: buoy.x - 5 * along.x + 4 * along.z, z: buoy.z - 5 * along.z - 4 * along.x });
+  });
+  await expect(page.locator("#countdown")).toHaveText("MISSED!", { timeout: 15_000 });
+  await expect(page.locator("#stage-label")).toHaveText("Go back");
+  // A tiller goes the other way: pushed left, the boat turns right.
+  const seen = await page.evaluate(async () => {
+    const wrong: string[] = [];
+    let turns = 0;
+    for (let i = 0; i < 80; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const label = document.querySelector("#bearing")!.textContent!, message = document.querySelector("#message")!.textContent!;
+      const push = document.querySelector<HTMLElement>("#tiller")!.dataset.push;
+      const right = /right|starboard/i.test(label), left = /left|port/i.test(label);
+      if (right || left) turns++;
+      if ((right ? "left" : left ? "right" : "") !== push) wrong.push(label + " / push " + push);
+      const asked = /Push the tiller (left|right)/.exec(message)?.[1];
+      if (asked && push && asked !== push) wrong.push(message + " / push " + push);
+    }
+    return { wrong, turns };
+  });
+  expect(seen.wrong).toEqual([]);
+  expect(seen.turns).toBeGreaterThan(5);
 });
