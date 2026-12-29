@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 138">
+  <title>sabots.racing</title>
+  <defs>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffe475"/><stop offset="1" stop-color="#ffae22"/>
+    </linearGradient>
+    <linearGradient id="cloth" x2=".25" y2="1">
+      <stop offset=".45" stop-color="white"/><stop offset="1" stop-color="#c3ecff"/>
+    </linearGradient>
+    <clipPath id="sail"><path d="M97 6Q78 56 90 82Q50 78 12 95Q65 54 97 6Z"/></clipPath>
+    <path id="s" d="M53 0H16Q1 0 1 15V24Q1 34 13 37L34 42V49H1V64H38Q53 64 53 49V39Q53 29 41 26L20 21V15H53Z"/>
+  </defs>
+
+  <!-- A single sail, with the stripes following the belly of the cloth. -->
+  <path fill="#ff6650" d="M103 5Q118 10 137 5Q122 15 100 17Z"/>
+  <g clip-path="url(#sail)">
+    <rect width="100" height="96" fill="url(#cloth)"/>
+    <path fill="#ff6544" d="M0 0H100V34Q60 36 0 74Z"/>
+    <path fill="url(#sun)" d="M0 78Q60 40 100 39V51Q60 52 0 91Z"/>
+  </g>
+  <path fill="#fff" d="M100 20L97 84L92 85Z"/>
+  <path fill="#fff" d="M10 101Q72 93 142 75L135 83Q66 100 10 101Z"/>
+  <path fill="url(#sun)" d="M17 105Q78 101 134 87L117 104Q79 104 40 120Z"/>
+  <path fill="#28d7ec" d="M1 135Q52 106 135 107Q98 111 70 127Q41 120 1 135Z"/>
+  <path fill="#fff" d="M1 115L21 118L26 122Z"/>
+
+  <!-- SABOTS -->
+  <g transform="translate(477 20) scale(.91 1) translate(-351 0) skewX(-12)" fill="url(#cloth)" fill-rule="evenodd">
+    <use href="#s"/>
+    <path d="M55 64L73 0H98L116 64H96L94 54H76L74 64ZM79 40H91L85 14Z"/>
+    <path d="M120 0H158Q173 0 173 14V21Q173 29 165 31Q175 33 175 43V50Q175 64 160 64H120ZM139 14V25H154V14ZM139 38V50H156V38Z"/>
+    <path d="M197 0H219Q236 0 236 17V47Q236 64 219 64H197Q180 64 180 47V17Q180 0 197 0ZM203 15Q199 15 199 19V45Q199 49 203 49H213Q217 49 217 45V19Q217 15 213 15Z"/>
+    <path d="M241 0H293V16H276V64H257V16H241Z"/>
+    <use href="#s" x="298"/>
+  </g>
+
+  <!-- .RACING -->
+  <g transform="translate(143 95) scale(.91 1) skewX(-12)" fill="url(#sun)" fill-rule="evenodd">
+    <circle cx="6" cy="24" r="6"/>
+    <path d="M23 30V0H44Q52 0 52 7V13Q52 18 46 19L54 30H43L36 20H32V30ZM32 7V14H43V7Z"/>
+    <path d="M65 30L76 0H89L99 30H89L87 25H77L75 30ZM79 18H85L82 7Z"/>
+    <path d="M138 0V8H119V22H138V30H118Q110 30 110 22V8Q110 0 118 0Z"/>
+    <path d="M153 0H163V30H153Z"/>
+    <path d="M180 30V0H190L202 16V0H211V30H201L189 14V30Z"/>
+    <path d="M257 0V7H236V23H248V18H242V12H257V30H235Q227 30 227 22V8Q227 0 235 0Z"/>
+    <path d="M275 2H350L275 11ZM275 17H327L275 26Z"/>
+  </g>
+</svg>
