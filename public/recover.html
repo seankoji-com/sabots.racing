@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en-AU">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Recover saved races · sabots.racing</title>
+<style>
+  body { background:#092444; color:white; font:1.1rem/1.5 system-ui,sans-serif; margin:8vh auto; max-width:32rem; padding:0 1.2rem }
+  a, strong { color:#ffca4d }
+  h1 { line-height:1.15 }
+  button { font:inherit; font-weight:bold; border:0; border-radius:.7rem; padding:.75rem 1rem; background:#ffca4d; color:#092444; cursor:pointer }
+  label:not([hidden]) { display:block; margin:1rem 0 }
+</style>
+<main>
+  <strong>sabots.racing</strong>
+  <h1>Recover saved races</h1>
+  <p id="status" role="status">Open this page in the browser you used to play.</p>
+  <label hidden id="choice"><input type="checkbox" id="replace"> Replace matching records with the old ones, even if my new scores are better.</label>
+  <button hidden id="action"></button>
+  <p><a href="https://sabots.racing/recover.html" id="home">Start recovery at sabots.racing</a></p>
+</main>
+<script type="module">
+  // The old host serves only this document. It must not fetch scripts or game assets.
+  const old = "https://tomtom.seankoji.com", site = "https://sabots.racing";
+  const status = document.querySelector("#status"), button = document.querySelector("#action");
+  function offer(label, action) {
+    button.textContent = label;
+    button.onclick = action;
+    button.hidden = false;
+  }
+
+  if (window === top && location.origin === old && opener) {
+    const parentPage = opener;
+    addEventListener("message", event => {
+      if (event.origin !== site || event.source !== parentPage || event.data !== "request-saves-v1") return;
+      status.textContent = "Send your old race records and game settings to the sabots.racing tab? Your originals will stay here. Nothing goes to a server.";
+      offer("Send to sabots.racing", () => {
+        try {
+          const entries = [];
+          for (const key of Object.keys(localStorage)) {
+            if (/^(tom-tom-|tomtom\.couch\.)/.test(key)) entries.push([key, localStorage.getItem(key)]);
+          }
+          parentPage.postMessage({ type: "saves-v1", entries }, site);
+          button.hidden = true;
+          status.textContent = "Return to the sabots.racing tab to choose what to copy.";
+          window.close();
+        } catch {
+          status.textContent = "Couldn’t read your saves. Allow storage in this browser and try again.";
+        }
+      });
+    });
+    parentPage.postMessage("ready-v1", site);
+  } else if (window === top && location.origin === site) {
+    const home = document.querySelector("#home");
+    home.href = "/";
+    home.textContent = "Back to the game";
+    status.textContent = "Close other game tabs. Use the same browser and device you played on before the move. A new window will ask permission to read the old saves.";
+    const { receive, copy } = await import("/recovery.mjs");
+    let source;
+    offer("Find my old saves", () => {
+      if (source && !source.closed) source.close();
+      source = window.open(old + "/recover.html", "_blank");
+      status.textContent = source ? "Continue in the old site’s window, then return here." : "Allow pop-ups for this site and try again.";
+    });
+    addEventListener("message", event => {
+      if (!source || event.source !== source || event.origin !== old) return;
+      if (event.data === "ready-v1") {
+        source.postMessage("request-saves-v1", old);
+        return;
+      }
+      source = null;
+      const choice = document.querySelector("#choice"), replace = document.querySelector("#replace");
+      try {
+        const records = receive(event.data);
+        if (!records.length) {
+          status.textContent = "No supported saves found. Try the browser and device you used before the move.";
+          return;
+        }
+        const conflicts = records.filter(([key]) => localStorage.getItem(key) !== null).length;
+        status.textContent = "Records found: " + records.length + ". Already here: " + conflicts + ". By default only missing records will be copied. Each sailor’s ladder or scorebook counts as one record.";
+        choice.hidden = !conflicts;
+        replace.checked = false;
+        offer("Copy saved records", () => {
+          try {
+            const count = copy(localStorage, records, conflicts > 0 && replace.checked);
+            status.textContent = "Records copied: " + count + ". Your old saves are still available.";
+            button.hidden = choice.hidden = true;
+          } catch {
+            status.textContent = "Copy stopped. Some records may have been copied. Check available browser storage and try again. Your originals are unchanged.";
+          }
+        });
+      } catch {
+        status.textContent = "Couldn’t check the saves. Nothing was copied. Check browser storage and try again.";
+      }
+    });
+  }
+</script>
+</html>

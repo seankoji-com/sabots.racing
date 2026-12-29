@@ -1,5 +1,10 @@
 # sabots.racing
 
+Players can [recover old browser saves](https://sabots.racing/recover.html) on the device and browser they played on.
+Keep the former hostname attached to this Vercel project without a domain-wide redirect.
+The host rule in `vercel.json` permanently redirects every other path. A domain-wide redirect
+would also redirect the recovery window and prevent it reading the original browser storage.
+
 Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks and home through a finish line of its own. Pick one, two or three laps in the briefing; two is the default. Full river goes round the top, reach and bottom marks, then sails a clockwise upriver loop round the south, upriver and north marks back to the top mark, before the leg home. It takes about six to seven minutes. The whole club fleet races it, 20 rival Sabots starting in three rows, and a speedboat, a cruiser and the RiverCat ferry all cross it. River laps sails two laps of the top, reach, bottom and wing marks, as Full river did before, and keeps its saved best time, ghost and stars. Club races sail the same laps. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys. A green chevron with its distance hangs over the line or buoy you are sailing for. Close to a buoy, "Pass here" marks the side to pass it on. Miss one and the game says so and shows the way back.
 
 Keep clear of the powerboats. When a Sabot is in its path, the speedboat beeps twice, the cruiser gives a blast on its air horn and the RiverCat sounds a long, deep note. The rowing crews shout "Hey!". A collision throws the crew into the water and ends the race for any Sabot it hits, including your rivals. The crew swim back and sit on the upturned hull, and the wreck stays in the way, so steer around it. In Free sail, the crew rights your boat at the scene once the ferry has passed.
