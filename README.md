@@ -57,11 +57,13 @@ Open the address Vite prints (usually http://localhost:5173).
 
 Select **Change boat** on the start screen to try the club’s Sabots. Pick one from the list or use the arrows, then press **Pick this boat**. The game remembers your choice in this browser. Each boat handles the same way. Your stars and best time carry over, and each boat keeps its own club series. The default is Tom Tom (sail 7000, hull 9).
 
-Choose a difficulty on the home screen. You can change it in the race briefing or while paused.
+The game starts on Easy. Choose another difficulty on the home screen, and it is remembered. You can also change it in the race briefing or while paused.
 
 - **Easy** (2-up) lets you steer with the tiller while your crew trims the sail.
 - **Normal** (1-up) gives you the tiller and mainsheet. Race wind is steady. In Free sail the wind varies with the shoreline on every difficulty.
 - **Hard** (1-up) adds small wind shifts and moving patches of stronger and lighter wind. Watch the white trails to spot gusts and lulls.
+
+Where your sail crosses the way ahead, the cloth turns part see-through, so you can spot the next mark and the boats beyond it. It follows your view when you look to port, starboard or astern.
 
 In races and free sailing, the boat balances automatically and adjusts the centreboard. Release the steering keys to straighten the rudder. On Normal and Hard, sheet in before you gybe. If the sheet is still out when the boom swings across, it is a crash gybe and knocks the boat. The coach warns you when you are running dead downwind with the sheet out. On Easy your crew handles the sheet, so you can't crash-gybe.
 

@@ -8,7 +8,7 @@
 import {
   AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   MeshPhysicalMaterial, Object3D, Quaternion, ReplaceStencilOp, Vector3,
-  type BufferGeometry, type Material, type Texture,
+  type BufferGeometry, type Material, type Texture, type Vector2,
 } from "three";
 import { HULL_FLIGHT, hullPose, placeThrow, WreckDebris, wreckOrigin, type Throw } from "./wreck";
 import { Rescue } from "./rescue";
@@ -127,6 +127,8 @@ export interface BoatOptions {
   riverStudy?: boolean;
   /** The model will be drawn see-through, as the personal-best ghost is. */
   seeThrough?: boolean;
+  /** Where the player is looking past her sail, for her own boat: `ClearView.ahead`. */
+  ahead?: Vector2;
 }
 
 // Textures shared by every boat are made once and kept for the life of the page.
@@ -347,6 +349,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     texture: sailArt,
     opaqueNumbers: fleet?.livery.rig?.cloth === "black",
     sightline: options.player || options.seeThrough ? undefined : playerAt.place,
+    ahead: options.player && !options.seeThrough ? options.ahead : undefined,
     columns: high ? (detailed ? 24 : 18) : 10,
     rows: high ? (detailed ? 46 : 34) : 20,
     telltales: detailed ? "sim" : "none",

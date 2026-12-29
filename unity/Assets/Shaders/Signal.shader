@@ -1,13 +1,14 @@
 Shader "TomTom/Signal"
 {
     Properties { _Colour ("Signal", Color) = (1,.75,.15,1) _Line ("Line", Float) = 0
-        [HideInInspector] _Where ("Water only", Int) = 8 }
+        [HideInInspector] _Where ("Water only", Int) = 8
+        [HideInInspector] _WriteDepth ("Hides sails beyond it", Int) = 0 }
     SubShader
     {
         Tags { "Queue"="Transparent+10" }
         Pass
         {
-            Cull Off ZWrite Off
+            Cull Off ZWrite [_WriteDepth]
             // A line is lifted clear of the waves, and lights only the water that can be seen: River marks that with bit 1.
             Stencil { ReadMask 2 WriteMask 0 Ref 2 Comp [_Where] }
             Blend SrcAlpha OneMinusSrcAlpha

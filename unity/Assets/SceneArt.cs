@@ -8,6 +8,7 @@ namespace TomTom
     internal sealed class SceneArt
     {
         public const int Water = 4, Overlay = 8, Detail = 9, Fleet = 10;
+        public const int BehindSails = (int)RenderQueue.Transparent - 12;
         public Shader DepthShader => shaders["TomTom/SunDepth"];
         public readonly Regatta data;
         public readonly Transform root;
@@ -35,6 +36,9 @@ namespace TomTom
             wave = Material("River");
             foam = Material("Wake");
             arrow = Material("Signal");
+            // Ahead of the sails, so that it shows through the player's.
+            arrow.renderQueue = BehindSails;
+            arrow.SetInt("_WriteDepth", 1);
         }
 
         public T Own<T>(T item) where T : Object

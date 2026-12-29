@@ -1,6 +1,20 @@
 import { startRiver } from "./start";
 import { test, expect } from "@playwright/test";
 
+test("sailing starts on Easy, until the sailor chooses otherwise", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name);
+  const level = (name: string) => page.locator("#difficulty").getByRole("button", { name, exact: true });
+  await expect(level("Easy")).toHaveAttribute("aria-pressed", "true");
+  await expect(level("Normal")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#difficulty-note")).toContainText("Your crew trims the sail");
+  await startRiver(page);
+  expect(await page.evaluate(() => window.__tomtom.state().assistance)).toBe("fun");
+  await page.reload();
+  await level("Normal").click();
+  await page.reload();
+  await expect(level("Normal"), "the choice is kept").toHaveAttribute("aria-pressed", "true");
+});
+
 test("the start screen keeps the boat, sailing choices and sound controls in reach", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name);
   const dock = page.locator("#dock");

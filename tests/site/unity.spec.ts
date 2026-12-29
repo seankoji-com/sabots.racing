@@ -1,6 +1,7 @@
 // The website: Unity draws the river, fetched behind a menu that works at once, and Three.js stands in for it.
 import { readFileSync } from "node:fs";
 import { devices, expect, test, type Page, type Route } from "@playwright/test";
+import { AHEAD } from "../../unity/Web/packet";
 
 declare global {
   interface Window { tomTomUpdate?: unknown }
@@ -128,6 +129,24 @@ for (const fault of ["a graphics reset", "Unity stopping"]) {
     await expect.poll(() => tick(page), { timeout: 20_000 }).toBeGreaterThan(after.tick + 30);
   });
 }
+
+test("the player's sail is told where the way ahead is, but not at the dock", async ({ page }) => {
+  await page.goto("/");
+  await sailing(page);
+  const ahead = () => page.evaluate(at => new Promise<number>(done => {
+    const host = window as unknown as { tomTomUpdate: (f: Float32Array) => number }, update = host.tomTomUpdate;
+    host.tomTomUpdate = f => {
+      const version = update(f);
+      if (version) { host.tomTomUpdate = update; done(Math.hypot(f[at], f[at + 1])); }
+      return version;
+    };
+  }), AHEAD);
+  expect(await ahead()).toBe(0);
+  await page.locator("#sail").click();
+  await page.locator("#brief-start").click();
+  await expect.poll(() => tick(page)).toBeGreaterThan(30);
+  await expect.poll(ahead).toBeCloseTo(1, 3);
+});
 
 /** Loses the graphics card, as far as the page can tell. */
 const loseGraphics = (page: Page) => page.evaluate(() =>

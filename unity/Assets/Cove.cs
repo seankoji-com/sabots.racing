@@ -56,6 +56,7 @@ namespace TomTom
             target = SceneArt.Draw(art.root, marker, art.arrow, SceneArt.Overlay).transform;
             stripePaint = art.Material("Signal");
             stripePaint.SetFloat("_Line", 1);
+            stripePaint.renderQueue = SceneArt.BehindSails;
             stripePaint.SetInt("_Where", (int)UnityEngine.Rendering.CompareFunction.Equal);
             var line = art.Own(new Mesh { name = "Starting line", vertices = new[] {
                 new Vector3(-.5f,0,-.5f), new Vector3(.5f,0,-.5f),

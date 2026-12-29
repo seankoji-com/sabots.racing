@@ -174,6 +174,7 @@ namespace TomTom
             float sheet = wreck ? 0 : f[k+20];
             float depth = side*(.032f+.151f*fill)*(1-.5f*flat)*(1+.42f*pressure);
             float twist = side*(.05f+(.17f*fill+.16f*sheet)*(1-.7f*flat)+.34f*pressure*fill);
+            if (index == 0) sail.SetVector("_Ahead", frame.Ahead);
             sail.SetVector("_Belly",new Vector4(depth,flutter*wind,t,twist));
             float opacity = Ghost ? .32f : index == 0 ? 1 : Visibility(frame, hull.position);
             if (lastOpacity != opacity)

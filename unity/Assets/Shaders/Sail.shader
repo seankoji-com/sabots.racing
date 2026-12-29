@@ -6,6 +6,7 @@ Shader "TomTom/Sail"
         _Ink ("Two-sided numbers", 2D) = "black" {}
         _Opacity ("Opacity", Float) = 1
         [HideInInspector] _Belly ("Camber", Vector) = (0,0,0,0)
+        [HideInInspector] _Ahead ("Way ahead, x and z", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -22,6 +23,7 @@ Shader "TomTom/Sail"
             #include "Rig.cginc"
             sampler2D _MainTex, _Ink;
             float _Opacity;
+            float4 _Ahead;
             struct Input { float4 p:POSITION; float2 uv:TEXCOORD0; };
             struct Varying { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; float3 p:TEXCOORD1; float3 n:TEXCOORD2; };
             Varying vert(Input v)
@@ -61,7 +63,11 @@ Shader "TomTom/Sail"
                 float3 light = .924*_Skylight.rgb + _Sunlight.rgb*_Sunlight.a * (.17*saturate(sun) + .20*saturate(-sun)) + weave + wrinkle;
                 float rim = pow(1-saturate(dot(view,n)),5);
                 float3 rgb = cloth * light + rim*.055 + .032;
-                return half4(mist(rgb,eye), (.936 + ink.a*.06)*_Opacity);
+                // Her own sail thins between the lens and the way ahead. See src/render/clear-view.ts.
+                float2 flat = -normalize(eye.xz);
+                float aside = degrees(atan2(abs(flat.x*_Ahead.y - flat.y*_Ahead.x),dot(flat,_Ahead.xy)));
+                float thin = .62 * length(_Ahead.xy) * (1-smoothstep(3.5,10,aside));
+                return half4(mist(rgb,eye), (.936 + ink.a*.06)*_Opacity*(1-thin));
             }
             ENDCG
         }

@@ -28,6 +28,7 @@ import { bindReviewMap, bindRouteCard } from "../../src/route/card";
 import { RouteLog } from "../../src/route/log";
 import { bindInputMode, bindKeyboard, bindTouch, controlNames, type InputSink } from "../../src/input";
 import { bindFeelMode, spinHud, syncHud } from "../../src/hud";
+import { ClearView } from "../../src/render/clear-view";
 import { ChaseCamera, frameSabot, overheadView } from "../../src/render/camera";
 import { loadEnvironment } from "../../src/render/environment/data";
 import { lightingFor, parseTime } from "../../src/render/environment/sun";
@@ -103,6 +104,8 @@ const canvas = document.getElementById("scene") as HTMLCanvasElement;
 const resetEngineConfirm = bindEngineChoice("unity", () => docked);
 const chase = new ChaseCamera(1);
 const packet = new Packet();
+/** The way ahead, seen through the player's own sail. */
+const clearView = new ClearView();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let ladder: ReturnType<typeof bindLadder>;
 let hudClock = Infinity, previous = -1, elapsed = 0, accumulator = 0;
@@ -693,6 +696,8 @@ function update(f: Float32Array) {
       }
     }
   }
+  const lookingAhead = !preview && heading === undefined && !overhead && !shown.boat.wreck && !shown.boat.recover && !shown.boat.finished;
+  clearView.update(chase.camera.position, lookingAhead ? shown.boat : null, chase.viewOffset, dt, jump || preview);
   const racing = !shown.freeSail && !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
   chase.camera.updateMatrixWorld();
   target.update(racing ? arrowTarget(shown.boat) : null, chase.camera, sceneTime, shown.boat.phase ? shown.boat : undefined);
@@ -749,7 +754,7 @@ function update(f: Float32Array) {
     lesson: !!ladder.run, time: sceneTime, tick: drawnTick, preset, jump,
     dt, targets: preview ? undefined : ladder.run ?? shown.outing,
     showWind: running && !document.body.classList.contains("feel"), still: reducedMotion.matches,
-    daylight: timeOfDay === "afternoon" ? 0 : timeOfDay === "morning" ? -1 : 1, sun, shutter,
+    daylight: timeOfDay === "afternoon" ? 0 : timeOfDay === "morning" ? -1 : 1, sun, shutter, ahead: clearView.ahead,
     goal: shown.boat.finished ? null : goal, line: finishing ? 2 : racing && shown.boat.phase === 0 ? 1 : 0,
     ghost: ghostVisible ? ghost.draw(race.tick) : undefined,
   });

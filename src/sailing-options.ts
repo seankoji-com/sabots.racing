@@ -21,7 +21,8 @@ export function sailingOptions(change: (level: Assistance) => void, free: (wind:
   const key = storageKey("tom-tom-help");
   const buttons = document.querySelectorAll<HTMLButtonElement>("#difficulty [data-level]");
   function sync(value: string | null): Assistance {
-    const next = value === "fun" || value === "expert" ? value : "club";
+    // Easy, until the sailor chooses.
+    const next = value === "club" || value === "expert" ? value : "fun";
     level.value = paused.value = next;
     document.querySelector("#assist-note")!.textContent = notes[next];
     document.querySelector("#difficulty-note")!.textContent = notes[next];
