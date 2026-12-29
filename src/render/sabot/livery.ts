@@ -1,8 +1,6 @@
 // Club boat liveries: each rival's hull name painted in its own style, and its sailors' kit.
 //
-// The roster (src/sim/fleet.ts) gives a name colour and a name-art style per boat. Everything here is
-// lettering and simple shapes drawn on a canvas at load. No logos, and no characters from the films, shows
-// or games some of the boats are named after: a name is painted as words, with a generic motif beside it.
+// Most names use canvas lettering. Adventure Time uses the supplied sword artwork.
 //
 // The hull atlas has the same layout as Tom Tom's (./textures.ts) at half the size, 1024 × 512, so the hull
 // geometry's UVs serve both. Painting is done in the full-size atlas's units under a 0.5 scale.
@@ -311,31 +309,28 @@ const splashBurst: Painter = ({ ctx, name, colour, random }) => {
   word(ctx, text, 0, 0, DARK, "#ffffff", 12);
 };
 
-const comicBurst: Painter = ({ ctx, name, colour, random }) => {
-  const text = name.toUpperCase();
-  const width = fitFont(ctx, text, COMIC, 104, 480, "700");
-  ctx.save();
-  ctx.rotate(-0.05);
-  // A jagged burst panel behind the words, as in a comic strip.
-  const points = 22;
-  ctx.beginPath();
-  for (let i = 0; i < points * 2; i++) {
-    const angle = (i / (points * 2)) * Math.PI * 2;
-    const spike = i % 2 === 0 ? 1 + random() * 0.14 : 0.76;
-    const x = Math.cos(angle) * (width / 2 + 104) * spike;
-    const y = Math.sin(angle) * 106 * spike;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+// Only boats using the sword need the image. Unity waits for it before baking the fleet.
+let sword: HTMLImageElement | undefined;
+let decoding: Promise<void> | undefined;
+export function loadSwordDecal() {
+  if (!decoding) {
+    const image = new Image();
+    image.src = new URL("./adventure-time.png", import.meta.url).href;
+    decoding = image.decode().then(() => { sword = image; });
   }
-  ctx.closePath();
-  ctx.fillStyle = "#ffd92e";
-  ctx.fill();
-  ctx.strokeStyle = DARK;
-  ctx.lineJoin = "miter";
-  ctx.lineWidth = 8;
-  ctx.stroke();
-  word(ctx, text, 0, 0, colour, DARK, 12);
-  ctx.restore();
+  return decoding;
+}
+
+const swordName: Painter = ({ ctx, name, colour }) => {
+  if (!sword) {
+    // Keep the name readable while loading or if the picture is unavailable.
+    fitFont(ctx, name, SERIF, 90);
+    word(ctx, name, 0, 0, colour);
+    return;
+  }
+  const width = 320;
+  const height = width * sword.naturalHeight / sword.naturalWidth;
+  ctx.drawImage(sword, -width / 2, -height / 2, width, height);
 };
 
 const pawPrints: Painter = ({ ctx, name, colour, fore }) => {
@@ -598,7 +593,7 @@ export const NAME_ART: Record<NameArt, Painter> = {
   "cartoon-face": cartoonFace,
   lightning,
   "splash-burst": splashBurst,
-  "comic-burst": comicBurst,
+  "sword-name": swordName,
   "paw-prints": pawPrints,
   "manta-silhouette": mantaSilhouette,
   "swordfish-silhouette": swordfishSilhouette,
@@ -645,7 +640,7 @@ export function paintHullLivery(ctx: Ctx, boat: FleetBoat) {
     }
     // Seen from port the bow is on the left; seen from starboard it is on the right. The strip is laid out
     // mirrored for starboard, while the lettering itself still reads left to right.
-    const down = boat.livery.rig ? 0.36 : NAME_DOWN;
+    const down = nameArt === "sword-name" ? 0.32 : boat.livery.rig ? 0.36 : NAME_DOWN;
     ctx.translate((starboard ? 1 - NAME_FROM_BOW : NAME_FROM_BOW) * ATLAS_W, top + down * STRIP_H);
     const scale = nameArt === "handwriting" ? 1.42 : boat.livery.rig ? 1.08 : NAME_SCALE;
     ctx.scale(scale, scale * stretch);
@@ -660,7 +655,14 @@ export function hullLiveryTexture(boat: FleetBoat): Texture {
   const [canvas, ctx] = makeCanvas(LIVERY_W, LIVERY_H);
   ctx.scale(LIVERY_W / ATLAS_W, LIVERY_H / ATLAS_H);
   paintHullLivery(ctx, boat);
-  return finish(canvas);
+  const texture = finish(canvas);
+  if (boat.livery.nameArt === "sword-name" && !sword) {
+    void loadSwordDecal().then(() => {
+      paintHullLivery(ctx, boat);
+      texture.needsUpdate = true;
+    }, () => { /* Keep the painted name. */ });
+  }
+  return texture;
 }
 
 /** Bright paint and cloth are toned down a little so that, lit by sun and sky, they read as the roster's colours. */

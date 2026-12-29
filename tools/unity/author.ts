@@ -14,7 +14,7 @@ import { buildHull, GRP, STERN_SHEET } from "../../src/render/sabot/hull";
 import { createRace } from "../../src/sim/race";
 import { kitTexture, loadSailorAsset } from "../../src/render/sabot/sailor-asset";
 import { sailorModel } from "../../src/render/sabot/sailor";
-import { hullLiveryTexture, kitFor } from "../../src/render/sabot/livery";
+import { hullLiveryTexture, kitFor, loadSwordDecal } from "../../src/render/sabot/livery";
 import { sailTexture } from "../../src/render/sabot/textures";
 import { shadeHex } from "../../src/render/sabot/colour";
 import { startBuoy, turningMark, START_FLAG, FINISH_FLAG } from "../../src/render/marks";
@@ -333,6 +333,7 @@ async function sabot() {
   const far = Uint32Array.from(indices.array);
   const farOffset = size;
   await append(new Uint8Array(far.buffer));
+  await loadSwordDecal();
   for (const entry of FLEET) {
     const own = entry === TOM_TOM;
     const shell = own ? view.hullMap : hullLiveryTexture(entry);

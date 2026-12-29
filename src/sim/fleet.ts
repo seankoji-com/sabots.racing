@@ -4,14 +4,13 @@
 // 7007 so that every sail on the water reads differently.
 //
 // Livery fields are art direction for the boat model: sail colour, life jacket colour, hull
-// colour, and how the name is painted on the hull. Name art is lettering and simple motifs only:
-// no logos or characters from the films, shows or games some names refer to.
+// colour, and how the name is painted on the hull.
 
 export type Division = "S-1up" | "S-2up";
 
 export type NameArt =
   | "flames" | "script-swirls" | "shield" | "koru-waves" | "music-notes" | "cartoon-face"
-  | "lightning" | "splash-burst" | "comic-burst" | "paw-prints" | "manta-silhouette"
+  | "lightning" | "splash-burst" | "sword-name" | "paw-prints" | "manta-silhouette"
   | "swordfish-silhouette" | "retro-surf" | "snake-scales" | "stencil" | "jungle-stripes"
   | "handwriting" | "racing-green" | "italic-green" | "laser-beam";
 
@@ -81,7 +80,7 @@ export const FLEET: readonly FleetBoat[] = [
     { cloth: "film", ink: "#0c346d", battens: "#10121e", cockpit: "#e3e8eb", corners: "#10121e", darkSeams: true }),
   boat("7045", "Firebolter", 1.01, "#ff6a13", "#1d3f8f", "#ffffff", "#c81d25", "lightning"),
   boat("7000", "Tom Tom", 1, "#eef1f4", "#d7262f", "#ffffff", "#f4c430", "splash-burst"),
-  boat("1585", "Adventure Time", 0.93, "#586474", "#f4c430", "#ffffff", "#9c1930", "comic-burst",
+  boat("1585", "Adventure Time", 0.93, "#586474", "#f4c430", "#ffffff", "#9c1930", "sword-name",
     { cloth: "smoke", ink: "#ffffff", battens: "#1a1b22", cockpit: "#ffba0f", stripes: "#ff5719", corners: "#fc5117" }),
   boat("2611", "On the Loose", 0.94, "#7cc242", "#ff7a1a", "#ffffff", "#2f6b1f", "paw-prints"),
   boat("7116", "Manta Ray", 0.99, "#171722", "#3fb4e8", "#ffffff", "#161621", "manta-silhouette",
