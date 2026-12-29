@@ -24,8 +24,8 @@ body.docked:not(.choosing) #scene {
   border-right:1px solid var(--line);
   box-shadow:8px 0 30px #00081833;
 }
-.launch h1 { margin:3vh 0 4vh; width:min(100%,49vh); transform:rotate(-2deg); font-size:inherit }
-.launch h1 svg { display:block; width:100%; height:auto; fill:white; font:400 58px var(--display); letter-spacing:-1px; background:#092444; border-radius:12px; padding-right:8px }
+.launch h1 { margin:2vh 0 3vh; width:min(100%,49vh); font-size:inherit }
+.launch h1 img { display:block; width:100%; height:auto; filter:drop-shadow(0 2px 2px #05183280) }
 #dock button:focus-visible { outline:3px solid var(--gold); outline-offset:2px }
 .launch nav { display:grid }
 .launch button {
@@ -97,6 +97,10 @@ body.docked:not(.choosing) #scene {
   #difficulty button[aria-pressed=false]:hover,.launch .club-links button:hover { background:#ffffff20 }
   .launch #sail:hover { filter:brightness(1.08) }
   #choose-boat:hover .change-boat { background:#081a31 }
+}
+@media(max-width:680px) and (orientation:portrait), (max-aspect-ratio:3/4), (max-height:360px) and (orientation:landscape) {
+  .launch h1 { z-index:1 }
+  .river-view { background:linear-gradient(#051832d9,transparent 100px),linear-gradient(transparent 73%,#002039c9) }
 }
 @media(max-width:680px) and (orientation:portrait), (max-aspect-ratio:3/4) {
   body.docked { --menu:0px; --stage-height:clamp(166px,44vh,100vh - 400px) }
