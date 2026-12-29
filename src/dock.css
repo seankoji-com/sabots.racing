@@ -65,24 +65,24 @@ body.docked:not(.choosing) #scene {
   justify-content:center; background:#ffffff10; text-align:center;
   font-size:max(15px,.8em); border-radius:var(--radius); border:1px solid var(--line); padding:3px;
 }
-.river-view { position:relative; background:linear-gradient(transparent 73%,#002039c9) }
-#choose-boat {
-  position:absolute;
-  inset:auto 6% 5%;
+.river-view { position:relative; background:linear-gradient(transparent 66%,#002039c9) }
+.dock-choices { position:absolute; inset:auto 6% 4%; display:grid; gap:.5em; font-size:1.15em }
+.dock-choices button {
   min-height:44px;
   display:flex;
   align-items:center;
   gap:.6em;
   color:white;
-  font-size:1.15em;
+  font-size:1em;
   font-weight:900;
   text-align:left;
   text-shadow:0 1px 4px #013148;
 }
 #dock-pennant { width:2em; stroke:none }
-#choose-boat small { display:block; letter-spacing:.05em; margin-bottom:.2em; font-size:max(15px,.65em) }
-.change-boat { margin-left:auto; white-space:nowrap; border:1px solid var(--line); border-radius:var(--radius); padding:.75em 1em; font-size:max(15px,.75em); background:#081a31a6 }
-.change-boat span { margin-left:.45em }
+.dock-choices small { display:block; letter-spacing:.05em; margin-bottom:.2em; font-size:max(15px,.65em) }
+#club-label.missed { color:var(--gold); line-height:1.15 }
+.dock-choices .change { margin-left:auto; white-space:nowrap; border:1px solid var(--line); border-radius:var(--radius); padding:.75em 1em; font-size:max(15px,.75em); background:#081a31a6 }
+.change span { margin-left:.45em }
 .docked #tools {
   top:max(12px,env(safe-area-inset-top)); right:max(12px,env(safe-area-inset-right));
   gap:0; background:var(--glass); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--soft);
@@ -96,7 +96,7 @@ body.docked:not(.choosing) #scene {
   .launch button:hover { color:var(--gold) }
   #difficulty button[aria-pressed=false]:hover,.launch .club-links button:hover { background:#ffffff20 }
   .launch #sail:hover { filter:brightness(1.08) }
-  #choose-boat:hover .change-boat { background:#081a31 }
+  .dock-choices button:hover .change { background:#081a31 }
 }
 @media(max-width:680px) and (orientation:portrait), (max-aspect-ratio:3/4), (max-height:360px) and (orientation:landscape) {
   .launch h1 { z-index:1 }
@@ -108,7 +108,7 @@ body.docked:not(.choosing) #scene {
   .river-view { grid-row:1 }
   .launch { padding:8px 6% max(8px,env(safe-area-inset-bottom)) }
   .launch h1 { position:absolute; top:16px; left:4%; width:min(37vw,200px); margin:0 }
-  #choose-boat { font-size:16px; bottom:3%; left:4%; right:4% }
+  .dock-choices { font-size:16px; bottom:3%; left:4%; right:4%; gap:4px }
   #difficulty { margin-top:1.6vh }
   #difficulty div { margin:.3em 0 }
   .club-links { margin-top:6px }
@@ -123,10 +123,10 @@ body.docked:not(.choosing) #scene {
   #difficulty div { margin:2px 0; padding:2px }
   .launch button,#difficulty button,.launch #sail { min-height:38px }
   .club-links { margin:0 }
-  #choose-boat { font-size:14px; bottom:1% }
-  .launch .club-links button,.change-boat,#difficulty-note { font-size:13px }
-  #choose-boat small { font-size:12px }
-  .change-boat { padding:.6em }
+  .dock-choices { font-size:14px; bottom:1%; gap:0 }
+  .launch .club-links button,.dock-choices .change,#difficulty-note { font-size:13px }
+  .dock-choices small { font-size:12px }
+  .dock-choices .change { padding:.6em }
   #stars { font-size:12px; margin-right:.4em }
 }
 @media(max-height:360px) and (orientation:landscape) {

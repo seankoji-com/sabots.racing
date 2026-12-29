@@ -512,7 +512,8 @@ function sailTick(state: RaceState, dt: number) {
   const events = boats.map((sailing, i) => stepSailor(state, sailing, i, before[i], inputs[i], dt, club));
   if (state.voyage) state.voyage.traffic(state, state.tick * TICK, dt);
   else stepTraffic(state, dt);
-  if ((state.physics ?? 0) >= 5) resolveRowers(state, boats);
+  // The rowers train on the Lane Cove River.
+  if ((state.physics ?? 0) >= 5 && !boat.course.venue) resolveRowers(state, boats);
   const event = events[0];
   if (event === "Back on the course.") state.highlights?.interruptTack(state.tick);
   if (!before[0].finished && before[0].tack !== boat.tack && !onRun(boat.heading, boat.from))

@@ -296,6 +296,52 @@ test("Free sail opens in the player that has the harbour, and home goes back to 
   await expect(page.locator("#dock")).toBeVisible();
 });
 
+test("another club opens in the player that can draw it, and Lane Cove goes back to Unity", async ({ page }) => {
+  const errors = complaints(page);
+  await page.goto("/");
+  await sailing(page);
+  await page.getByRole("button", { name: /Change club/ }).click();
+  await page.locator("[data-club=watsons-bay]").click();
+  await page.getByRole("button", { name: "Sail from here" }).click();
+  await page.waitForFunction(() => window.__tomtom && !("unity" in window.__tomtom), null, { timeout: 40_000 });
+  await page.waitForFunction(() => window.__tomtom.frames() > 5, null, { timeout: 60_000 });
+  await expect(page.locator("#current-club")).toHaveText("Watsons Bay");
+  // The other river can't be asked for here.
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.locator("#engine-toggle")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await page.locator("#sail").click();
+  await page.locator("#brief-start").click();
+  await expect.poll(() => tick(page), { timeout: 30_000 }).toBeGreaterThan(20);
+  expect(await page.evaluate(() => window.__tomtom.state().boat.course.venue)).toBe("watsons-bay");
+  await page.keyboard.press("Escape");
+  await page.locator("#home").click();
+  await page.getByRole("button", { name: /Change club/ }).click();
+  await page.locator("[data-club=lane-cove]").click();
+  await page.getByRole("button", { name: "Sail from here" }).click();
+  await page.waitForFunction(() => window.__tomtom && "unity" in window.__tomtom, null, { timeout: 40_000 });
+  await sailing(page);
+  await expect(page.locator("#current-club")).toHaveText("Lane Cove");
+  expect(errors).toEqual([]);
+});
+
+test("a browser that keeps nothing is told why it can't change club", async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage) throw new DOMException("full", "QuotaExceededError");
+      real.call(this, key, value);
+    };
+  });
+  await page.goto("/");
+  await sailing(page);
+  await page.getByRole("button", { name: /Change club/ }).click();
+  await page.locator("[data-club=putney]").click();
+  await page.getByRole("button", { name: "Sail from here" }).click();
+  await expect(page.locator("#club-status")).toHaveText("Can’t change club. Allow storage on this device first.", { timeout: 20_000 });
+  expect(await unity(page)).toBe(true);
+});
+
 test("Settings changes the river, and remembers", async ({ page }) => {
   await page.goto("/");
   await sailing(page);

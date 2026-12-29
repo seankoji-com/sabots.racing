@@ -5,6 +5,7 @@ import {
   BoxGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3,
   SRGBColorSpace, type Texture,
 } from "three";
+import { clubGround } from "../../harbour/clubs";
 import type { Quality } from "../frame";
 import { MeshBuilder, sceneryMaterial, sceneryShader, tintPatch } from "./build";
 import { hash, type EnvironmentData } from "./data";
@@ -307,7 +308,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
   for (let k = 0; k < count; k++) {
     const x = view.getInt16(k * stride, true) * 0.1;
     const z = view.getInt16(k * stride + 2, true) * 0.1;
-    if (Math.hypot(x, z) <= limit) chosen.push(k);
+    if (Math.hypot(x, z) <= limit && !clubGround(x, z, 20)) chosen.push(k);
   }
 
   const trimContainer = new Group();

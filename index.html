@@ -61,12 +61,32 @@
       </div>
     </section>
     <div class="river-view">
-      <button id="choose-boat" aria-haspopup="dialog" aria-controls="boatyard">
-        <svg id="dock-pennant" viewBox="0 0 56 20" hidden aria-hidden="true"></svg><span><small>Your Sabot</small><span id="current-boat"></span></span>
-        <span class="change-boat">Change boat <span aria-hidden="true">→</span></span>
-      </button>
+      <div class="dock-choices">
+        <button id="choose-club" aria-haspopup="dialog" aria-controls="clubs">
+          <span><small id="club-label" aria-live="polite">Your club</small><span id="current-club"></span></span>
+          <span class="change">Change club <span aria-hidden="true">→</span></span>
+        </button>
+        <button id="choose-boat" aria-haspopup="dialog" aria-controls="boatyard">
+          <svg id="dock-pennant" viewBox="0 0 56 20" hidden aria-hidden="true"></svg><span><small>Your Sabot</small><span id="current-boat"></span></span>
+          <span class="change">Change boat <span aria-hidden="true">→</span></span>
+        </button>
+      </div>
     </div>
   </main>
+  <dialog id="clubs" aria-labelledby="clubs-title">
+    <header><h2 id="clubs-title">Choose your club</h2><button id="clubs-back">Back</button></header>
+    <div id="club-list" role="group" aria-label="Clubs"></div>
+    <section id="club-detail">
+      <div class="club-chart">
+        <canvas id="club-chart" role="img"></canvas>
+        <a class="chart-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+        <div id="club-chart-status" role="status"></div>
+      </div>
+      <div aria-live="polite" aria-atomic="true"><p id="club-water"></p><h3 id="club-name"></h3><p id="club-story"></p></div>
+      <p id="club-status" role="status"></p>
+      <button class="primary" id="club-confirm">Sail from here</button>
+    </section>
+  </dialog>
   <dialog id="boatyard" aria-labelledby="fleet-heading">
     <div class="boat-stage">
       <button class="round" id="fleet-back" aria-label="Back without changing boat"><svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg></button>
@@ -88,9 +108,9 @@
   <dialog id="outing" aria-labelledby="outing-title">
     <div class="outing-head"><span>Free sail</span><button id="outing-back">Back</button></div>
     <h2 id="outing-title">Sydney Harbour</h2>
-    <p>Cast off from Lane Cove Sailing Club. Explore the river and bays or sail all the way to the Heads.</p>
+    <p>Cast off from <span id="outing-club">Lane Cove</span>. Explore the river and bays or sail all the way to the Heads.</p>
     <div class="harbour-preview">
-      <canvas aria-label="Sydney Harbour from the club to the Heads, north up" role="img"></canvas>
+      <canvas aria-label="Sydney Harbour from your club to the Heads, north up" role="img"></canvas>
       <a class="chart-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
       <div id="chart-status" role="status">Loading the harbour chart…</div>
     </div>
@@ -124,6 +144,7 @@
     <div id="chart"></div>
     <section>
       <h2 id="brief-title">Boatshed briefing</h2>
+      <p id="brief-club" hidden></p>
       <div id="course-choice" role="group" aria-label="Choose your course">
         <button id="sprint">Sprint</button><button id="laps">River laps</button><button id="river">Full river</button>
       </div>

@@ -1,6 +1,7 @@
 import { clamp, radians, unit } from "../sim/math";
 import { swing, type Mooring } from "../sim/mooring";
 import type { Footprint, HarbourChart } from "./chart";
+import { CLUBS } from "./clubs";
 import { CROSSINGS, footing, LIGHTS } from "./crossings";
 
 const cell = (x: number, z: number) => Math.floor(x / 64) + 1024 * Math.floor(z / 64);
@@ -63,7 +64,11 @@ export class Berths {
       this.boats.push(b);
       this.add(x, z, length * .48, length * (b.motor ? .16 : .14), 0, b);
     };
-    for (const boat of chart.data.yachts) moor(boat);
+    // A club just added has nowhere to launch until it has been surveyed (survey.ts), which this is part of.
+    const launches = CLUBS.map(club => club.launch).filter(Boolean);
+    for (const boat of chart.data.yachts) {
+      if (launches.every(launch => Math.hypot(launch.x - boat.x, launch.z - boat.z) > 2 * boat.length + 6)) moor(boat);
+    }
     // Keep the buoy fields clear of both ferry lanes, including the
     // wider footprint of the double-ended ferries on the Manly run.
     const lanes = new Set<number>();
@@ -83,6 +88,8 @@ export class Berths {
         for (let iz = Math.min(...zs) + 10; iz < north; iz += 38) {
           const x = ix + random(ix, iz) * 17, z = iz + random(iz, ix) * 17;
           if (x * x + z * z < 1500 ** 2 || lanes.has(cell(x, z)) || !contains(ring, x, z)) continue;
+          // Nobody moors where the clubs put their boats in.
+          if (launches.some(launch => Math.hypot(launch.x - x, launch.z - z) < 45)) continue;
           moor({ x, z, length: 6.8 + 7 * random(ix + 17, iz), phase: 2 * Math.PI * random(ix, iz + 32),
             motor: random(iz - 21, ix) < .29, hull: Math.floor(random(ix + 81, iz) * 8), mapped: false });
         }

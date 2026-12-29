@@ -1,8 +1,9 @@
-import { sailable, settle, type Boat } from "../sim/boat";
-import { clamp, difference, distance, unit, wrap, type Point } from "../sim/math";
+import { movedCourse, sailable, settle, type Boat } from "../sim/boat";
+import { bearingTo, clamp, difference, distance, unit, wrap, type Point } from "../sim/math";
 import type { RaceState } from "../sim/race";
 import { gustField } from "../sim/gusts";
-import { CLUB, type HarbourChart } from "./chart";
+import type { HarbourChart } from "./chart";
+import { HOME, onHarbour } from "./clubs";
 import { harbourFleet, moveFerries, type Vessel } from "./ferries";
 import { Sea } from "./weather";
 import { Berths } from "./berths";
@@ -22,15 +23,16 @@ export class Voyage {
   get chart() { return this.#chart; }
   get berths() { return this.#berths; }
   readonly vessels: Vessel[];
-  readonly track: Point[] = [{ ...CLUB }];
+  readonly track: Point[];
   metres = 0;
   private warned = false;
   private lastTouch = -Infinity;
   private trackStep = TRACK_STEP;
 
-  constructor(chart: HarbourChart, from: number, knots: number) {
+  constructor(chart: HarbourChart, from: number, knots: number, readonly club = HOME) {
     this.#chart = chart;
-    this.sea = new Sea(chart, CLUB, from, knots);
+    this.track = [{ ...club.launch }];
+    this.sea = new Sea(chart, club.launch, from, knots);
     this.#berths = new Berths(chart, this.sea.from);
     this.vessels = harbourFleet(chart, this.berths);
     for (const vessel of this.vessels) vessel.move(0);
@@ -164,14 +166,21 @@ export class Voyage {
   }
 }
 
-export function launchVoyage(state: RaceState, chart: HarbourChart, from: number) {
+export function launchVoyage(state: RaceState, chart: HarbourChart, from: number, club = HOME) {
   if (!state.outing) throw Error("Only Free sail can launch from the club");
-  const voyage = state.voyage = new Voyage(chart, from, state.wind.speed);
+  const voyage = state.voyage = new Voyage(chart, from, state.wind.speed, club);
   const { boat } = state;
-  Object.assign(boat, CLUB, { from: voyage.sea.from, wind: voyage.sea.speed });
+  Object.assign(boat, club.launch, { from: voyage.sea.from, wind: voyage.sea.speed });
   state.wind.from = boat.from;
-  // Aim downriver, bearing away just enough to fill the sail on a southerly.
-  settle(boat, sailable(127, boat.from, 58));
+  let heading = 127;
+  if (club !== HOME) {
+    // The buoys and gates off the club are where a race there has them. The voyage is measured in harbour metres.
+    boat.course = movedCourse(boat.course, club.start);
+    for (const thing of [...state.buoys, ...state.outing.course.targets]) Object.assign(thing, onHarbour(club, thing));
+    heading = bearingTo(boat.x, boat.z, club.start);
+  }
+  // Aim downriver, or out past the club's own start, bearing away just enough to fill the sail.
+  settle(boat, sailable(heading, boat.from, 58));
   boat.boomSide = Math.sign(boat.boom);
   if (state.gusts) state.gusts = gustField(state.gusts.seed, { speed: state.wind.speed, from });
   return voyage;

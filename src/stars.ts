@@ -1,11 +1,12 @@
 // The most skill stars earned on each course, kept in this browser so a sailor can come back for the third one.
 import { storageKey } from "./clubhouse/profiles";
+import { clubKey } from "./harbour/clubs";
 import { courseSave, type Course } from "./sim/boat";
 
 /** Skill stars on offer in a race (see MomentLog.stars). */
 export const RACE_STARS = 3;
 const key = (course: Course, club: boolean) =>
-  storageKey("tom-tom-skill-stars-" + (club ? "club" : courseSave(course, "sprint", "river", "")));
+  storageKey("tom-tom-skill-stars-" + (club ? clubKey("club", course.venue) : courseSave(course, "sprint", "river", "")));
 
 export function bestStars(course: Course, club: boolean) {
   try {

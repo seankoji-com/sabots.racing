@@ -3,6 +3,7 @@ import {
   Mesh, PlaneGeometry, Quaternion, ShapeUtils, Vector2, Vector3, type BufferGeometry, type Material,
 } from "three";
 import { pierWidth } from "../../harbour/berths";
+import { clubGround } from "../../harbour/clubs";
 import type { Point } from "../../sim/math";
 import type { Environment } from "../environment";
 import { lump, MeshBuilder, sceneryMaterial, sceneryShader } from "../environment/build";
@@ -233,7 +234,7 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
         const d2 = distance2(x, z), home = assets ? x * x + z * z : Infinity;
         if (d2 > reach * reach || home < 1340 ** 2 || (d2 > 1450 ** 2 && random < .56) || reserved(x, z)) continue;
         const inland = -chart.distance(x, z);
-        if (inland < 3) continue;
+        if (inland < 3 || inland < 145 && clubGround(x, z, 13)) continue;
         const kind = chart.landUse(x, z), y = ground.height(x, z, inland, kind);
         const cliff = onHeads(x, z);
         const brush = kind === 2 || kind === 7 || cliff;
@@ -279,7 +280,7 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
         if (d2 < 840 ** 2 && (brush || random > .47)) {
           for (let i = 1; i <= (brush && high ? 3 : 1); i++) {
             const x2 = x + 15 * hash(ix + i, iz) - 6, z2 = z + 17 * hash(iz + i, ix) - 8;
-            if (chart.distance(x2, z2) < -2) tree(x2, z2, ground.height(x2, z2), height * (.4 + .42 * random), hash(ix - i * 3, iz));
+            if (chart.distance(x2, z2) < -2 && !clubGround(x2, z2, 13)) tree(x2, z2, ground.height(x2, z2), height * (.4 + .42 * random), hash(ix - i * 3, iz));
           }
         }
       }
@@ -337,7 +338,7 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
         const count = Math.ceil(length / (high ? 4 : 7));
         for (let j = 0; j < count; j++) {
           const x = x0 + dx * j / count, z = z0 + dz * j / count;
-          if (Math.abs(chart.distance(x, z)) > 3 || reserved(x, z)) continue;
+          if (Math.abs(chart.distance(x, z)) > 3 || reserved(x, z) || clubGround(x, z, 2)) continue;
           const kind = chart.landUse(x, z);
           if ([4, 6, 9].includes(kind)) continue;
           const a = Math.atan2(dz, dx);
@@ -349,7 +350,7 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
           const cliff = onHeads(x, z);
           if (!cliff && v < .72 && distance2(x, z) < 630 ** 2) {
             const bx = x + inlandX * (7 + 5 * w), bz = z + inlandZ * (7 + 5 * w);
-            if (chart.distance(bx, bz) < -4 && chart.landUse(bx, bz) !== 4) tree(bx, bz, ground.height(bx, bz), 2.2 + 4 * w, v);
+            if (chart.distance(bx, bz) < -4 && chart.landUse(bx, bz) !== 4 && !clubGround(bx, bz, 6)) tree(bx, bz, ground.height(bx, bz), 2.2 + 4 * w, v);
           }
         }
       }

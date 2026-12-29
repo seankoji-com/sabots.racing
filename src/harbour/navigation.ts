@@ -2,7 +2,8 @@ import { markPoint } from "../sim/boat";
 import { bearingText, clamp, distance, radians, type Point } from "../sim/math";
 import { swing } from "../sim/mooring";
 import type { RaceState } from "../sim/race";
-import { CLUB, type HarbourChart } from "./chart";
+import type { HarbourChart } from "./chart";
+import { CLUBS, HOME, type Club } from "./clubs";
 import { CROSSINGS, LIGHTS } from "./crossings";
 
 export const places: readonly [string, number, number][] = [
@@ -27,6 +28,8 @@ export const places: readonly [string, number, number][] = [
 ];
 
 export function locality(at: Point) {
+  const club = CLUBS.find(({ start }) => distance(start.x, start.z, at) < 330);
+  if (club) return club.name;
   let best = 2050, result = "Sydney Harbour";
   for (const [name, x, z] of places) {
     const d = distance(x, z, at);
@@ -71,12 +74,29 @@ function paths(chart: HarbourChart) {
 
 interface Frame extends Point { span: number }
 const mainHarbour: Frame = { x: 5375, z: -180, span: 15900 };
+/** The main harbour with a club and the Heads in it, whatever the shape of the canvas. There is room for the club's name above it and the map credit below. */
+export function harbourFrom(club: Club, chart: HarbourChart, w: number, h: number): Frame {
+  if (club === HOME) return { ...mainHarbour };
+  const { x, z } = club.launch, [, sz, , nz] = chart.data.heads;
+  const east = mainHarbour.x + mainHarbour.span / 2, west = Math.min(mainHarbour.x - mainHarbour.span / 2, x - 1300);
+  const north = Math.max(z, nz), south = Math.min(z, sz), above = 32, below = 26;
+  const metres = Math.max((east - west) / w, (north - south) / Math.max(1, h - above - below));
+  return { x: (east + west) / 2, z: clamp(mainHarbour.z, north + (above - h / 2) * metres, south + (h / 2 - below) * metres), span: metres * w };
+}
 const allWater: Frame = { x: -1820, z: 2310, span: 32200 };
 const sea = "#0c4262", land = "#63977e", ink = "#062640", mint = "#81ffd0", gold = "#ffcf56";
 type Size = "local" | "preview" | "chart";
 
 /** The map owns only a view centre and scale. It never writes to the boat. */
-function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, size: Size, race?: RaceState) {
+function write(ctx: CanvasRenderingContext2D, title: string, left: number, base: number, px: number, fill = "#fff") {
+  ctx.font = '900 ' + px + 'px "Nunito", sans-serif';
+  ctx.textAlign = "center"; ctx.lineWidth = 3; ctx.strokeStyle = "#07324fe6";
+  ctx.strokeText(title, left, base); ctx.fillStyle = fill; ctx.fillText(title, left, base);
+}
+
+/** `nameOffset` is how far below its place the club's name is written, pixels. Left out: above, or below where that has no room. */
+function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, size: Size, race?: RaceState,
+  club = race?.voyage?.club ?? HOME, nameOffset?: number) {
   const mini = size === "local", preview = size === "preview";
   const w = mini ? 200 : Math.max(1, canvas.clientWidth), h = mini ? 160 : Math.max(1, canvas.clientHeight);
   const pixel = mini ? 2 : Math.min(2, window.devicePixelRatio);
@@ -202,32 +222,30 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
     }
   }
 
-  const label = (title: string, left: number, base: number, px: number, fill = "#fff") => {
-    ctx.font = '900 ' + px + 'px "Nunito", sans-serif';
-    ctx.textAlign = "center"; ctx.lineWidth = 3; ctx.strokeStyle = "#07324fe6";
-    ctx.strokeText(title, left, base); ctx.fillStyle = fill; ctx.fillText(title, left, base);
-  };
+  const label = (title: string, left: number, base: number, px: number, fill?: string) => write(ctx, title, left, base, px, fill);
   if (!mini) {
     const occupied: [number, number, number][] = [[17, 19, 12]];
     if (!preview) occupied.push([60, h - 16, 54]);
     if (race) occupied.push([x(race.boat.x), y(race.boat.z) + 3, 17]);
     const fontSize = preview ? 12 : 13;
     ctx.font = '900 ' + fontSize + 'px "Nunito", sans-serif';
+    /** False where there is no room to write it. */
     const pointName = (name: string, e: number, n: number, offset: number, colour?: string) => {
       const width = ctx.measureText(name).width * .5 + 5;
       const left = clamp(x(e), width, w - width), top = y(n) + offset;
-      if (Math.abs(x(e) - left) > 16 || top < 14 || top > h - 5) return;
-      if (occupied.some(([p, q, a]) => Math.abs(p - left) < width + a && Math.abs(q - top) < 16)) return;
+      if (Math.abs(x(e) - left) > 16 || top < 14 || top > h - 5) return false;
+      if (occupied.some(([p, q, a]) => Math.abs(p - left) < width + a && Math.abs(q - top) < 16)) return false;
       occupied.push([left, top, width]);
       label(name, left, top, fontSize, colour);
+      return true;
     };
     const compact = preview && w < 290;
-    pointName(compact ? "Club" : "Lane Cove SC", CLUB.x, CLUB.z, -17, mint);
+    (nameOffset === undefined ? [-17, 24] : [nameOffset]).some(offset => pointName(club.name, club.launch.x, club.launch.z, offset, mint));
     pointName(compact ? "Heads" : "Sydney Heads", (nx + sx) / 2, (nz + sz) / 2, compact ? -10 : -19, "#ffdfb0");
-    pointName("Harbour Bridge", 3753, -1676, -12);
+    if (!compact) pointName("Harbour Bridge", 3753, -1676, -12);
     pointName("Opera House", 4185, -2212, 17);
     pointName("Manly", 10539, 4069, -6);
-    if (!compact) pointName("Watsons Bay", 9784, -862, 16);
+    if (!compact && club.name !== "Watsons Bay") pointName("Watsons Bay", 9784, -862, 16);
     if (!preview) {
       for (const span of CROSSINGS) {
         if (span.length * scale > 40 && span.name !== "Harbour Bridge") pointName(span.name, span.x, span.z, -12);
@@ -241,7 +259,7 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
       pointName("South Head", sx, sz, 19);
     }
   }
-  const cx = x(CLUB.x), cy = y(CLUB.z);
+  const cx = x(club.launch.x), cy = y(club.launch.z);
   ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI * 2);
   ctx.fillStyle = mint; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.stroke();
   if (race) {
@@ -267,14 +285,45 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
 
 export function harbourInset(canvas: HTMLCanvasElement, state: RaceState) {
   const { boat, voyage } = state;
-  const range = Math.hypot(boat.x, boat.z);
+  const range = distance(boat.x, boat.z, voyage!.club.start);
   const span = 430 + clamp((range - 160) / 625, 0, 1) * 526;
   paint(canvas, voyage!.chart, { x: boat.x, z: boat.z, span }, "local", state);
   canvas.setAttribute("aria-label", locality(boat) + ". North up. Heading " + Math.round(boat.heading) + "°.");
 }
 
-export function chartPreview(canvas: HTMLCanvasElement, chart: HarbourChart) {
-  paint(canvas, chart, mainHarbour, "preview");
+export function chartPreview(canvas: HTMLCanvasElement, chart: HarbourChart, club = HOME) {
+  paint(canvas, chart, harbourFrom(club, chart, canvas.clientWidth, canvas.clientHeight), "preview", undefined, club);
+}
+
+/** Every club on one chart, with `picked` named. Returns the club whose dot is under a place on the canvas. */
+export function clubChart(canvas: HTMLCanvasElement, chart: HarbourChart, picked: Club) {
+  const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
+  const frame: Frame = { x: 1800, z: 0, span: Math.max(20200, 9600 * w / h) };
+  const dots = CLUBS.map(club => ({
+    club, x: w / 2 + (club.launch.x - frame.x) * w / frame.span, y: h / 2 - (club.launch.z - frame.z) * w / frame.span,
+  }));
+  // The name goes above its dot, or below where that covers fewer of the others.
+  const at = dots.find(dot => dot.club === picked)!;
+  const north = { x: 17, y: 19 };
+  const covered = (offset: number) => at.y + offset < 14 || at.y + offset > h - 5 ? Infinity : [...dots, north].filter(dot => dot !== at &&
+    Math.abs(dot.x - at.x) < picked.name.length * 3.6 + 8 && Math.abs(dot.y - (at.y + offset - 4)) < 11).length;
+  const offset = covered(24) < covered(-17) ? 24 : -17;
+  paint(canvas, chart, frame, "preview", undefined, picked, offset);
+  const ctx = canvas.getContext("2d")!;
+  for (const dot of [...dots].sort((a, b) => Number(a.club === picked) - Number(b.club === picked))) {
+    const chosen = dot.club === picked;
+    ctx.beginPath(); ctx.arc(dot.x, dot.y, chosen ? 7 : 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = dot.club.colour; ctx.fill();
+    ctx.strokeStyle = chosen ? "#fff" : ink; ctx.lineWidth = chosen ? 2.5 : 1.5; ctx.stroke();
+  }
+  // Again, over any dots that are in its way.
+  ctx.font = '900 12px "Nunito", sans-serif';
+  const half = ctx.measureText(picked.name).width / 2 + 5;
+  write(ctx, picked.name, clamp(at.x, half, w - half), at.y + offset, 12, mint);
+  return (left: number, top: number): Club | undefined => {
+    const [closest] = dots.map(({ club, x, y }) => ({ club, away: Math.hypot(x - left, y - top) })).sort((a, b) => a.away - b.away);
+    return closest.away < 24 ? closest.club : undefined;
+  };
 }
 
 export function openChart(race: RaceState) {
@@ -315,6 +364,7 @@ export function openChart(race: RaceState) {
     if (e.key === "-") zoom(2);
   };
   dialog.showModal();
+  view = harbourFrom(voyage.club, voyage.chart, canvas.clientWidth, canvas.clientHeight);
   if (Math.abs(race.boat.x - view.x) > .45 * view.span ||
       Math.abs(race.boat.z - view.z) > .45 * view.span * canvas.clientHeight / canvas.clientWidth) overview();
   else draw();

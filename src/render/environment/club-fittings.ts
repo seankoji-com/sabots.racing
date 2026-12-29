@@ -206,7 +206,7 @@ export function tiles(paint: Paint, slope: (along: number, up: number, out: numb
   paint.quad([slope(0, 0.965, 0.1), slope(1, 0.965, 0.1), slope(1, 1, 0.14), slope(0, 1, 0.14)], tone(hex, 0.92));
 }
 
-// Painted capitals on the two waterfront boards. Each path is the centre of a brush
+// Painted capitals for the boards on the waterfront. Each path is the centre of a brush
 // stroke, in pairs across and up from the baseline. Round letters overshoot it slightly.
 const ROUND = [4.1, 4.7, 3.8, 5.27, 3.28, 5.69, 2.66, 5.9, 2, 5.95, 1.26, 5.82, .65, 5.44,
   .22, 4.87, 0, 4, 0, 1.8, .22, .95, .65, .35, 1.26, -.02, 2, -.14, 2.66, -.09, 3.28, .13, 3.8, .53];
@@ -218,17 +218,23 @@ const CAPS: Record<string, number[][]> = {
   D: [[0, 3, 0, 5.8, 1.89, 5.8, 2.91, 5.66, 3.6, 5.18, 4, 4.5, 4.11, 3.55,
     4.11, 2.25, 4, 1.3, 3.6, .62, 2.91, .14, 1.89, 0, 0, 0, 0, 3]],
   E: [[3.87, 0, 0, 0, 0, 5.8, 3.87, 5.8], [0, 2.98, 3.4, 2.98]],
+  F: [[0, -.57, 0, 5.8, 3.87, 5.8], [0, 2.98, 3.4, 2.98]],
   G: [[...ROUND, 4.02, .77, 4.02, 2.66, 2, 2.66]],
   H: [[0, -.57, 0, 6.37], [0, 2.96, 4, 2.96], [4, -.57, 4, 6.37]],
   I: [[0, -.57, 0, 6.37]],
   L: [[0, 6.37, 0, 0, 3.93, 0]],
+  M: [[0, -.57, 0, 5.8, .3, 5.8, 2.35, 1.6, 2.65, 1.6, 4.7, 5.8, 5, 5.8, 5, -.57]],
   N: [[0, -.57, 0, 6.37], [0, 6, 4.22, -.21], [4.22, -.57, 4.22, 6.37]],
   O: [[...ROUND, 4.08, 1.23, 4.2, 2.1, 4.2, 3.71, 4.1, 4.7]],
+  P: [[0, -.57, 0, 5.8, 2.55, 5.8, 3.25, 5.63, 3.71, 5.15, 3.85, 4.45, 3.71, 3.6, 3.25, 3.02, 2.55, 2.8, 0, 2.8]],
+  R: [[0, -.57, 0, 5.8, 2.55, 5.8, 3.25, 5.63, 3.71, 5.15, 3.85, 4.45, 3.71, 3.6, 3.25, 3.02, 2.55, 2.8, 0, 2.8], [1.9, 2.8, 4.2, -.5]],
   S: [[3.88, 4.9, 3.31, 5.54, 2.62, 5.84, 1.76, 5.91, .93, 5.75, .38, 5.37, .09, 4.8, .09, 4.16,
     .38, 3.64, .98, 3.24, 3.05, 2.64, 3.65, 2.28, 3.96, 1.75, 3.96, 1.06, 3.67, .46, 3.04, .02, 2.13, -.12,
     1.3, -.06, .58, .22, -.02, .8]],
   T: [[-.47, 5.8, 4.51, 5.8], [2.02, 5.8, 2.02, -.57]],
   U: [[0, 6.37, 0, 1.71, .14, 1, .55, .38, 1.2, 0, 2, -.12, 2.79, 0, 3.45, .38, 3.86, 1, 4, 1.71, 4, 6.37]],
+  W: [[-.2, 6.2, 1.3, 0, 1.7, 0, 2.9, 4.8, 3.1, 4.8, 4.3, 0, 4.7, 0, 6.2, 6.2]],
+  Y: [[-.3, 6.2, 2, 2.9], [4.3, 6.2, 2, 2.9], [2, 3.2, 2, -.57]],
   " ": [],
 };
 
@@ -250,7 +256,7 @@ function letter(paint: Paint, path: number[], point: (x: number, y: number) => V
 /** An enamel sign with the same pair of sails as the skipper's cap. */
 export function sign(paint: Paint, face: Face, words: string, middle: number, low: number, height: number, out: number) {
   const scale = height / 10.7, ink = 0xfffae8, gold = tone(0xfbb62f), white = tone(ink);
-  const spacing: Record<string, number> = { I: 2.57, L: 5.72, E: 5.9, A: 6.94, S: 6.46, T: 6.45, " ": 3.02 };
+  const spacing: Record<string, number> = { I: 2.57, L: 5.72, E: 5.9, A: 6.94, S: 6.46, T: 6.45, " ": 3.02, F: 5.9, M: 7.6, P: 6.2, W: 8.7, Y: 6.3 };
   const advance = (c: string) => spacing[c] ?? 6.57;
   const width = [...words].reduce((sum, c) => sum + advance(c), 13.23);
   const half = width * scale / 2;

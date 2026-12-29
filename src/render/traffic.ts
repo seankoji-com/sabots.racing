@@ -34,8 +34,8 @@ export function createTraffic(scene: Scene, added: (boat: Group) => void = () =>
         if (!boats[kind]) launch(kind);
       }
     },
-    update(pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }, rowerTime = time, camera?: Camera, impacts?: SurfaceImpact[]) {
-      row(rowerTime, visible, camera, height, time, impacts);
+    update(pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }, rowerTime: number | null = time, camera?: Camera, impacts?: SurfaceImpact[]) {
+      row(rowerTime ?? 0, visible && rowerTime !== null, camera, height, time, impacts);
       drift(time,height,visible,boat);
       const hull = pass && (boats[pass.kind] ?? launch(pass.kind));
       for (const kind of KINDS) {

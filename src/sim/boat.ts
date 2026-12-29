@@ -3,6 +3,7 @@
 import { polarDrive } from "./polar";
 import { bearingAway, moveRudder, slowBite } from "./helm";
 import type { FleetBoat } from "./fleet";
+import { clubKey, HOME, openWater, type Club, type ClubId } from "../harbour/clubs";
 import { approach, bearingTo, clamp, degrees, difference, distance, mix, radians, unit, wrap, type Point } from "./math";
 
 /**
@@ -57,6 +58,8 @@ export interface Course {
   fullCircuit?: boolean;
   /** A finish line of its own, square to the leg home. Without one, boats finish back through the start line. */
   finish?: RaceLine;
+  /** The club it is laid off, when that is not Lane Cove (atClub). Its positions are measured from that club's start. */
+  venue?: ClubId;
 }
 
 /** A line between two buoys that boats sail across: where its middle is, which way they cross it, how long it is. */
@@ -166,9 +169,32 @@ export const isSprint = (course: Course) => /^sprint(-\d+)?$/.test(course.id ?? 
  * keep the keys they always had, and every other course its own, named after it.
  */
 export const courseSave = (course: Course, sprint: string, other: string, prefix: string) =>
-  course.id === SPRINT.id ? sprint : course.id ? prefix + course.id : other;
+  clubKey(course.id === SPRINT.id ? sprint : course.id ? prefix + course.id : other, course.venue);
 /** Laps of the river course. */
 export const lapCourse = (laps: number): Course => ({ marks: RACE_MARKS, laps });
+const away = new WeakMap<Course, Map<ClubId, Course>>();
+/**
+ * A river course as it is laid off another club: the same start and finish lines and the same angles to the breeze,
+ * with every leg longer or shorter to suit the water there. The same object each time it is asked for.
+ */
+export function atClub(course: Course, club: Club): Course {
+  if (club.id === HOME.id) return course;
+  let laid = away.get(course);
+  if (!laid) away.set(course, laid = new Map());
+  let there = laid.get(club.id);
+  if (!there) {
+    const marks = course.marks.map(mark => ({
+      ...mark, along: startLine.along + (mark.along - startLine.along) * club.scale, across: mark.across * club.scale,
+    }));
+    laid.set(club.id, there = { ...course, marks, venue: club.id });
+  }
+  return there;
+}
+/** The same marks measured from somewhere else: a club's course as Free sail has it, in harbour metres. */
+export function movedCourse(course: Course, by: Point): Course {
+  const shift = coursePosition(by);
+  return { marks: course.marks.map(mark => ({ ...mark, along: mark.along + shift.along, across: mark.across + shift.across })), laps: course.laps };
+}
 /** The middle of the start and finish line. */
 export const lineCentre = (): Point => coursePoint(startLine.along, 0);
 
@@ -860,7 +886,9 @@ export function updateBoat(
     boat.recover = 1.85;
     return `${boat.playerName ?? "Tom Tom"} capsized. Righting the dinghy…`;
   }
-  if (!freeSail && strayDistance(boat) > 100) {
+  const { venue } = boat.course;
+  // Off another club the bank can be nearer than that. She is put back before she is on it.
+  if (!freeSail && (strayDistance(boat) > 100 || venue && !openWater(venue, boat.x, boat.z))) {
     resetToCourse(boat);
     return "Back on the course.";
   }
@@ -887,6 +915,8 @@ export const SAIL_ON_DISTANCE = 320;
  * Both finish lines are crossed heading west or north-west, so a boat bears only a little onto it.
  */
 export const SAIL_ON_HEADING = 284;
+/** How far ahead of a finished boat the water has to be open at another club, or she stops where she is. */
+const SAIL_ON_LOOKOUT = 40;
 /** The easy pace, in m/s (about 3.5 kn), she settles to once she has finished. */
 const SAIL_ON_PACE = 1.8;
 
@@ -913,7 +943,9 @@ export function sailOn(boat: Boat, dt: number) {
   }
   boat.steer = approach(boat.steer, 0, 3, dt);
   boat.heading = wrap(boat.heading + clamp(difference(SAIL_ON_HEADING, boat.heading), -6 * dt, 6 * dt));
-  const clear = distance(boat.x, boat.z, centre) >= SAIL_ON_DISTANCE;
+  const { venue } = boat.course, ahead = unit(boat.heading);
+  const clear = distance(boat.x, boat.z, centre) >= SAIL_ON_DISTANCE ||
+    !!venue && !openWater(venue, boat.x + ahead.x * SAIL_ON_LOOKOUT, boat.z + ahead.z * SAIL_ON_LOOKOUT);
   boat.speed = approach(boat.speed, clear ? 0 : SAIL_ON_PACE, clear ? 0.5 : 0.35, dt);
   boat.leeway = approach(boat.leeway, 0, 2.3, dt);
   boat.heel = approach(boat.heel, 0, 0.8, dt);

@@ -1,5 +1,8 @@
 // Which 3D player draws the river. Unity draws it for desktop browsers on the website. Three.js draws it everywhere else:
-// phones and tablets, the iPad and Windows apps, Sydney Harbour, the art checks, and wherever Unity can't start.
+// phones and tablets, the iPad and Windows apps, Sydney Harbour and the clubs round it, the art checks, and wherever
+// Unity can't start.
+import { HOME } from "./harbour/clubs";
+import { savedClub } from "./harbour/selection";
 import type { InputEvent, RaceOptions } from "./sim/race";
 
 export type Engine = "unity" | "three";
@@ -22,6 +25,8 @@ export interface Surroundings {
   saved: string | null;
   failed: boolean;
   launch: Launch | null;
+  /** The sailor's club is somewhere other than Lane Cove, which is all that Unity can draw. */
+  away: boolean;
   coarse: boolean;
   webgl2: boolean;
   /** Data Saver is on, or the connection is too slow for the bigger download. */
@@ -41,7 +46,7 @@ export function chooseEngine(at: Surroundings): Engine {
   const asked = params.get("engine");
   if (asked === "three" || asked === "unity") return asked;
   if (at.launch?.engine) return at.launch.engine;
-  if (!canChoose(at) || at.failed) return "three";
+  if (at.away || !canChoose(at) || at.failed) return "three";
   if (THREE_ONLY.some(name => params.has(name) && params.get(name) !== "0")) return "three";
   if (at.saved === "three" || at.saved === "unity") return at.saved;
   return at.spare || at.small ? "three" : "unity";
@@ -89,7 +94,7 @@ export function surroundings(): Surroundings {
   const { hardwareConcurrency: cores = 8, deviceMemory: gigabytes = 8 } = navigator as Navigator & { deviceMemory?: number };
   return {
     search: location.search, saved: read(local, ENGINE_KEY), failed: read(session, FAILED_KEY) === "1",
-    launch: parseLaunch(read(session, LAUNCH_KEY)),
+    launch: parseLaunch(read(session, LAUNCH_KEY)), away: savedClub() !== HOME,
     coarse: matchMedia("(pointer: coarse)").matches, webgl2,
     spare: !!connection?.saveData || /2g|3g/.test(connection?.effectiveType ?? ""),
     small: cores <= 4 || gigabytes <= 4,
@@ -142,13 +147,18 @@ export function giveUpOnUnity(launch?: Omit<Launch, "engine">) {
 /** The choice in Settings. As with Graphics, it asks for a second press when a race would be lost. */
 export function bindEngineChoice(engine: Engine, docked: () => boolean) {
   const button = document.querySelector<HTMLButtonElement>("#engine-toggle")!;
-  button.hidden = !HAS_UNITY || !canChoose(surroundings());
-  if (button.hidden) return () => {};
+  const able = HAS_UNITY && canChoose(surroundings());
+  if (!able) {
+    button.hidden = true;
+    return () => {};
+  }
   const name = (which: Engine) => which === "unity" ? "New" : "Classic";
   const other: Engine = engine === "unity" ? "three" : "unity";
   let armed = false;
   const reset = () => {
     armed = false;
+    // There is nothing to choose at another club: only the classic player can draw it.
+    button.hidden = savedClub() !== HOME;
     button.textContent = "River: " + name(engine);
   };
   reset();
