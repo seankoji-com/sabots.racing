@@ -1,9 +1,9 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DataTexture, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  Box3, BufferAttribute, BufferGeometry, Color, DataTexture, type Frustum, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   RingGeometry, Vector3,
 } from "three";
 import type { HarbourChart } from "../../harbour/chart";
-import { fromShed } from "../../harbour/clubs";
+import { CLUBS, fromShed } from "../../harbour/clubs";
 import { CROSSINGS } from "../../harbour/crossings";
 import { clamp, mix, unit, type Point } from "../../sim/math";
 import { hash, type EnvironmentData } from "../environment/data";
@@ -12,6 +12,7 @@ import { surfaceMaterial, type GroundShade } from "../environment/surface";
 import type { Lighting } from "../environment/sun";
 import type { Quality } from "../frame";
 import type { ShoreMask } from "../water";
+import { charlesStreet, cockatoo, museum, shipyardRemains, terminal, terraces, walsh, woolloomooloo } from "./precincts";
 
 const COLOURS = [0x686642, 0x607144, 0x405332, 0x79934c, 0xd2be90, 0xb5a080, 0x9b9589, 0x615c41, 0x928e83, 0xa8a198];
 const rock = new Color(0xb4a080), dry = new Color(0xd7c295);
@@ -21,8 +22,17 @@ const curve = (a: number, b: number, x: number) => {
 };
 
 export function onHeads(x: number, z: number) {
-  return (x > 10900 && z > 1300 && z < 3560) || (x > 10200 && z > -1300 && z < 520);
+  return (x > 10900 && z > 1300 && z < 3560) || (x > (z < -435 ? 10445 : 10200) && z > -1300 && z < 520);
 }
+
+// Only a handful of cells touch a club. Most vertices in the height grid
+// can skip the precise test against all twelve ramps and their aprons.
+const cell = (x: number, z: number) => Math.floor(x / 256) + Math.floor(z / 256) * 256;
+const yards = new Set<number>();
+for (const { shed } of CLUBS) {
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) yards.add(cell(shed.x, shed.z) + i + j * 256);
+}
+export const nearClub = (x: number, z: number) => yards.has(cell(x, z));
 
 /** Ground shared by the terrain, buildings, shoreline and the chase camera.
  * The club keeps its surveyed banks. The coarser elevation tiles record
@@ -34,7 +44,7 @@ export class Ground {
   height(x: number, z: number, inland = -this.chart.distance(x, z), kind = this.chart.landUse(x, z)) {
     const h = this.natural(x, z, inland, kind);
     // A clubhouse and its rigging deck stand on level ground, with a bank sloping up behind them.
-    return h > 1 && inland < 185 ? Math.max(1, Math.min(h, 1 + .75 * (fromShed(x, z) - 9))) : h;
+    return h > 1 && inland < 185 && nearClub(x, z) ? Math.max(1, Math.min(h, 1 + .75 * (fromShed(x, z) - 9))) : h;
   }
 
   private natural(x: number, z: number, inland: number, kind: number) {
@@ -42,6 +52,9 @@ export class Ground {
     if (x > this.chart.data.extent.east - 64) return -6;
     const local = this.river && x * x + z * z < 1650 ** 2 ? this.river : undefined;
     if (local && x * x + z * z < 890 ** 2) return local.ground(x, z);
+    if (inland > 0 && (terminal(x, z) || museum(x, z) || walsh(x, z) || woolloomooloo(x, z)))
+      return Math.min(2.25, inland * 1.5);
+    if (inland > 0 && shipyardRemains(x, z)) return .24;
     const sand = kind === 4;
     const cliff = !sand && onHeads(x, z);
     const coastal = inland < 0 ? Math.max(-6, inland * (sand ? .18 : 1.4))
@@ -57,14 +70,90 @@ export class Ground {
       if (Math.abs(x - 10582) < 117 && Math.abs(z - 4102) < 109)
         top = mix(2.1, top, curve(0, 32, Math.max(Math.abs(x - 10582) - 85, Math.abs(z - 4102) - 77)));
       if (Math.abs(x - 5150) < 57 && Math.abs(z + 1965) < 52) top = 4;
-      if (Math.abs(x - 3741) < 43 && Math.abs(z + 1265) < 60) top = 3;
+      if (x > 10314 && x < 10395 && z > -739 && z < -590) top = 3;
+      if (charlesStreet(x, z)) top = Math.min(top, 1.7 + inland * .17);
       if (Math.abs(x - 10276) < 32 && Math.abs(z - 412) < 35) top = 10;
       const rise = cliff ? 13 : sand ? 52 : kind === 9 ? 47 : 36;
       if (cliff && x > 11750 && z < 3200) top = Math.max(top, 34 + 22 * curve(11750, 12200, x));
       h = mix(coastal, Math.max(Math.min(3.5, coastal), top), curve(0, rise, inland));
     }
-    return local ? mix(local.ground(x, z), h, curve(890, 1650, Math.hypot(x, z))) : h;
+    if (local) h = mix(local.ground(x, z), h, curve(890, 1650, Math.hypot(x, z)));
+    // The quarry left a steep sandstone platform above the two dry docks.
+    // Retain its natural outline, with level aprons right around the island.
+    if (inland > 0 && cockatoo(x, z)) {
+      const shelf = Math.min(z + 1216, -z - 1055 + (x - 213) * .123, x - 68, 362 - x);
+      h = Math.min(2.32, inland * 1.65) + 14.8 * curve(0, 15, shelf);
+    }
+    if (inland > 0) h = terraces(x, z, h);
+    return h;
   }
+}
+
+// Each grid is a square ring around the preceding one. Group the index
+// runs in compass order so adjacent visible stretches draw in one call.
+// Zero is the centre of the finest grid. All coarser grids have a hole there.
+const SECTOR = [
+   1,  2,  3, 4,
+  12,  0,  0, 5,
+  11,  0,  0, 6,
+  10,  9,  8, 7,
+];
+
+// Both meshes have fewer than 32 sections. Keep their index buffers and
+// normals intact, only changing draw ranges when a section enters or leaves.
+function sections(geometry: BufferGeometry, runs: { bounds: Box3; start: number; count: number }[]) {
+  const box = new Box3();
+  let visible = -1;
+  return (frustum: Frustum | undefined, translation: Vector3) => {
+    if (!frustum) {
+      visible = -1;
+      geometry.clearGroups();
+      return;
+    }
+    let mask = 0;
+    for (let i = 0; i < runs.length; i++) {
+      const { bounds, count } = runs[i];
+      if (count && frustum.intersectsBox(box.copy(bounds).translate(translation))) mask |= 1 << i;
+    }
+    if (mask === visible) return;
+    visible = mask;
+    geometry.clearGroups();
+    for (let i = 0; i < runs.length; i++) {
+      if (!(mask & (1 << i))) continue;
+      const { start, count } = runs[i], last = geometry.groups.at(-1);
+      if (last && last.start + last.count === start) last.count += count;
+      else geometry.addGroup(start, count, 0);
+    }
+  };
+}
+
+export class HarbourTerrain extends BufferGeometry {
+  readonly sectors = Array.from({ length: 13 }, () => ({ bounds: new Box3(), start: 0, count: 0 }));
+  readonly select = sections(this, this.sectors);
+}
+
+// The surveyed river strip already follows the bank in order. Divide
+// it once on arrival and return it to a single draw for the home course.
+export function riverBank(group: Group) {
+  const strip = group.getObjectByName("shore-strip");
+  if (!(strip instanceof Mesh) || Array.isArray(strip.material)) return;
+  const { geometry, material } = strip, index = geometry.index;
+  if (!index) return;
+  const grouped = [material], position = geometry.attributes.position;
+  const size = 3 * Math.ceil(index.count / (24 * 3));
+  const runs = [], p = new Vector3();
+  for (let start = 0; start < index.count; start += size) {
+    const count = Math.min(size, index.count - start), bounds = new Box3();
+    for (let i = start; i < start + count; i++) bounds.expandByPoint(p.fromBufferAttribute(position, index.array[i]));
+    bounds.max.y = Math.max(bounds.max.y, -bounds.min.y);
+    bounds.min.y = -bounds.max.y;
+    runs.push({ bounds, start, count });
+  }
+  const select = sections(geometry, runs);
+  return (frustum?: Frustum) => {
+    strip.material = frustum ? grouped : material;
+    select(frustum, group.position);
+  };
 }
 
 // Nested, world-aligned grids. At the junction every second vertex is
@@ -76,10 +165,24 @@ export function* buildTerrain(ground: Ground, at: Point, quality: Quality) {
   const levels = quality === "high" ? 5 : 6;
   const count = stride * stride * levels;
   const points = new Float32Array(count * 3), colours = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
   const surface = new Float32Array(count * 4);
-  const indices: number[] = [];
+  const mesh = new HarbourTerrain();
+  const quarter = n / 4, capacity = quarter * quarter * 6;
+  const Index = count > 65535 ? Uint32Array : Uint16Array;
+  const indices = new Index(capacity * (4 + 12 * levels));
+  for (const [i, sector] of mesh.sectors.entries()) {
+    if (i) sector.start = capacity * (4 + (i - 1) * levels);
+  }
+  let cursor = 0;
   const { chart } = ground;
   const colour = new Color();
+  // Accumulate the two triangles' area-weighted normals as we emit each
+  // square. This keeps the work within the same time slices as the heights.
+  const add = (p: number, x: number, y: number, z: number) => {
+    indices[cursor++] = p;
+    normals[3 * p] += x; normals[3 * p + 1] += y; normals[3 * p + 2] += z;
+  };
   for (let level = 0; level < levels; level++) {
     const step = 4 << level;
     const first = level * stride * stride;
@@ -96,10 +199,10 @@ export function* buildTerrain(ground: Ground, at: Point, quality: Quality) {
           if ((j === 0 || j === n) && i % 2) y = .5 * (ground.height(x - step, z) + ground.height(x + step, z));
         }
         points[3 * p] = x; points[3 * p + 1] = y; points[3 * p + 2] = -z;
-        const beach = kind === 4;
+        const beach = kind === 4 && y < 4.6;
         const paved = kind === 6 || kind === 9;
         const bank = curve(1, beach ? 24 : 11, inland);
-        colour.setHex(COLOURS[kind] ?? COLOURS[1]).lerp(beach ? dry : rock, 1 - bank);
+        colour.setHex(kind === 4 && !beach ? COLOURS[3] : COLOURS[kind] ?? COLOURS[1]).lerp(beach ? dry : rock, 1 - bank);
         colour.multiplyScalar(.82 + hash(x, z) * .25).toArray(colours, p * 3);
         surface[p * 4] = x * .65 + z * .76;
         surface[p * 4 + 1] = paved ? 1 : -.55;
@@ -108,17 +211,43 @@ export function* buildTerrain(ground: Ground, at: Point, quality: Quality) {
         if (!i || !j || (level && j > inner && j <= outer && i > inner && i <= outer)) continue;
         const a = p - stride - 1, b = a + 1, c = p - 1;
         if (Math.max(y, points[a * 3 + 1], points[b * 3 + 1], points[c * 3 + 1]) < -.84) continue;
-        indices.push(a, b, c, b, p, c);
+        const area = step * step, ay = points[a * 3 + 1], by = points[b * 3 + 1], cy = points[c * 3 + 1];
+        const sector = mesh.sectors[SECTOR[4 * Math.floor((j - 1) / quarter) + Math.floor((i - 1) / quarter)]];
+        cursor = sector.start + sector.count;
+        sector.count += 6;
+        // The mirror sees the same footprint reflected across the water.
+        // Include both signs of the height in the shared visibility test.
+        const { min, max } = sector.bounds;
+        min.x = Math.min(min.x, x - step); max.x = Math.max(max.x, x);
+        min.z = Math.min(min.z, -z); max.z = Math.max(max.z, step - z);
+        max.y = Math.max(max.y, Math.abs(y), Math.abs(ay), Math.abs(by), Math.abs(cy));
+        min.y = -max.y;
+        const ax = step * (ay - by), az = step * (cy - ay), bx = step * (cy - y), bz = step * (y - by);
+        add(a, ax, area, az); add(b, ax, area, az); add(c, ax, area, az);
+        add(b, bx, area, bz); add(p, bx, area, bz); add(c, bx, area, bz);
       }
       if (!(j % 12)) yield;
     }
   }
-  const mesh = new BufferGeometry();
+  for (let i = 0; i < normals.length; i += 3) {
+    if (!(i % 24576)) yield;
+    if (!normals[i + 1]) continue;
+    const length = Math.sqrt(normals[i] ** 2 + normals[i + 1] ** 2 + normals[i + 2] ** 2);
+    normals[i] /= length; normals[i + 1] /= length; normals[i + 2] /= length;
+  }
+  // Compact out submerged squares without a second index allocation.
+  let used = 0;
+  for (const sector of mesh.sectors) {
+    indices.copyWithin(used, sector.start, sector.start + sector.count);
+    sector.start = used;
+    used += sector.count;
+  }
   mesh.setAttribute("position", new BufferAttribute(points, 3));
   mesh.setAttribute("color", new BufferAttribute(colours, 3));
   mesh.setAttribute("surf", new BufferAttribute(surface, 4));
-  mesh.setIndex(indices);
-  mesh.computeVertexNormals();
+  mesh.setIndex(new BufferAttribute(indices.subarray(0, used), 1));
+  mesh.setAttribute("normal", new BufferAttribute(normals, 3));
+  mesh.addGroup(0, used, 0);
   return mesh;
 }
 
@@ -232,18 +361,29 @@ export function distantWater(lighting: Lighting) {
   return sheet;
 }
 
-/** Depth tint, lapping foam and wind-shadow texture. Samples are aligned
- * on the same 4 m grid at every re-centre so the shore doesn't swim. */
-export function* buildMask(chart: HarbourChart, at: Point, from: number, sun: Vector3): Generator<void, ShoreMask> {
+/** With the same wind and sun, the overlap of two unfeathered masks is
+ * identical. A 128 m move leaves only 32 new columns or rows to trace. */
+export function* buildMask(chart: HarbourChart, at: Point, from: number, sun: Vector3,
+    previous?: ShoreMask): Generator<void, ShoreMask> {
   const width = 192, cell = 4, distanceRange = 48;
   const west = at.x - width * cell / 2, south = at.z - width * cell / 2;
   const data = new Uint8Array(width * width * 4), dir = unit(from);
+  const dx = previous ? (west - previous.west) / cell : 0, dz = previous ? (south - previous.south) / cell : 0;
+  const reuse = previous?.channels === 4 && previous.width === width && previous.height === width &&
+    previous.cell === cell && Number.isInteger(dx) && Number.isInteger(dz) && Math.abs(dx) < width;
+  const left = Math.max(0, -dx), right = Math.min(width, width - dx);
   const horizontal = Math.max(.01, Math.hypot(sun.x, sun.z));
   const sx = sun.x / horizontal, sz = -sun.z / horizontal, slope = Math.max(.12, sun.y / horizontal);
   const decks = CROSSINGS.map(span => ({ span, x: span.x - sx * span.height / slope, z: span.z - sz * span.height / slope }))
     .filter(({ span, x, z }) => Math.hypot(x - at.x, z - at.z) < .5 * span.length + width * cell * .75);
   for (let j = 0; j < width; j++) {
     for (let i = 0; i < width; i++) {
+      if (reuse && i === left && j + dz >= 0 && j + dz < width) {
+        const start = 4 * ((j + dz) * width + left + dx);
+        data.set(previous.data.subarray(start, start + (right - left) * 4), 4 * (j * width + left));
+        i = right - 1;
+        continue;
+      }
       const x = west + (i + .5) * cell, z = south + (j + .5) * cell;
       const depth = chart.distance(x, z);
       const k = 4 * (j * width + i);

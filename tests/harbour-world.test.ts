@@ -1,5 +1,6 @@
-import { expect, test } from "vitest";
-import { Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3 } from "three";
+import { expect, test, vi } from "vitest";
+import { BufferGeometry, Float32BufferAttribute, Frustum, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3 } from "three";
+import { clubById } from "../src/harbour/clubs";
 import { CLUB } from "../src/harbour/chart";
 import { QUAY } from "../src/harbour/berths";
 import { unit } from "../src/sim/math";
@@ -9,7 +10,7 @@ import { ChaseCamera } from "../src/render/camera";
 import { lightingFor } from "../src/render/environment/sun";
 import { HarbourView } from "../src/render/harbour";
 import { openingLeaf } from "../src/render/harbour/bridges";
-import { buildMask } from "../src/render/harbour/terrain";
+import { buildMask, buildTerrain, Ground, riverBank } from "../src/render/harbour/terrain";
 import type { ShoreMask, WaterView } from "../src/render/water";
 import { featherShoreMask } from "../src/render/water/shore";
 import type { World } from "../src/render/world";
@@ -89,7 +90,92 @@ test("the bridge throws shade in the sun direction without changing navigable de
   expect([...data.slice(0, 4)]).toEqual([255, 0, 0, 255]);
 });
 
+test("moving the shore mask reuses only texels identical to tracing from scratch", () => {
+  const sun = lightingFor("evening").direction;
+  const make = (x: number, z: number, previous?: ShoreMask) => {
+    const build = buildMask(chart, { x, z }, 30, sun, previous);
+    let next = build.next();
+    while (!next.done) next = build.next();
+    return next.value;
+  };
+  const first = make(3712, -1664), copy = first.data.slice();
+  for (const [x, z] of [[3840, -1664], [3584, -1536], [3712, -1792], [4736, -2688], [3717, -1664]]) {
+    const moved = make(x, z, first);
+    expect(Buffer.compare(moved.data, make(x, z).data)).toBe(0);
+  }
+  expect(Buffer.compare(first.data, copy)).toBe(0);
+});
+
+test("river strips draw contiguous banks, including the last triangle, and reset for a race", () => {
+  const group = new Group(), geometry = new BufferGeometry(), material = new MeshBasicMaterial();
+  const positions: number[] = [];
+  for (let i = 0; i < 25; i++) {
+    const x = i < 6 || i >= 22 ? 100 : 0;
+    positions.push(x, 1, -10, x + 1, 1, -10, x, 2, -10);
+  }
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setIndex(Array.from({ length: positions.length / 3 }, (_, i) => i));
+  const strip = new Mesh(geometry, material);
+  strip.name = "shore-strip";
+  group.add(strip);
+  const select = riverBank(group)!;
+  const frustum = new Frustum().setFromProjectionMatrix(new PerspectiveCamera(60, 1, .1, 100).projectionMatrix);
+  select(frustum);
+  expect(geometry.groups).toEqual([{ start: 18, count: 48, materialIndex: 0 }]);
+  group.position.x = -100;
+  select(frustum);
+  expect(geometry.groups).toEqual([{ start: 0, count: 18, materialIndex: 0 }, { start: 66, count: 9, materialIndex: 0 }]);
+  expect(strip.material).toEqual([material]);
+  select();
+  expect(strip.material).toBe(material);
+  expect(geometry.groups).toHaveLength(0);
+  select(frustum);
+  expect(geometry.groups).toHaveLength(2);
+  geometry.dispose();
+  material.dispose();
+});
+
 for (const quality of ["high", "low"] as const) {
+  test(quality + " keeps the visible terrain and its reflection during turns at home and away", () => {
+    const at = { x: 8704, z: -3456 };
+    const build = buildTerrain(new Ground(chart), at, quality);
+    let step = build.next();
+    while (!step.done) step = build.next();
+    const land = step.value, index = land.index!.array, points = land.attributes.position;
+    const camera = new PerspectiveCamera(64, 16 / 9, .1, 5000);
+    const frustum = new Frustum(), projection = new Matrix4(), p = new Vector3();
+    const { start } = clubById("rose-bay");
+    for (const offset of [new Vector3(), new Vector3(-start.x, 0, start.z)]) {
+      camera.position.set(at.x + 65, 4, -at.z - 74).add(offset);
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        camera.lookAt(p.set(Math.cos(angle), -.06, Math.sin(angle)).add(camera.position));
+        camera.updateMatrixWorld();
+        frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        land.select(frustum, offset);
+        let drawn = 0, last = 0;
+        for (const group of land.groups) {
+          expect(group.start).toBeGreaterThanOrEqual(last);
+          last = group.start + group.count;
+          expect(last).toBeLessThanOrEqual(index.length);
+          drawn += group.count;
+        }
+        expect(drawn).toBeLessThan(index.length);
+        // Inspect the actual indexed squares independently of sector bounds.
+        let group = 0;
+        for (let j = 0; j < index.length; j++) {
+          const run = land.groups[group];
+          if (run && run.start === j) { j += run.count - 1; group++; continue; }
+          p.fromBufferAttribute(points, index[j]).add(offset);
+          if (frustum.containsPoint(p) || frustum.containsPoint(p.setY(-p.y))) {
+            throw Error("Hidden shoreline in view at " + p.toArray());
+          }
+        }
+      }
+    }
+    land.dispose();
+  });
+
   test(quality + " swaps a complete district, retires old buffers, restores the river and can launch again",
     { timeout: 45000 }, () => {
       const { state } = outing();
@@ -105,7 +191,14 @@ for (const quality of ["high", "low"] as const) {
         setShore: (mask?: ShoreMask) => masks.push(mask),
         invalidateReflectCache: () => {}, heightAt: () => 0,
       } as unknown as WaterView;
-      const view = new HarbourView(chart, world, water, quality);
+      const motion = { matches: false };
+      vi.stubGlobal("matchMedia", () => motion);
+      let view: HarbourView;
+      try {
+        view = new HarbourView(chart, world, water, quality);
+      } finally {
+        vi.unstubAllGlobals();
+      }
       view.launch(state, 30);
       view.update(state.voyage, CLUB, 0, camera);
       expect(masks).toHaveLength(1);
@@ -133,5 +226,77 @@ for (const quality of ["high", "low"] as const) {
       expect(activations).toEqual([true, false, true]);
       expect(view.group.children.length).toBe(children);
       expect(state.boat).toMatchObject(CLUB);
+      // One yield per frame makes a venue change and a rescue land in
+      // the middle of a rebuild, regardless of the test machine's speed.
+      let now = 0;
+      const clock = vi.spyOn(performance, "now").mockImplementation(() => now += 2);
+      try {
+        const turn = () => view.update(state.voyage, next, 1, camera);
+        const district = () => view.group.getObjectByName("harbour-district")!;
+        const original = district(), initial = masks.length;
+        const instances = original.children.filter(p => p instanceof InstancedMesh);
+        let retired = 0;
+        for (const mesh of instances) mesh.addEventListener("dispose", () => retired++);
+        for (let i = 0; i < 30; i++) turn();
+        expect(masks).toHaveLength(initial);
+        expect(district()).toBe(original);
+        const rescue = { x: 3440, z: -1430 };
+        view.update(state.voyage, rescue, 2, camera);
+        expect(masks).toHaveLength(initial + 1);
+        expect(masks.at(-1)?.west).toBe(3456 - 384);
+        expect(retired).toBe(instances.length);
+        expect(retired).toBeGreaterThan(0);
+        const precinct = view.group.getObjectByName("Luna Park midway");
+        expect(precinct).toBeDefined();
+        const ride = view.group.getObjectByName("North Shore train")!;
+        expect(ride.visible).toBe(true);
+        const boats = view.group.getObjectByName("Club sailing")!;
+        const wheel = view.group.getObjectByName("Luna Park")!.children[1];
+        expect(boats.visible).toBe(true);
+        expect(wheel.rotation.z).not.toBe(0);
+        motion.matches = true;
+        view.update(state.voyage, rescue, 2.5, camera);
+        expect(ride.visible).toBe(false);
+        expect(boats.visible).toBe(false);
+        expect(view.group.getObjectByName("Rose Bay seaplane")!.visible).toBe(false);
+        expect(Math.abs(wheel.rotation.z)).toBe(0);
+        motion.matches = false;
+        view.update(state.voyage, rescue, 2.6, camera);
+        expect(ride.visible).toBe(true);
+        expect(boats.visible).toBe(true);
+        const waterfront = district().children.map(mesh => mesh.name);
+        for (let i = 0; i < 15; i++) view.update(state.voyage, { x: 3620, z: -1430 }, 3, camera);
+        const rose = clubById("rose-bay");
+        view.update(undefined, { x: 0, z: 0 }, 0, camera, rose);
+        expect(view.group.position.x).toBe(-rose.start.x);
+        expect(view.group.position.z).toBe(rose.start.z);
+        expect(masks.at(-1)?.west).toBe(Math.round(rose.start.x / 128) * 128 - 384 - rose.start.x);
+        expect(masks.at(-1)?.south).toBe(Math.round(rose.start.z / 128) * 128 - 384 - rose.start.z);
+        expect(ride.visible).toBe(false);
+        expect(view.group.getObjectByName("Club sailing")!.visible).toBe(false);
+        expect(view.group.getObjectByName("Rose Bay seaplane")!.visible).toBe(false);
+        expect(view.group.getObjectByName("Rose Bay flying boats")).toBeDefined();
+        expect(view.group.getObjectByName("Luna Park midway")).toBeUndefined();
+        view.update(state.voyage, rescue, 3, camera);
+        expect(view.group.getObjectByName("Luna Park midway")).toBe(precinct);
+        expect(district().children.map(mesh => mesh.name)).toEqual(waterfront);
+        expect(view.group.children.filter(g => g.name === "harbour-district")).toHaveLength(1);
+        expect(view.group.children).toHaveLength(children);
+        // West of the club the course can be behind us while the outer
+        // groves are still in view. Turning should keep those trees visible.
+        for (const [x, z, heading, visible] of [
+          [-1395, 745, 352, true], [-1395, 745, 350, true],
+          [1410, -1338, 215, true], [2150, -630, 38, true],
+          [3050, -1720, 90, false],
+        ] as const) {
+          const a = heading * Math.PI / 180;
+          camera.position.set(x, 3.4, -z);
+          camera.lookAt(x + Math.sin(a), 3.4, -z - Math.cos(a));
+          view.update(state.voyage, { x, z }, 4, camera);
+          expect(world.environment.group.visible, "river at heading " + heading).toBe(visible);
+        }
+      } finally {
+        clock.mockRestore();
+      }
     });
 }

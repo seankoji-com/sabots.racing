@@ -29,7 +29,7 @@ export interface Environment {
   /** Resolves with the baked data once the scenery is in the scene. */
   ready: Promise<EnvironmentData>;
   /** Share the decoded atlases, river-bank shadows and the breeze in the leaves with the wider harbour. */
-  assets?: { data: EnvironmentData; canopy?: Texture; facades?: Texture; shade?: GroundShade; treeWind: Vector3 };
+  assets?: { data: EnvironmentData; trees: Group; canopy?: Texture; spires?: Texture; facades?: Texture; shade?: GroundShade; treeWind: Vector3 };
   setHarbour(active: boolean): void;
   /** Sway in the tree crowns and yachts swinging on their moorings. */
   update(time: number, windFrom: number, camera?: Camera): void;
@@ -144,7 +144,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
   if (rings) group.add(rings.mesh);
   const stats = { trees: trees.userData.trees as number, houses: houses.userData.houses as number, yachts: data.manifest.yachts.length };
   return { group, yachts, rings, treeWind: trees.wind, stats,
-    assets: { data, canopy, facades, shade: terrain.userData.shade, treeWind: trees.wind } };
+    assets: { data, trees, canopy, spires, facades, shade: terrain.userData.shade, treeWind: trees.wind } };
 }
 
 export function createEnvironment(scene: Scene, renderer: WebGLRenderer, quality: Quality, lighting: Lighting, riverStudy = false): Environment {

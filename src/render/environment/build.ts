@@ -7,7 +7,6 @@ import {
   MixOperation, Vector3, type ColorRepresentation,
 } from "three";
 
-const colour = new Color();
 const ab = new Vector3();
 const ac = new Vector3();
 const normal = new Vector3();
@@ -18,6 +17,8 @@ export class MeshBuilder {
   // Optional per-corner normals on curved panels, keyed by the original vertex
   // so winding fixes and colour breaks don't introduce seams.
   private readonly smooth = new Map<number, Vector3>();
+  private readonly colour = new Color();
+  private lastHex?: number;
   readonly cornerNormals = new Map<Vector3, Vector3>();
   /** Normals that came with grafted models, and the vertex each lot starts at. */
   private readonly grafts: { from: number; normals: Float32Array }[] = [];
@@ -39,14 +40,24 @@ export class MeshBuilder {
       normal.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
       if (normal.dot(outward) < 0) [b, c] = [c, b];
     }
-    colour.set(tone);
-    for (const p of [a, b, c]) {
-      const n = this.cornerNormals.get(p);
-      if (n) this.smooth.set(this.tints.length, n);
-      this.positions.push(p.x, p.y, p.z);
-      this.colours.push(colour.r, colour.g, colour.b);
-      this.tints.push(this.tint);
+    // Most harbour details repeat the same paint for every face of a
+    // girder or wall. Only cache numbers. Callers can mutate a Color.
+    if (typeof tone !== "number" || this.lastHex !== tone) {
+      this.colour.set(tone);
+      this.lastHex = typeof tone === "number" ? tone : undefined;
     }
+    if (this.cornerNormals.size) {
+      let i = this.tints.length;
+      for (const p of [a, b, c]) {
+        const n = this.cornerNormals.get(p);
+        if (n) this.smooth.set(i, n);
+        i++;
+      }
+    }
+    const { r, g, b: blue } = this.colour;
+    this.positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    this.colours.push(r, g, blue, r, g, blue, r, g, blue);
+    this.tints.push(this.tint, this.tint, this.tint);
   }
 
   quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, tone: ColorRepresentation, outward?: Vector3) {
@@ -81,19 +92,19 @@ export class MeshBuilder {
       const z = (sz * size.z) / 2;
       return new Vector3(at.x + x * cos + z * sin, at.y + (sy * size.y) / 2, at.z - x * sin + z * cos);
     };
-    const faces: [number, number, number][][] = [
-      [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]],
-      [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]],
-      [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]],
-      [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]],
-      [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]],
-      [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]],
-    ];
-    faces.forEach((face, index) => {
-      const [a, b, c, d] = face.map(([x, y, z]) => corner(x, y, z));
-      centre.addVectors(a, c).multiplyScalar(0.5).sub(at);
-      this.quad(a, b, c, d, index === 4 && top !== undefined ? top : tone, centre.clone());
-    });
+    // Reuse the eight corners. A landing has hundreds of little boxes.
+    const a = corner(-1, -1, 1), b = corner(1, -1, 1), c = corner(1, 1, 1), d = corner(-1, 1, 1);
+    const e = corner(-1, -1, -1), f = corner(1, -1, -1), g = corner(1, 1, -1), h = corner(-1, 1, -1);
+    const side = (p: Vector3, q: Vector3, r: Vector3, s: Vector3, paint = tone) => {
+      centre.addVectors(p, r).multiplyScalar(.5).sub(at);
+      this.quad(p, q, r, s, paint, centre);
+    };
+    side(a, b, c, d);
+    side(f, e, h, g);
+    side(b, f, g, c);
+    side(e, a, d, h);
+    side(d, c, g, h, top);
+    side(e, f, b, a);
   }
 
   /** An upright cylinder or cone frustum standing on `base`. */

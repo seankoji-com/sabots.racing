@@ -3,7 +3,7 @@
 //
 // Everything here is placed in harbour metres. Free sail is sailed in them too. A race off a club other than Lane Cove
 // is sailed in metres from that club's own start, so there the whole harbour is moved to meet it (`place`).
-import { Group, InstancedMesh, Mesh, Vector3, type BufferGeometry, type Camera, type MeshLambertMaterial } from "three";
+import { Box3, Frustum, Group, InstancedMesh, Matrix4, Mesh, Sphere, Vector3, type Camera, type MeshLambertMaterial, type Object3D } from "three";
 import { Berths } from "../../harbour/berths";
 import type { HarbourChart } from "../../harbour/chart";
 import { HOME, onCourse, onHarbour, type Club, type ClubId } from "../../harbour/clubs";
@@ -13,6 +13,7 @@ import { lapCourse, atClub, lineCentre, markPoint, RIVER_COURSE, SPRINT, steadyW
 import { clamp, type Point } from "../../sim/math";
 import type { RaceState } from "../../sim/race";
 import type { Quality } from "../frame";
+import { createHouses } from "../environment/houses";
 import { groundOrigin } from "../environment/surface";
 import { mooredFleet, type Yachts } from "../environment/yachts";
 import type { ShoreMask, WaterView } from "../water";
@@ -20,8 +21,12 @@ import type { World } from "../world";
 import { clubhouses } from "./clubhouses";
 import { city, districts } from "./scenery";
 import { landmarks } from "./structures";
-import { buildMask, buildTerrain, distantWater, Ground, headlands, terrainMaterial } from "./terrain";
+import { buildMask, buildTerrain, distantWater, Ground, type HarbourTerrain, headlands, riverBank, terrainMaterial } from "./terrain";
 import { harbourTraffic } from "./traffic";
+import { builtSite, campground } from "./precincts";
+import { waterfront } from "./waterfront";
+import { flight } from "./flight";
+import { clubSailing } from "./sailing";
 
 export async function prepareHarbour(world: World, water: WaterView, quality: Quality) {
   return new HarbourView(await loadChart(), world, water, quality);
@@ -46,31 +51,102 @@ export function mooredOff(club: Club, berths: Berths) {
     }));
 }
 
+/** The river's outer trees are also visible when you sail beyond Greenwich.
+ * Follow the blended bank there, then restore the original river on returning
+ * to a Lane Cove race. Keep the same root depth below each surface. */
+export function treeFootings(trees: Group, ground: Ground, houses?: Object3D) {
+  const river = ground.river!;
+  type Root = { index: number; original: number; adjusted: number };
+  const changed: { matrix: InstancedMesh["instanceMatrix"]; heights: Root[] }[] = [];
+  for (const part of [...trees.children, ...houses?.children ?? []]) {
+    if (!(part instanceof InstancedMesh)) continue;
+    const matrix = part.instanceMatrix;
+    const heights = [];
+    for (let i = 0; i < part.count; i++) {
+      const k = 16 * i, x = matrix.array[k + 12], z = -matrix.array[k + 14];
+      if (x * x + z * z < 880 ** 2) continue;
+      const original = matrix.array[k + 13];
+      // The river atlas has generic roofs on Cockatoo and trees growing
+      // through the tents. Stow them only while their replacements show.
+      const house = part.parent === houses;
+      if (house ? builtSite(x, z) : campground(x, z)) {
+        heights.push({ index: k + 13, original, adjusted: -100 });
+        continue;
+      }
+      if (house) continue;
+      const delta = ground.height(x, z) - river.ground(x, z);
+      if (Math.abs(delta) > .08) heights.push({ index: k + 13, original, adjusted: original + delta - .25 });
+    }
+    if (heights.length) changed.push({ matrix, heights });
+  }
+  return (active: boolean) => {
+    for (const { matrix, heights } of changed) {
+      for (const { index, original, adjusted } of heights) matrix.array[index] = active ? adjusted : original;
+      matrix.needsUpdate = true;
+    }
+  };
+}
+
+// The race course always sees its own banks, so several fine meshes there
+// normally bypass culling. Keep their silhouettes but retire the fittings
+// once even the closest part of a patch is below a pixel at sailing height.
+function riverDetail(group: Group) {
+  const bank = riverBank(group);
+  const limits = new Map([
+    ["ground-cover", 740], ["house-trim", 1040], ["waterfront", 1750],
+    ["shore-boulders", 1580], ["shore", 1990], ["waterfront-club", 1600],
+    ["leaf-clumps-broad", 720], ["leaf-clumps-oak", 720],
+  ]);
+  const parts: { part: Object3D; range: number }[] = [];
+  for (const [name, limit] of limits) {
+    const part = group.getObjectByName(name);
+    if (part?.visible) parts.push({ part, range: limit * limit });
+  }
+  return (distance2: number, frustum?: Frustum) => {
+    bank?.(frustum);
+    for (const { part, range } of parts) part.visible = distance2 < range;
+  };
+}
+
 export class HarbourView {
   readonly group = new Group();
   readonly ground: Ground;
   private readonly sea;
   private readonly traffic;
   private readonly sites;
+  private readonly places;
+  private readonly seaplane = flight();
+  private readonly sailing = clubSailing();
+  private readonly reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   /** The boats moored all over the harbour, for Free sail, and those off the club being raced at. */
   private fleet?: Yachts;
   private off?: { club: ClubId; yachts: Yachts };
   get moored() { return (this.away === HOME ? this.fleet : this.off?.yachts)?.near ?? []; }
-  private readonly direction = new Vector3();
+  private readonly frustum = new Frustum();
+  private readonly projection = new Matrix4();
+  // The outermost Lane Cove trunks are 2,100 m from the origin. Leave
+  // room for their crowns even when only the edge of the bank is in view.
+  private readonly river = new Sphere(new Vector3(), 2140);
+  private readonly clubs;
   private centre?: Point;
   /** The harbour is what is being drawn, and what the water has been told about. */
   active = false;
   /** The club whose start is in the middle of the scene: Lane Cove's for Free sail, wherever it began. */
   private away = HOME;
-  private land?: Mesh<BufferGeometry, MeshLambertMaterial>;
+  private land?: Mesh<HarbourTerrain, MeshLambertMaterial[]>;
+  private readonly heads;
+  private readonly headBounds = new Box3();
+  private readonly localBounds = new Box3();
   private buildings?: Group;
   private build;
-  private pending?: Generator<void>;
+  private pending?: { target: Point; steps: Generator<void> };
   private wind = 0;
   private mask?: ShoreMask;
   // Record which assets were actually installed. A partial rebuild can
   // be abandoned if the sailor leaves while the club scenery is loading.
   private installed?: World["environment"]["assets"];
+  private alignTrees?: (active: boolean) => void;
+  private riverDetail?: ReturnType<typeof riverDetail>;
 
   constructor(readonly chart: HarbourChart, private world: World, private water: WaterView, private quality: Quality) {
     this.ground = new Ground(chart);
@@ -78,8 +154,14 @@ export class HarbourView {
     this.sea = distantWater(world.lighting);
     this.traffic = harbourTraffic(quality);
     this.sites = landmarks(chart);
+    this.places = waterfront(quality);
+    this.group.add(this.places.group, this.seaplane.plane, this.sailing.boats);
     this.build = districts(this.ground, world.lighting, quality, world.environment.assets);
-    this.group.add(this.sea, this.traffic.group, this.sites.group, city(this.ground, world.lighting), headlands(this.ground, quality), clubhouses());
+    this.clubs = clubhouses();
+    this.heads = headlands(this.ground, quality);
+    this.headBounds.setFromObject(this.heads);
+    this.headBounds.min.y = -this.headBounds.max.y;
+    this.group.add(this.clubs, this.sea, this.traffic.group, this.sites.group, city(this.ground, world.lighting), this.heads);
     this.group.name = "port-jackson";
     this.group.visible = false;
     world.scene.add(this.group);
@@ -89,6 +171,8 @@ export class HarbourView {
   launch(state: RaceState, from: number, club = HOME) {
     this.pending = undefined;
     const voyage = launchVoyage(state, this.chart, from, club);
+    this.seaplane.launch(state.boat);
+    this.sailing.reset();
     if (!this.fleet) {
       this.fleet = mooredFleet(voyage.berths.boats, this.quality, true, this.quality === "high" ? 1070 : 810);
       this.group.add(this.fleet.group);
@@ -133,30 +217,43 @@ export class HarbourView {
       this.ground.river = assets?.data;
       this.build = districts(this.ground, lighting, this.quality, assets);
     }
-    const geometry: BufferGeometry = yield* buildTerrain(this.ground, at, this.quality);
-    const mask = yield* buildMask(this.chart, at, from, lighting.direction);
+    const geometry = yield* buildTerrain(this.ground, at, this.quality);
+    // The sun is fixed for the lifetime of a world. A new outing can
+    // change the prevailing wind, invalidating all the shelter samples.
+    const mask = yield* buildMask(this.chart, at, from, lighting.direction, from === this.wind ? this.mask : undefined);
     const buildings = yield* this.build(at);
+    const places = yield* this.places.prepare(at);
     // Swap the complete neighbourhood at once. Only instance buffers
     // belong to a neighbourhood. The models and atlases are shared.
     if (this.land) {
       this.land.geometry.dispose();
       this.land.geometry = geometry;
       if (!this.installed?.shade && assets?.shade) {
-        this.land.material.dispose();
-        this.land.material = terrainMaterial(this.quality, assets.shade);
+        this.land.material[0].dispose();
+        this.land.material[0] = terrainMaterial(this.quality, assets.shade);
       }
     } else {
       const material = terrainMaterial(this.quality, assets?.shade);
-      this.land = new Mesh(geometry, material);
+      this.land = new Mesh(geometry, [material]);
       this.land.name = "harbour-terrain";
+      this.land.frustumCulled = false; // Centred on the sailor.
       this.land.renderOrder = .5;
       this.group.add(this.land);
+    }
+    if (assets && !this.installed) {
+      this.alignTrees = treeFootings(assets.trees, this.ground, environment.group.getObjectByName("houses"));
+      this.alignTrees(true);
+      this.riverDetail = riverDetail(environment.group);
+      this.group.add(createHouses(assets.data, this.quality, lighting, !!assets.facades, assets.facades,
+        (x, z) => this.ground.height(x, z), { reserved: builtSite }));
     }
     this.installed = assets;
     if (this.buildings) {
       this.group.remove(this.buildings);
       for (const mesh of this.buildings.children) if (mesh instanceof InstancedMesh) mesh.dispose();
     }
+    this.places.group.clear();
+    for (const place of places) this.places.group.add(place);
     this.group.add(buildings);
     this.buildings = buildings;
     this.centre = at;
@@ -176,9 +273,11 @@ export class HarbourView {
     if (active !== this.active) {
       this.active = active;
       this.world.setHarbour(active);
+      this.alignTrees?.(active);
       this.group.visible = active;
       if (!active) {
         this.pending = undefined;
+        this.riverDetail?.(0);
         const data = this.world.environment.assets?.data;
         this.water.setShore(data && { ...data.manifest.sections.shoreMask, data: data.shoreMask });
         this.world.environment.group.visible = true;
@@ -187,25 +286,51 @@ export class HarbourView {
     if (moved) this.water.invalidateReflectCache();
     if (!active) return;
     const at = onHarbour(club, boat), wind = voyage?.sea.prevailing ?? steadyWind.from;
-    // The club scenery has individual pieces with frustum culling turned
-    // off. Cull the whole patch once its far bank is behind the camera.
-    const look = camera.getWorldDirection(this.direction);
-    const along = -(camera.position.x + club.start.x) * look.x - (camera.position.z - club.start.z) * look.z;
-    this.world.environment.group.visible = along > -1950 && at.x * at.x + at.z * at.z < 3700 ** 2;
+    // The original river scene draws some parts unconditionally. Reject
+    // the whole bank when even its far edge falls outside the view.
+    const distance2 = at.x * at.x + at.z * at.z;
+    this.river.center.set(-club.start.x, 0, club.start.z);
+    camera.updateWorldMatrix(true, false);
+    this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    this.world.environment.group.visible = distance2 < 3700 ** 2 && this.frustum.intersectsSphere(this.river);
+    // The reflection camera's oblique projection can admit cliffs well
+    // beyond the sailing camera's far plane, even up the Lane Cove River.
+    this.heads.visible = this.frustum.intersectsBox(this.localBounds.copy(this.headBounds).translate(this.group.position));
+    for (const house of this.clubs.children) {
+      const p = house.position;
+      house.visible = (p.x - at.x) ** 2 + (p.z + at.z) ** 2 < 2300 ** 2;
+    }
+    // Returning to a previously rendered venue can cancel a background rebuild.
+    // Replace the fallback shore immediately if the river textures are ready.
     const urgent = !this.centre || this.wind !== wind ||
+      (moved && this.installed !== this.world.environment.assets) ||
       Math.hypot(this.centre.x - at.x, this.centre.z - at.z) > 420;
+    // A rescue can jump to another bay while the old district is still
+    // being prepared. Never drain that obsolete job over the new chart.
+    if (this.pending && (urgent || Math.max(Math.abs(this.pending.target.x - at.x),
+      Math.abs(this.pending.target.z - at.z)) > 140)) this.pending = undefined;
     if (!this.pending && (urgent || this.installed !== this.world.environment.assets ||
         Math.max(Math.abs(this.centre!.x - at.x), Math.abs(this.centre!.z - at.z)) > 99)) {
-      this.pending = this.rebuild({ x: Math.round(at.x / 128) * 128, z: Math.round(at.z / 128) * 128 }, wind);
+      const target = { x: Math.round(at.x / 128) * 128, z: Math.round(at.z / 128) * 128 };
+      this.pending = { target, steps: this.rebuild(target, wind) };
     }
     if (this.pending) {
       const stop = performance.now() + 1.65;
       do {
-        if (this.pending.next().done) { this.pending = undefined; break; }
+        if (this.pending.steps.next().done) { this.pending = undefined; break; }
       } while (urgent || performance.now() < stop);
     }
+    this.land?.geometry.select(this.frustum, this.group.position);
+    this.riverDetail?.(distance2, this.frustum);
     this.sea.position.set(at.x, -.22, -at.z);
-    this.sites.update(at);
+    const animate = voyage && !this.reduced?.matches;
+    this.sites.update(at, animate ? time : undefined);
+    if (animate) {
+      this.seaplane.update(at, time);
+      this.sailing.update(at, time, voyage.sea.prevailing, voyage.sea.knots, this.water.heightAt, this.traffic.sailWash);
+    } else {
+      this.seaplane.plane.visible = this.sailing.boats.visible = false;
+    }
     if (voyage) this.fleet?.update(voyage.berths.time, voyage.berths.from, camera, this.water.heightAt);
     else this.off?.yachts.update(time, wind, camera, this.water.heightAt);
     this.traffic.group.visible = !!voyage;

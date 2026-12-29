@@ -8,14 +8,16 @@ type Site = ReturnType<typeof site>;
 
 // Cast letters facing the water. Strokes are in a 4 by 6 unit sign grid.
 const letters: Record<string, string> = {
-  "2": "05163645440040", "3": "06464000 2343", "4": "060343 4640", "5": "46060333424000",
+  "1": "152620 1030", "2": "05163645440040", "3": "06464000 2343", "4": "060343 4640", "5": "46060333424000",
+  "7": "064620", "8": "0006464000 0343", "9": "430306464000",
+  P: "0006464303", K: "0006 460340", E: "46060040 0333", B: "00063645433303 3342413000",
   "6": "460600404303", M: "0006234640", A: "002640 1232", N: "00064046", L: "060040",
   Y: "062346 2320", W: "0600234046", H: "0006 0343 4640", R: "00063645443303 2340",
   F: "000646 0333", C: "451605011041", I: "0646 2620 0040", U: "060110304146",
   Q: "163645413010010516 2240", T: "0646 2620", S: "46160504133342413000", O: "163645413010010516",
 };
 
-function sign({ at, bar }: Site, text: string, y: number, along: number, h: number, tone: number) {
+export function sign({ at, bar }: Site, text: string, y: number, along: number, h: number, tone: number) {
   const u = h / 6;
   for (let j = 0; j < text.length; j++) {
     if (text[j] === " ") continue;
@@ -71,6 +73,55 @@ export function circularQuay() {
   box(0, 13.58, 17, 65, 2.22, .22, GLASS);
   for (let i = -16; i <= 16; i++) box(i * 2, 13.58, 17.16, .16, 2.2, .13, RIVET);
   sign(station, "CIRCULAR QUAY RAILWAY STATION", 16, 17.08, .99, INK);
+  return b;
+}
+
+// The long passenger concourse sits parallel to the western seawall.
+// Look through the lattice trusses to the glazed gallery and upper deck.
+export function* passengerTerminal(fine: boolean) {
+  const { b, box, at, bar } = site(3710, -2338, 9);
+  box(0, 1, 0, 45.2, 3.24, 236, STEPS, 0xb4a58c);
+  box(-3, 6.5, 0, 27.8, 8.23, 223, 0x85624b);
+  box(7.2, 7.1, 0, 12, 7.76, 218, 0x385761);
+  box(0, 9.27, 0, 35.7, .79, 225, WHITE);
+  box(-3.2, 12.4, 0, 26.62, 5.8, 208, 0x436474);
+  box(-3, 15.5, 0, 32.2, .93, 217, CLADDING, WHITE);
+  for (let j = 0; j < 21; j++) {
+    const z = j * 10.6 - 106;
+    bar(at(14.5, 2, z), at(11.5, 17, z), .46, STEEL);
+    bar(at(16, 17, z), at(-18.54, 17, z), .51, RIVET);
+    if (j === 20) continue;
+    bar(at(11.6, 17, z), at(11.6, 17, z + 10.6), .53, STEEL);
+    bar(at(11.6, 17, z), at(10.6, 9.5, z + 5.3), .36, 0x9aabaf);
+    bar(at(10.6, 9.5, z + 5.3), at(11.6, 17, z + 10.6), .36, 0x9aabaf);
+    if (fine) {
+      bar(at(15.5, 4, z), at(15.5, 4, z + 10.6), .13, STEEL);
+      for (let i = 0; i < 4; i++) box(13.26, 5.9, z + 2.65 * i, .32, 7, .17, CLADDING);
+    }
+  }
+  for (const h of [9.76, 10.87]) box(17.76, h, 0, .19, .17, 223, WHITE);
+  for (const end of [-1, 1]) {
+    const z = end * 109;
+    box(2, 9, z, 20, 13.7, 14, GLASS, STEEL);
+    box(2, 15.5, z, 22, .58, 16, WHITE);
+  }
+  yield;
+  const tower = at(7, 0, 111);
+  for (const [y, r, h, colour] of [[2, 6.1, 19, RIVET], [7.3, 7.7, 1.3, WHITE], [8.6, 7, 4, GLASS],
+    [12.6, 7.72, 1.1, WHITE], [17.3, 8.6, 1.15, WHITE], [18.46, 8.13, 3.8, 0x314e61],
+    [22.26, 8.71, 1.07, WHITE], [23.33, 5.7, 2.26, STEEL], [25.6, .23, 9, WHITE]])
+    b.cylinder(tower.clone().setY(y), r, h, colour, 21);
+  for (let j = -5; j <= 5; j++) {
+    const z = j * 17;
+    box(19, 3.8, z, 4.72, 3.33, 6.84, j % 2 ? TEAL : 0x8c4230);
+    box(19, 5.55, z, 5, .35, 7.4, WHITE);
+    box(21.41, 4.4, z, .22, 1.6, 5.81, GLASS);
+    box(21.51, 3.72, z, .41, .16, 6.03, 0xd2aa67);
+    if (fine) {
+      box(21.59, 5.06, z, .89, .14, 6.19, 0xecdbb5);
+      for (const s of [-1, 1]) box(21.6, 4.44, z + s * 2.02, .17, 1.32, .17, 0xd7c9ab);
+    }
+  }
   return b;
 }
 

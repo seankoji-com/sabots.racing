@@ -4,7 +4,8 @@
 import { Group, Mesh, Vector3 } from "three";
 import type { HarbourChart } from "../../harbour/chart";
 import { CROSSINGS, GLADESVILLE, HARBOUR, LIGHTS } from "../../harbour/crossings";
-import { radians } from "../../sim/math";
+import type { Point } from "../../sim/math";
+import { bigWheel, northShoreLine } from "./transit";
 import type { MeshBuilder } from "../environment/build";
 import { sceneryMaterial } from "../environment/build";
 import { spanModel, openingLeaf } from "./bridges";
@@ -103,7 +104,7 @@ function harbourBridge() {
   return b;
 }
 
-function operaHouse() {
+function operaHouse(near: boolean) {
   const { at, box, b, bar } = site(4185, -2212, 9);
   const bronze = 0x986e48, glass = 0x3b5155, lip = 0xe2d9bd;
   // Quay promenade, recessed lower level and the stepped granite podium.
@@ -112,19 +113,21 @@ function operaHouse() {
   box(0, 10.7, 6, 109, 4.3, 154, 0xcaac90, 0xdfc6ab);
   box(0, 13.2, 6, 105, .8, 150, 0xaf9272, 0xe2c8ac);
   box(0, 4.5, 83, 107, 1.3, 1.7, 0xc6a482);
-  for (let i = 0; i < 17; i++) box(0, 4.2 + i * .54, -88 + i * 1.44, 107, .56, 3.2, 0xc3a185, 0xd9b998);
+  if (near) for (let i = 0; i < 17; i++) box(0, 4.2 + i * .54, -88 + i * 1.44, 107, .56, 3.2, 0xc3a185, 0xd9b998);
   for (const side of [-1, 1]) {
-    for (let i = -32; i <= 32; i++) box(side * 52, 6.2, i * 2, 1.3, 4.7, .4, bronze);
-    for (let i = 0; i < 19; i++) box(side * 56.4, 5.65, i * 8 - 72, .11, 3.5, .11, WHITE);
+    if (near) {
+      for (let i = -32; i <= 32; i++) box(side * 52, 6.2, i * 2, 1.3, 4.7, .4, bronze);
+      for (let i = 0; i < 19; i++) box(side * 56.4, 5.65, i * 8 - 72, .11, 3.5, .11, WHITE);
+    }
     box(side * 54, 9.2, 5, 2.1, .9, 151, lip);
     box(side * 24, 10.6, 82.95, 39, 1.75, .36, glass);
   }
-  for (let i = -26; i <= 26; i++) box(i * 1.87, 6.3, 78, .33, 4.9, 2.1, 0xb9a088);
+  if (near) for (let i = -26; i <= 26; i++) box(i * 1.87, 6.3, 78, .33, 4.9, 2.1, 0xb9a088);
 
   // Each half vault fans from a springing point at deck level to a
   // curved ridge. The forward rim hangs well out over the glass curtain.
   function shell(x: number, z: number, w: number, rise: number, reach: number, yaw: number) {
-    const start = 13.6, ribs = 19, courses = 14;
+    const start = 13.6, ribs = near ? 19 : 6, courses = near ? 14 : 5;
     const point = (dx: number, y: number, dz: number) => at(x + dx + yaw * dz, y, z + dz);
     for (const side of [-1, 1]) {
       const surface = (i: number, j: number) => {
@@ -154,6 +157,12 @@ function operaHouse() {
           b.quad(a, d, c, e, colour, new Vector3(side, 1, 0));
         }
         // Cream fascia, shadowed soffit and narrow dark reveal.
+        if (!near) {
+          const a = inner(i, .2), d = inner(i + 1, .2);
+          b.quad(inner(i, 0), inner(i + 1, 0), d, a, 0xf5ebcf);
+          b.quad(a, d, down(d, 0, .32), down(a, 0, .32), glass);
+          continue;
+        }
         for (const [u, v, colour] of [[0, .075, 0xf5ebcf], [.075, .102, 0xbcae96], [.102, .23, 0xd7c9ae]]) {
           b.quad(inner(i, u), inner(i + 1, u), inner(i + 1, v), inner(i, v), colour);
         }
@@ -236,21 +245,6 @@ function towerEye() {
   return b;
 }
 
-function bigWheel() {
-  const { at, b, box, bar } = site(3741, -1265, 55);
-  const point = (i: number, side: number, r = 19) => at(Math.sin(tau * i / 24) * r, 25 + r * Math.cos(tau * i / 24), side);
-  for (const side of [-2, 2]) {
-    for (let i = 0; i < 24; i++) {
-      bar(point(i, side), point(i + 1, side), .37, WHITE);
-      bar(at(0, 25, side), point(i, side), .15, 0xf6d495);
-      const p = point(i, 0);
-      if (side > 0) b.box(p, new Vector3(1.9, 1.75, 3.4), radians(-55), [RED, 0x18a79a, 0xfdba36][i % 3], WHITE);
-    }
-    for (const x of [-11, 11]) bar(at(x, 1, side * 2), at(0, 25, side), 1, WHITE);
-  }
-  box(0, 4, 0, 33, 7, 15, RED, WHITE);
-  return b;
-}
 
 function crane(x: number, north: number, yaw: number) {
   const { at, b, box, bar } = site(x, north, yaw);
@@ -324,14 +318,18 @@ export function landmarks(chart: HarbourChart) {
     mesh.castShadow = true;
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
+    return mesh;
   };
   add("Harbour Bridge", harbourBridge());
-  add("Opera House", operaHouse());
+  const opera = add("Opera House", operaHouse(false));
+  const outerShells = opera.geometry;
+  const fullShells = operaHouse(true).build();
   add("Circular Quay", circularQuay());
   add("Manly Wharf", manlyWharf());
   add("Fort Denison", fortDenison());
   add("Sydney Tower", towerEye());
-  add("Luna Park", bigWheel());
+  const wheel = bigWheel(), railway = northShoreLine();
+  group.add(wheel.group, railway.train);
   add("Gladesville Bridge", gladesville());
   for (const span of CROSSINGS) {
     if (span !== HARBOUR && span !== GLADESVILLE) add(span.name, spanModel(span));
@@ -347,5 +345,13 @@ export function landmarks(chart: HarbourChart) {
   for (const [x, z, a] of [[347, -1000, 31], [275, -1315, 152], [198, -1250, 185], [5425, -2334, 353]]) {
     add("Dockyard crane", crane(x, z, a));
   }
-  return { group, update: spit.update };
+  return { group, update(at: Point, time?: number) {
+    wheel.update(at, time ?? 0);
+    if (time === undefined) railway.train.visible = false;
+    else railway.update(at, time);
+    spit.update(at);
+    // The vaults still meet at the same springing points at a distance.
+    const near = (at.x - 4185) ** 2 + (at.z + 2212) ** 2 < 850 ** 2;
+    opera.geometry = near ? fullShells : outerShells;
+  } };
 }

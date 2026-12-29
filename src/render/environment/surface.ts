@@ -290,7 +290,7 @@ const LAND = /* glsl */ `
   }
 `;
 
-type Kind = "land" | "shore" | "rock" | "timber";
+type Kind = "land" | "shore" | "rock" | "timber" | "masonry";
 
 const PAINT: Record<Kind, string> = {
   land: /* glsl */ `
@@ -335,6 +335,19 @@ const PAINT: Record<Kind, string> = {
     diffuseColor.rgb = face * (1.0 - .72 * shade.r) * (1.0 - .3 * shade.b);
   `,
   rock: "diffuseColor.rgb = tideline(sandstone(vWorld, vFlat) * (.6 + 1.3 * diffuseColor.rgb), vWorld);",
+  masonry: /* glsl */ `
+    // Staggered, weathered blocks. Fade the joints before their spacing
+    // falls below a few pixels to keep distant quay walls from crawling.
+    float course = floor(vWorld.y / .37);
+    vec2 block = vec2(vAlong / 1.31 + course * .47, vWorld.y / .37);
+    vec2 edge = abs(fract(block) - .5);
+    vec2 footprint = fwidth(vec2(vAlong, vWorld.y));
+    vec2 joints = smoothstep(vec2(.474, .42), vec2(.499), edge) * (1. - smoothstep(vec2(.02), vec2(.125), footprint));
+    float tile = fract(sin(floor(block.x) * 12.99 + course * 78.23) * 43758.5);
+    float grit = texture2D(detail, (vWorld.xz + vWorld.y * vec2(.61, .89)) / 3.6).b;
+    vec3 stone = diffuseColor.rgb * (.72 + tile * .3 + grit * .28);
+    diffuseColor.rgb = tideline(stone * (1. - .53 * max(joints.x, joints.y)), vWorld);
+  `,
   timber: /* glsl */ `
     vec4 grain = texture2D(detail, vec2(vWorld.x + vWorld.z, vWorld.y * 3.0 + (vWorld.x - vWorld.z) * .1) / 2.1);
     diffuseColor.rgb *= .80 + .40 * grain.b;
@@ -381,6 +394,11 @@ export function surfaceMaterial<T extends MeshLambertMaterial>(material: T, kind
         ${kind === "shore" ? "vSurf = surf;" : ""}`);
     shader.fragmentShader = "varying float vFlat;\n" + (kind === "shore" ? "varying vec4 vSurf;\n" : "") + LIBRARY + (land ? LAND : "") +
       shader.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n" + PAINT[kind]);
+    if (kind === "masonry") {
+      shader.vertexShader = "varying float vAlong;\n" + shader.vertexShader.replace("#include <begin_vertex>",
+        "#include <begin_vertex>\nvAlong = position.x * length(instanceMatrix[0].xyz) + position.z * length(instanceMatrix[2].xyz);");
+      shader.fragmentShader = "varying float vAlong;\n" + shader.fragmentShader;
+    }
     // The sun's shadow stops the direct light only: what it falls on still takes the blue of the sky.
     if (land) shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_end>",
       "#include <lights_fragment_end>\nreflectedLight.directDiffuse *= 1.0 - .9 * shade.b;\nreflectedLight.indirectDiffuse *= 1.0 - .2 * shade.b;");
