@@ -6,8 +6,9 @@ The iPad app wraps the website's production build with [Capacitor](https://capac
 | --- | --- |
 | Bundle ID | `com.seankoji.tomtom` |
 | Home-screen name | Tom Tom |
-| Devices | iPad only, landscape, full screen |
+| Devices | iPad only, landscape, full screen or a [large window](#windows-and-orientation) |
 | Minimum iPadOS | 16.4 |
+| SDK | iOS 27 or later (Xcode 27) |
 | Version | `ipad-vX.Y.Z` tag, or `MARKETING_VERSION` in the Xcode project for manual runs |
 | Build number | `<workflow run number>.<attempt>`, so it always increases |
 
@@ -22,6 +23,24 @@ The iPad app wraps the website's production build with [Capacitor](https://capac
 - Long presses don't select text or show the iOS callout. The status bar and home indicator are hidden. A swipe from any edge needs a second swipe, so steering near the bezel doesn't leave the game.
 
 `src/native-app.ts` holds the web-side changes, which run only when the page is served from `capacitor:`. The native changes are in `ios/App/App/Info.plist` and `SceneDelegate.swift`.
+
+## Windows and orientation
+
+`Info.plist` declares the two landscape orientations, `UIRequiresFullScreen` and a launch screen. What the key does depends on the iPad's system version ([Apple's page on it](https://developer.apple.com/documentation/bundleresources/information-property-list/uirequiresfullscreen)):
+
+| iPadOS | A build made with the iOS 27 SDK |
+| --- | --- |
+| 27 | The window can be resized. The scene changes size in one step when the drag ends ([TN3192](https://developer.apple.com/documentation/technotes/tn3192-migrating-your-app-from-the-deprecated-uirequiresfullscreen-key)). |
+| 26, or 16.4 to 18 with Stage Manager | The app keeps its scene size and the system scales the picture. |
+| 16.4 to 18 otherwise | Full screen. |
+
+In the iPadOS 27.2 iPad mini simulator, a window could be shrunk to a portrait 402 × 486, despite the orientations. `SceneDelegate.swift` therefore asks for a minimum window of 1050 × 700 points. With that, in the same simulator, a window dragged smaller stayed at 1002 × 578 (all the room the desktop had), and with the iPad upright the app filled the screen in landscape. A race with the touch controls ran, and came back paused after going to the background. The cost is that the app can't share the mini's screen side by side.
+
+The minimum is a preference, not a guarantee of landscape. A 13-inch iPad set to **More Space** is wide enough held upright for a window taller than it is wide, and Apple says rotation can resize a scene whatever the preference. So the page must work at any shape. `tests/e2e/window-sizes.spec.ts` checks the home screen, Settings, a race with touch controls and the finish card at 1002 × 578, 1133 × 744, 1050 × 1200, 402 × 486 and 402 × 750.
+
+Still to check on real iPads: the 13-inch sizes, tiling, an external display and Stage Manager.
+
+Keeping the key and landscape only is the smallest change. Apple has deprecated the key, so a later SDK may ignore it. Removing it means declaring all four orientations.
 
 ## One-time Apple setup
 
@@ -61,7 +80,7 @@ You can also open **Actions → iPad app → Run workflow** on `main`. It builds
 [`.github/workflows/ipad.yml`](../.github/workflows/ipad.yml) runs three jobs:
 
 1. **Plan release** checks the settings and that the commit is on `main`, picks the version and build number, and writes the release notes.
-2. **Build and upload to TestFlight** runs on a GitHub-hosted `macos-26` runner. It builds the game and copies it into the Xcode project. `tools/ios-archive.sh` then archives it for devices without signing. `xcodebuild -exportArchive` signs the archive for App Store distribution through the API key and uploads it (`destination: upload` in `ios/ExportOptions.plist`). No certificate or profile is stored in GitHub. The key is written to the runner's temp folder only for the export step and deleted when that step ends.
+2. **Build and upload to TestFlight** runs on a GitHub-hosted `xcode-27` runner. It builds the game and copies it into the Xcode project. `tools/ios-archive.sh` then archives it for devices without signing. `xcodebuild -exportArchive` signs the archive for App Store distribution through the API key and uploads it (`destination: upload` in `ios/ExportOptions.plist`). No certificate or profile is stored in GitHub. The key is written to the runner's temp folder only for the export step and deleted when that step ends.
 
    The archive stays unsigned because automatic signing at archive time asks for an iOS App Development profile, and Apple issues those only to teams with a registered device. App Store distribution profiles need no devices. The first signed export creates the team's cloud-managed distribution certificate and an App Store profile for `com.seankoji.tomtom`, which needs an API key with the Admin role.
 3. **Publish GitHub prerelease** records the version, build, commit and notes. It attaches no file, because iPads install apps only through TestFlight or the App Store.
@@ -72,11 +91,11 @@ GitHub's macOS runners are free for this public repository. Self-hosted runner g
 
 ## Pull requests
 
-A pull request that changes `ios/`, `capacitor.config.json`, the package files, `src/native-app.ts`, `tools/ios-archive.sh` or the workflow runs **Compile for iPad (unsigned)**. It runs the same unsigned device archive as a release. Only the signed export and upload are left untested. The **Game checks** workflow also runs `cap sync ios` and fails if that changes any tracked file under `ios/`. That catches a Capacitor upgrade or config change committed without its generated files.
+A pull request that changes `ios/`, `capacitor.config.json`, the package files, `src/native-app.ts`, `tools/ios-archive.sh` or the workflow runs **Compile for iPad (unsigned)**. It runs the same unsigned device archive as a release, and `tools/ios-archive.sh` stops both if the SDK is older than iOS 27. Only the signed export and upload are left untested. The **Game checks** workflow also runs `cap sync ios` and fails if that changes any tracked file under `ios/`. That catches a Capacitor upgrade or config change committed without its generated files.
 
 ## Building on a Mac
 
-You need Xcode 26 and Node 24.
+You need Xcode 27 and Node 24.
 
 ```sh
 npm ci
@@ -84,7 +103,7 @@ npm run ios        # builds the game and copies it into ios/App/App/public
 npm run ios:open   # opens the project in Xcode
 ```
 
-In Xcode, choose your team under **Signing & Capabilities**, pick an iPad simulator or a connected iPad, and press Run. Don't commit the team change; the workflow sets the team from `APPLE_TEAM_ID`. Run `npm run ios` again after any game change.
+In Xcode, choose your team under **Signing & Capabilities**, pick an iPad simulator or a connected iPad, and press Run. Xcode 27 runs and debugs on iPadOS 17 or later only, so testing 16.4 takes Xcode 26. Don't commit the team change; the workflow sets the team from `APPLE_TEAM_ID`. Run `npm run ios` again after any game change.
 
 ## Maintenance
 
