@@ -28,6 +28,8 @@ export const places: readonly [string, number, number][] = [
 ];
 
 export function locality(at: Point) {
+  const club = CLUBS.find(({ start }) => distance(start.x, start.z, at) < 330);
+  if (club) return club.name;
   let best = 2050, result = "Sydney Harbour";
   for (const [name, x, z] of places) {
     const d = distance(x, z, at);

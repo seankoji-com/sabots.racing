@@ -3,7 +3,7 @@ import {
   RingGeometry, Vector3,
 } from "three";
 import type { HarbourChart } from "../../harbour/chart";
-import { clubGround } from "../../harbour/clubs";
+import { fromShed } from "../../harbour/clubs";
 import { CROSSINGS } from "../../harbour/crossings";
 import { clamp, mix, unit, type Point } from "../../sim/math";
 import { hash, type EnvironmentData } from "../environment/data";
@@ -33,8 +33,8 @@ export class Ground {
 
   height(x: number, z: number, inland = -this.chart.distance(x, z), kind = this.chart.landUse(x, z)) {
     const h = this.natural(x, z, inland, kind);
-    // A clubhouse and its rigging deck stand on level ground.
-    return h > 1 && inland < 145 && clubGround(x, z, 12) ? 1 : h;
+    // A clubhouse and its rigging deck stand on level ground, with a bank sloping up behind them.
+    return h > 1 && inland < 185 ? Math.max(1, Math.min(h, 1 + .75 * (fromShed(x, z) - 9))) : h;
   }
 
   private natural(x: number, z: number, inland: number, kind: number) {

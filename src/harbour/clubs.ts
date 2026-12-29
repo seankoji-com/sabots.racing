@@ -122,17 +122,21 @@ export function besideShed({ shed }: Pick<Club, "shed">, out: number, across = 0
   return { x: shed.x + d.x * out - d.z * across, z: shed.z + d.z * out + d.x * across };
 }
 
-/** Whether a place is on the ground kept level and clear for a shed and its rigging deck. */
-export function clubGround(x: number, z: number, margin = 10) {
-  return CLUBS.some(club => {
-    const { shed, apron, side = 0 } = club;
-    if (club === HOME || Math.abs(x - shed.x) > 200 || Math.abs(z - shed.z) > 200) return false;
+/** Metres from a place to the nearest shed or its rigging deck: 0 on it, and Infinity a long way off. */
+export function fromShed(x: number, z: number) {
+  let nearest = Infinity;
+  for (const { id, shed, apron, side = 0 } of CLUBS) {
+    if (id === HOME.id || Math.abs(x - shed.x) > 200 || Math.abs(z - shed.z) > 200) continue;
     const d = unit(shed.bearing), dx = x - shed.x, dz = z - shed.z;
     const out = dx * d.x + dz * d.z, across = dz * d.x - dx * d.z;
-    return out > -shed.depth / 2 - margin && out < apron + margin &&
-      across > Math.min(-shed.width / 2, side - 5) - margin && across < Math.max(shed.width / 2, side + 5) + margin;
-  });
+    const past = Math.max(-shed.depth / 2 - out, out - apron, 0);
+    const beside = Math.max(Math.min(-shed.width / 2, side - 5) - across, across - Math.max(shed.width / 2, side + 5), 0);
+    nearest = Math.min(nearest, Math.hypot(past, beside));
+  }
+  return nearest;
 }
+/** Whether a place is on the ground kept level and clear for a shed and its rigging deck. */
+export const clubGround = (x: number, z: number, margin = 10) => fromShed(x, z) < margin;
 
 /** The cells of `open`: 8 m square, row by row from the south-west, over the water a race can reach from the start. */
 export const OPEN_GRID = { west: -400, south: -240, cell: 8, columns: 80, rows: 60 };

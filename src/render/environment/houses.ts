@@ -308,7 +308,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
   for (let k = 0; k < count; k++) {
     const x = view.getInt16(k * stride, true) * 0.1;
     const z = view.getInt16(k * stride + 2, true) * 0.1;
-    if (Math.hypot(x, z) <= limit && !clubGround(x, z)) chosen.push(k);
+    if (Math.hypot(x, z) <= limit && !clubGround(x, z, 20)) chosen.push(k);
   }
 
   const trimContainer = new Group();

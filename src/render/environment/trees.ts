@@ -569,7 +569,7 @@ function distantCanopy(data: EnvironmentData) {
     const x = west + (i + 1.95 * (hash(seed, 28) - .5)) * cell;
     const z = south + (j + 1.95 * (hash(seed, 29) - .5)) * cell;
     const distance = Math.hypot(x, z);
-    if (distance < 356 || distance > 1820 || clubGround(x, z)) continue;
+    if (distance < 356 || distance > 1820 || clubGround(x, z, 20)) continue;
     const cover = data.cover[Math.round((z - south) / cell) * nx + Math.round((x - west) / cell)];
     const kind = cover & 15;
     if (kind !== 2 && kind !== 1) continue;
@@ -656,7 +656,7 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
     const range = Math.hypot(x, z);
     // Keep every tree on the nearest banks and thin distant slopes (with fuller crowns to hold the canopy).
     if (range > thinRange && k % 2 === 1) continue;
-    if (clubGround(x, z)) continue;
+    if (clubGround(x, z, 20)) continue;
     if (range < 310 && path?.(x, z, .6)) continue;
     const species = view.getUint8(o + 6);
     const shape = KINDS[species]?.shape ?? "round";
