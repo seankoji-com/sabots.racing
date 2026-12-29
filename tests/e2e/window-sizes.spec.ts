@@ -2,7 +2,7 @@
 // with the touch controls and the finish card must all stay usable.
 import { expect, test } from "@playwright/test";
 import { coursePoint, startLine } from "../../src/sim/boat";
-import { startRiver } from "./start";
+import { onNormal, startRiver } from "./start";
 
 test.use({ hasTouch: true });
 
@@ -19,6 +19,7 @@ const SIZES = [
 for (const size of SIZES) {
   test(`${size.name} (${size.width}x${size.height}) stays usable`, async ({ page }) => {
     await page.setViewportSize(size);
+    await onNormal(page);
     await page.goto("/?touch=1");
     // A trial click scrolls the control into view and fails if something else covers it.
     const usable = async (...selectors: string[]) => {

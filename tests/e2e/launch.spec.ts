@@ -1,4 +1,4 @@
-import { startRiver } from "./start";
+import { onNormal, startRiver } from "./start";
 import { test, expect } from "@playwright/test";
 
 test("sailing starts on Easy, until the sailor chooses otherwise", async ({ page }, info) => {
@@ -188,6 +188,7 @@ test("Coach lessons keeps the river banner and leaves the race and stars alone",
 test("preview, cancel and choose a Sabot for lessons and races", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
+  await onNormal(page);
   await page.goto("/?quality=" + info.project.name + "&touch=1");
   const open = page.locator("#choose-boat");
   const dialog = page.getByRole("dialog", { name: "Choose your Sabot" });

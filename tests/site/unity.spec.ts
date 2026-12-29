@@ -133,19 +133,25 @@ for (const fault of ["a graphics reset", "Unity stopping"]) {
 test("the player's sail is told where the way ahead is, but not at the dock", async ({ page }) => {
   await page.goto("/");
   await sailing(page);
-  const ahead = () => page.evaluate(at => new Promise<number>(done => {
+  /** How far the view is open, and how many degrees that is off the bow. Unity's z is north. */
+  const ahead = () => page.evaluate(at => new Promise<{ open: number; off: number }>(done => {
     const host = window as unknown as { tomTomUpdate: (f: Float32Array) => number }, update = host.tomTomUpdate;
     host.tomTomUpdate = f => {
       const version = update(f);
-      if (version) { host.tomTomUpdate = update; done(Math.hypot(f[at], f[at + 1])); }
+      if (version) {
+        host.tomTomUpdate = update;
+        const bow = window.__tomtom.state().boat.heading, way = Math.atan2(f[at], f[at + 1]) * 180 / Math.PI;
+        done({ open: Math.hypot(f[at], f[at + 1]), off: Math.abs((way - bow + 900) % 360 - 180) });
+      }
       return version;
     };
   }), AHEAD);
-  expect(await ahead()).toBe(0);
+  expect((await ahead()).open).toBe(0);
   await page.locator("#sail").click();
   await page.locator("#brief-start").click();
   await expect.poll(() => tick(page)).toBeGreaterThan(30);
-  await expect.poll(ahead).toBeCloseTo(1, 3);
+  await expect.poll(async () => (await ahead()).open).toBeCloseTo(1, 3);
+  expect((await ahead()).off).toBeLessThan(10);
 });
 
 /** Loses the graphics card, as far as the page can tell. */

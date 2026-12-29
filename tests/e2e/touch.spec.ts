@@ -1,4 +1,4 @@
-import { startRiver } from "./start";
+import { onNormal, startRiver } from "./start";
 // The touch tiller and mainsheet drive the same sim inputs as the keyboard, with several fingers at once.
 import { expect, test, type Page } from "@playwright/test";
 
@@ -32,6 +32,7 @@ test("drag the tiller and the rope together, and the tiller springs back when le
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
+  await onNormal(page);
   await page.goto("/?touch=1");
   await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
@@ -186,6 +187,7 @@ async function dragHiddenTiller(page: Page, grip: { id: number; x: number; y: nu
 }
 
 test("the first vertical drag after a sailing key also hauls the rope", async ({ page }) => {
+  await onNormal(page);
   await page.goto("/");
   await startRiver(page);
   const box = (await page.locator("#rope").boundingBox())!;

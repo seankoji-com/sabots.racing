@@ -65,7 +65,7 @@ Shader "TomTom/Sail"
                 float3 rgb = cloth * light + rim*.055 + .032;
                 // Her own sail thins between the lens and the way ahead. See src/render/clear-view.ts.
                 float2 flat = -normalize(eye.xz);
-                float aside = degrees(atan2(abs(flat.x*_Ahead.y - flat.y*_Ahead.x),dot(flat,_Ahead.xy)));
+                float aside = any(_Ahead.xy) ? degrees(atan2(abs(flat.x*_Ahead.y - flat.y*_Ahead.x),dot(flat,_Ahead.xy))) : 180;
                 float thin = .62 * length(_Ahead.xy) * (1-smoothstep(3.5,10,aside));
                 return half4(mist(rgb,eye), (.936 + ink.a*.06)*_Opacity*(1-thin));
             }

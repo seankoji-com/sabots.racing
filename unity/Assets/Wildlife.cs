@@ -7,7 +7,7 @@ namespace TomTom
     {
         static readonly int Ribs = Shader.PropertyToID("_Ribs"), Opacity = Shader.PropertyToID("_Opacity");
         readonly Transform fish;
-        readonly Material scales;
+        readonly Material scales, feathers, beyond;
         readonly MeshRenderer[] gulls = new MeshRenderer[FleetFrame.Birds];
         readonly Transform[] jellies = new Transform[FleetFrame.MaxJellies];
         readonly Vector4[] ribs = new Vector4[FleetFrame.Ribs];
@@ -21,7 +21,9 @@ namespace TomTom
             fish = SceneArt.Draw(group, mullet.mesh, scales).transform;
             var gull = art.data.Find("gull").mesh;
             gull.bounds = new Bounds(Vector3.zero, Vector3.one * 1.8f);
-            var feathers = art.Material("Gull");
+            feathers = art.Material("Gull");
+            beyond = art.Material("Gull");
+            beyond.renderQueue = SceneArt.BehindSails;
             for (int i = 0; i < gulls.Length; i++) gulls[i] = SceneArt.Draw(group, gull, feathers, SceneArt.Overlay);
             var jelly = art.data.Find("jelly").mesh;
             var bell = art.Material("Jellyfish");
@@ -44,6 +46,7 @@ namespace TomTom
                 scales.SetVector("_Swim", new Vector4(f[k + 8], f[k + 9], 0, 0));
             }
             bool flying = f[FleetFrame.Flock] > 0;
+            float player = (frame.Position(FleetFrame.FirstBoat) - frame.Eye).sqrMagnitude;
             for (int i = 0; i < gulls.Length; i++)
             {
                 k = FleetFrame.Flock + 1 + i * FleetFrame.Bird;
@@ -51,6 +54,7 @@ namespace TomTom
                 Show(gulls[i], show);
                 if (!show) continue;
                 gulls[i].transform.SetPositionAndRotation(frame.Position(k), frame.Rotation(k + 3));
+                gulls[i].sharedMaterial = (frame.Position(k) - frame.Eye).sqrMagnitude > player ? beyond : feathers;
                 for (int j = 0; j < ribs.Length; j++)
                 {
                     int n = k + 8 + 4 * j;

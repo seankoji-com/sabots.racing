@@ -47,7 +47,7 @@
   #briefing h2 { font-size:22px }
 }
 @media (max-height:400px) and (orientation:landscape) {
-  #briefing[open] { grid-template-columns:1fr 1fr }
+  #briefing[open] { grid-template-columns:1fr 1.3fr }
   #briefing section { font-size:13px; padding:9px }
   #briefing p,#briefing h2 { margin-bottom:5px }
   #course-choice button { padding:5px 0 }

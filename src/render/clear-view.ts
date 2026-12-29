@@ -41,7 +41,7 @@ export class ClearView {
 
 /** Fragment code that thins `diffuseColor`. Needs `uniform vec2 clearAhead`, a `ClearView`'s `ahead`. */
 export const CLEAR_AHEAD = /* glsl */ `
-  {
+  if (length(clearAhead) > 0.) {
     // Back from the lens's axes to the scene's, and flat on the water.
     vec2 cloth = normalize((vec4(-vViewPosition, 0.) * viewMatrix).xz);
     float aside = atan(abs(cloth.x * clearAhead.y - cloth.y * clearAhead.x), dot(cloth, clearAhead));

@@ -63,8 +63,11 @@ test("the boatshed previews both routes and pause shows the race without moving 
   await expect(page.locator('#lap-choice [data-laps="1"]')).toHaveAttribute("aria-pressed", "true");
   for (const [width, height] of [[390, 844], [568, 320], [320, 568]]) {
     await page.setViewportSize({ width, height });
-    await expect(go).toBeInViewport({ ratio: 1 });
-    await expect(page.locator("#chart")).toBeInViewport({ ratio: 1 });
+    for (const level of ["expert", "club", "fun"]) {
+      await page.locator("#assist").selectOption(level);
+      await expect(go).toBeInViewport({ ratio: 1 });
+      await expect(page.locator("#chart")).toBeInViewport({ ratio: 1 });
+    }
   }
   expect(await tick()).toBe(0);
   await go.click();
