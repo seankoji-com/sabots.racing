@@ -6,8 +6,11 @@ import "./picker.css";
 
 const byId = (id: string) => document.getElementById(id)!;
 
-/** Names the sailor's club wherever the menu mentions it. */
-export function showClub(club: Club) {
+/** Names the sailor's club wherever the menu mentions it, or why it isn't the one she `wanted`. */
+export function showClub(club: Club, wanted?: Club) {
+  const label = byId("club-label");
+  label.textContent = wanted ? `Couldn’t load ${wanted.name}` : "Your club";
+  label.classList.toggle("missed", !!wanted);
   byId("current-club").textContent = club.name;
   byId("outing-club").textContent = club.name;
 }
@@ -15,8 +18,11 @@ export function showClub(club: Club) {
 export function bindClubPicker(actions: {
   home(): Club;
   chart(): Promise<HarbourChart>;
-  /** Moves to a club. Answers with what to tell the sailor if it can't be done, and rejects if the harbour can't be fetched. */
-  choose(club: Club): Promise<string | void>;
+  /**
+   * Moves to a club. Answers with what to tell the sailor if it can't be done, and rejects if the harbour can't be
+   * fetched. `wanted` turns false once she has gone back: nothing may change after that.
+   */
+  choose(club: Club, wanted: () => boolean): Promise<string | void>;
 }) {
   const dialog = byId("clubs") as HTMLDialogElement;
   const open = byId("choose-club") as HTMLButtonElement;
@@ -27,6 +33,8 @@ export function bindClubPicker(actions: {
   let chart: HarbourChart | undefined;
   let nearest: ReturnType<typeof clubChart> | undefined;
   let moving = false;
+  /** Counts the moves asked for and given up, so that a late arrival knows it is no longer wanted. */
+  let asked = 0;
 
   const buttons = CLUBS.map((club, i) => {
     const button = document.createElement("button");
@@ -90,6 +98,8 @@ export function bindClubPicker(actions: {
   canvas.onpointermove = event => { canvas.style.cursor = nearest?.(event.offsetX, event.offsetY) ? "pointer" : ""; };
 
   const close = () => {
+    asked++;
+    moving = confirm.disabled = false;
     dialog.close();
     open.focus({ preventScroll: true });
   };
@@ -103,14 +113,17 @@ export function bindClubPicker(actions: {
   async function finish() {
     if (moving) return;
     if (picked === actions.home()) return close();
+    const mine = ++asked, wanted = () => mine === asked;
     moving = confirm.disabled = true;
     status.textContent = `Heading to ${picked.name}…`;
     try {
-      const refused = await actions.choose(picked);
+      const refused = await actions.choose(picked, wanted);
+      if (!wanted()) return;
       status.textContent = refused ?? "";
       if (refused === undefined && dialog.open) close();
     } catch (error) {
       console.warn("Unable to open Sydney Harbour", error);
+      if (!wanted()) return;
       status.textContent = `Couldn’t load ${picked.name}. Check your connection, then try again.`;
     }
     moving = confirm.disabled = false;
@@ -118,7 +131,7 @@ export function bindClubPicker(actions: {
   confirm.onclick = () => void finish();
   dialog.oncancel = event => {
     event.preventDefault();
-    if (!moving) close();
+    close();
   };
   dialog.onkeydown = event => {
     // The helm's keys are not for this list.

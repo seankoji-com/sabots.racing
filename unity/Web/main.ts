@@ -393,8 +393,9 @@ const boatyard = bindBoatyard(selected, showBoat, boat => {
 bindClubPicker({
   home: () => HOME,
   chart: loadChart,
-  async choose(club) {
+  async choose(club, wanted) {
     await loadChart();
+    if (!wanted()) return;
     if (!saveClub(club)) return "Can’t change club. Allow storage on this device first.";
     handOver("three");
     // Until the page goes.

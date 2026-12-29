@@ -150,6 +150,7 @@ test("a visit that can't load the harbour sails from Lane Cove, and keeps the ch
   await page.goto("/?quality=" + info.project.name);
   await drawing(page);
   await expect(page.locator("#current-club")).toHaveText("Lane Cove");
+  await expect(page.locator("#club-label")).toHaveText("Couldn’t load Northbridge");
   await page.locator("#sail").click();
   await page.locator("#brief-start").click();
   await sailing(page);
@@ -158,6 +159,47 @@ test("a visit that can't load the harbour sails from Lane Cove, and keeps the ch
   await page.reload();
   await drawing(page);
   await expect(page.locator("#current-club")).toHaveText("Northbridge");
+  await expect(page.locator("#club-label")).toHaveText("Your club");
+});
+
+test("a harbour that never arrives doesn't keep the sailor waiting", async ({ page }, info) => {
+  await page.route(CHART, () => {});
+  await page.addInitScript(() => localStorage.setItem("tom-tom-home-club", "northbridge"));
+  await page.goto("/?quality=" + info.project.name);
+  await expect(page.locator("#club-label")).toHaveText("Couldn’t load Northbridge", { timeout: 25_000 });
+  await drawing(page);
+  await page.locator("#sail").click();
+  await page.locator("#brief-start").click();
+  await sailing(page);
+  expect((await race(page)).venue).toBeUndefined();
+  expect(await page.evaluate(() => localStorage.getItem("tom-tom-home-club"))).toBe("northbridge");
+});
+
+test("Back gives up a move that is still loading, and a race begun since is left alone", async ({ page }, info) => {
+  let arrive!: () => void;
+  const held = new Promise<void>(done => { arrive = done; });
+  await page.route(CHART, async route => { await held; await route.continue(); });
+  await page.goto("/?quality=" + info.project.name);
+  await drawing(page);
+  for (const giveUp of [() => page.locator("#clubs-back").click(), () => page.keyboard.press("Escape")]) {
+    await page.locator("#choose-club").click();
+    await club(page, "Putney").click();
+    await page.getByRole("button", { name: "Sail from here" }).click();
+    await expect(page.locator("#club-status")).toHaveText("Heading to Putney…");
+    await giveUp();
+    await expect(page.locator("#clubs")).toBeHidden();
+  }
+  await page.locator("#sail").click();
+  await page.locator("#brief-start").click();
+  await sailing(page);
+  const before = await page.evaluateHandle(() => window.__tomtom.state());
+  const arrived = page.waitForResponse(CHART);
+  arrive();
+  await (await arrived).finished();
+  await page.waitForTimeout(1500);
+  expect(await before.evaluate(state => state === window.__tomtom.state())).toBe(true);
+  await expect(page.locator("#dock")).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("tom-tom-home-club"))).toBeNull();
 });
 
 test("the menu and the list fit small screens", async ({ page }, info) => {

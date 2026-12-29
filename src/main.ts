@@ -351,6 +351,8 @@ function uploadTextures() {
 let environmentReady = false;
 /** How long to wait for things still being fetched before the first picture, in milliseconds since the page was opened. */
 const PATIENCE = 4000;
+/** How long the first picture of a club other than Lane Cove is held for the harbour, which is a big download. */
+const HARBOUR_PATIENCE = 15_000;
 /** Things still being fetched that the first picture should have in it, so that they are all made ready together. */
 let awaited = 0;
 function awaitFor(arrival: Promise<unknown>) {
@@ -560,13 +562,16 @@ const sailing = sailingOptions(assistance => {
 }, (freeWind, freeFrom) => restart(undefined, { startMode: "learn", freeWind, freeFrom }), openHarbour, () => homeClub);
 if (homeClub !== HOME) {
   // The menu shows the sailor's own club, so the first picture waits for it.
-  const opened = openHarbour();
+  const chosen = homeClub;
+  const opened = Promise.race([openHarbour(), new Promise<never>((_, fail) =>
+    setTimeout(() => fail(Error("Sydney Harbour is taking too long")), Math.max(0, HARBOUR_PATIENCE - performance.now())))]);
   awaitFor(opened);
   opened.catch(error => {
     console.warn("Unable to open Sydney Harbour", error);
+    if (homeClub !== chosen) return;
     // For this visit only: the choice is still saved for the next.
     homeClub = HOME;
-    showClub(HOME);
+    showClub(HOME, chosen);
     cruise.restart();
     if (docked || race.boat.course.venue) home();
   });
@@ -827,8 +832,9 @@ const boatyard = bindBoatyard(selected, boat => showBoat(boat, sailing.assistanc
 bindClubPicker({
   home: () => homeClub,
   chart: openHarbour,
-  async choose(club) {
+  async choose(club, wanted) {
     if (club !== HOME) await openHarbour();
+    if (!wanted()) return;
     saveClub(club);
     // Unity draws Lane Cove, where it can be used at all.
     if (HAS_UNITY && chooseEngine(surroundings()) === "unity") return handOver("unity");

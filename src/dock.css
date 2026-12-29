@@ -80,6 +80,7 @@ body.docked:not(.choosing) #scene {
 }
 #dock-pennant { width:2em; stroke:none }
 .dock-choices small { display:block; letter-spacing:.05em; margin-bottom:.2em; font-size:max(15px,.65em) }
+#club-label.missed { color:var(--gold); line-height:1.15 }
 .dock-choices .change { margin-left:auto; white-space:nowrap; border:1px solid var(--line); border-radius:var(--radius); padding:.75em 1em; font-size:max(15px,.75em); background:#081a31a6 }
 .change span { margin-left:.45em }
 .docked #tools {
