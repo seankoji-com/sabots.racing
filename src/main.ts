@@ -66,6 +66,8 @@ import { loadingScreenDrawn } from "./loading-screen";
 import { startAnalytics } from "./analytics";
 import { bindEngineChoice, chooseEngine, HAS_UNITY, handOver, surroundings, takeLaunch, handedOver } from "./engine";
 import { createCruise } from "./cruise";
+import { Rigging } from "./render/rigging";
+import "./rigging.css";
 
 
 declare const __TELEMETRY_AUTO__: boolean | undefined;
@@ -261,13 +263,64 @@ sharpButton.addEventListener("click", () => {
   if (frames) drawScene();
 });
 
-function precompileScene() {
-  void compile(world.scene).then(() => {
+/** Things new to the scene are made ready to draw with the picture held, rather than one by one as they are drawn. */
+const rig = new Rigging({
+  scene: world.scene,
+  camera: chase.camera,
+  compile: () => void compile(world.scene).catch(() => {}),
+  compiled() {
+    const programs = (renderer.info.programs ?? []) as unknown as { isReady(): boolean }[];
+    return programs.length ? programs.filter(program => program.isReady()).length / programs.length : 1;
+  },
+  ready() {
+    // Its event is still to come, and then everything is made again.
     if (renderer.getContext().isContextLost()) return;
     reportFailedPrograms();
     uploadTextures();
-  }).catch(() => {});
+  },
+  // Low graphics has nowhere out of sight to draw, and far less to make.
+  rehearse: picture ? () => {
+    renderer.shadowMap.needsUpdate = true;
+    water.reflect(renderer, chase.camera);
+    picture.draw(world.scene, chase.camera, true);
+    // Asking for a pixel waits for the drawing to be done.
+    renderer.setRenderTarget(null);
+    renderer.getContext().readPixels(0, 0, 1, 1, WebGL2RenderingContext.RGBA, WebGL2RenderingContext.UNSIGNED_BYTE, new Uint8Array(4));
+  } : undefined,
+  done() {
+    resetPacing();
+    // A paused race isn't drawn again by itself, and the window may have changed.
+    if (!frames) return;
+    // The last shadows drawn were of a few things only.
+    renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled;
+    if (drawScene()) world.keepShadow();
+  },
+});
+const rigNotice = document.getElementById("rigging")!, rigText = rigNotice.querySelector("p")!;
+/** The instruments wait too, as they are still about whatever was on show before. */
+let held = false;
+function showHold(hold: boolean) {
+  held = hold;
+  document.body.classList.toggle("held", hold);
+  rigNotice.hidden = !hold;
+  const text = `Getting the river ready… ${Math.floor(rig.progress * 100)}%`;
+  if (hold && rigText.textContent !== text) rigText.textContent = text;
 }
+/** With no picture to show, the scene would be black. Sky and water stand in for it, and the next picture fades in. */
+let veiled = false, lit = 0;
+function veil() {
+  veiled = true;
+  clearTimeout(lit);
+  canvas.classList.add("unseen");
+  document.body.classList.add("unlit");
+}
+function unveil() {
+  veiled = false;
+  canvas.classList.remove("unseen");
+  // Once it has faded in: see #scene in game.css.
+  lit = window.setTimeout(() => document.body.classList.remove("unlit"), 600);
+}
+veil();
 /** Cheap once a program has compiled: only a broken one has its log read. */
 function reportFailedPrograms() {
   const gl = renderer.getContext();
@@ -292,6 +345,18 @@ function uploadTextures() {
 
 // The river banks load a moment after start-up; the water then learns where they are.
 let environmentReady = false;
+/** How long to wait for things still being fetched before the first picture, in milliseconds since the page was opened. */
+const PATIENCE = 4000;
+/** Things still being fetched that the first picture should have in it, so that they are all made ready together. */
+let awaited = 0;
+function awaitFor(arrival: Promise<unknown>) {
+  awaited++;
+  void arrival.catch(() => {}).then(() => { awaited--; });
+}
+const rigDue = (now: number) => rig.wanted && (!awaited || now > PATIENCE);
+rig.want();
+awaitFor(world.environment.ready);
+if (sailorModel.url) awaitFor(loadSailorAsset(sailorModel.url));
 world.environment.ready.then(
   (data) => {
     const mask = data.manifest.sections.shoreMask;
@@ -302,7 +367,7 @@ world.environment.ready.then(
     environmentReady = true;
     water.invalidateReflectCache();
     // Pre-compile scenery shaders while still docked so clicking Start race never freezes.
-    if (docked) precompileScene();
+    rig.want();
     void traffic.prepare();
   },
   (error) => console.error("The river scenery failed to load:", error),
@@ -310,7 +375,7 @@ world.environment.ready.then(
 if (sailorModel.url) {
   void loadSailorAsset(sailorModel.url).then(() => {
     // Give rigged sailors a microtask to attach, then precompile their skinned-mesh shaders.
-    setTimeout(() => { if (docked) precompileScene(); }, 0);
+    setTimeout(() => rig.want(), 0);
   }, () => {});
 }
 
@@ -525,7 +590,10 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
   if (race.outing) {
-    if (!script && freeFrom !== undefined) harbour!.launch(race, freeFrom);
+    if (!script && freeFrom !== undefined) {
+      harbour!.launch(race, freeFrom);
+      rig.want();
+    }
     try {
       const speed = Number(localStorage.getItem(speedKey()));
       if (Number.isFinite(speed) && speed > 0) race.outing.peak = speed;
@@ -827,10 +895,9 @@ function resize() {
   resized = true;
   // setSize clears the canvas, and this runs after the frame was drawn but before it is shown: draw it again, or
   // leaving the dock for a race would show one blank frame.
-  if (frames) {
-    drawScene();
-    frames++;
-  }
+  if (!frames) return;
+  if (drawScene()) frames++;
+  else veil();
 }
 new ResizeObserver(resize).observe(canvas);
 resize();
@@ -852,10 +919,15 @@ let graphicsLost = false;
 canvas.addEventListener("webglcontextlost", event => {
   event.preventDefault();
   graphicsLost = true;
+  veil();
+  // It may never come back. Leave a way to the menu.
+  if (held) showHold(false);
+  endLoading();
   sound.soften(true, couch.isOpen);
 });
 canvas.addEventListener("webglcontextrestored", () => {
   graphicsLost = false;
+  rig.want();
   water.invalidateReflectCache();
   previous = performance.now();
   resized = true;
@@ -938,11 +1010,14 @@ if (telemetryEnabled) {
   });
 }
 
+/** Whether it could be drawn. */
 function drawScene() {
-  if (graphicsLost) return;
+  if (graphicsLost || rig.wanted || rig.holding) return false;
   water.reflect(renderer, chase.camera);
   if (picture) picture.draw(world.scene, chase.camera);
   else renderer.render(world.scene, chase.camera);
+  if (veiled) unveil();
+  return true;
 }
 
 function frame(now: number) {
@@ -956,6 +1031,14 @@ function frame(now: number) {
   // A media change can reach the renderer before its change event reaches the open dialog.
   if (optionsPanel.open && blurButton.disabled !== reducedMotion.matches) labelBlur();
   sound.soften(paused && !docked, couch.isOpen);
+  // Not under the two-player game, which it would hold up.
+  if (rig.holding && !(docked && couch.isOpen)) {
+    rig.step();
+    showHold(!docked || boatyard.open);
+    previous = now;
+    requestAnimationFrame(frame);
+    return;
+  }
   // The local multiplayer game renders its own scene. The dock is drawn no more than 60 times a second, 30 on low quality.
   if (docked && (couch.isOpen || (!resized && !jump && now - previous < (quality === "high" ? 15 : 32)))) {
     requestAnimationFrame(frame);
@@ -963,7 +1046,8 @@ function frame(now: number) {
   }
   const frameStart = telemetry ? performance.now() : 0;
   const rawDtMs = now - previous;
-  const dt = studio?.frozen ? 0 : Math.max(0, Math.min(rawDtMs / 1000, 0.25));
+  // Nothing sails on before it can be seen.
+  const dt = studio?.frozen || rig.wanted ? 0 : Math.max(0, Math.min(rawDtMs / 1000, 0.25));
   previous = now;
   const preview = docked || boatyard.open;
   let dprStepped = false;
@@ -980,6 +1064,8 @@ function frame(now: number) {
     }
     if (frames) {
       if (!docked) resized = false;
+      if (rigDue(now)) rig.begin();
+      else if (held) showHold(false);
       requestAnimationFrame(frame);
       return;
     }
@@ -1293,6 +1379,14 @@ function frame(now: number) {
   const shadowUpdated = riverStudy && renderer.shadowMap.enabled && frames % 4 === 1;
   if (shadowUpdated) renderer.shadowMap.needsUpdate = true;
   else if (riverStudy) world.carryShadow();
+  if (rig.wanted) {
+    // Everything is in its place. Have it made ready, once there is no more to come.
+    if (rigDue(now)) rig.begin();
+    showHold(!docked || boatyard.open);
+    glide.restore();
+    requestAnimationFrame(frame);
+    return;
+  }
   const renderFrom = performance.now();
   // The card is timed only while that may change the picture, as the timing costs a little itself.
   const timer = gpuTimer ?? (!preview && autoSharp?.deciding ? cardTimer : null);
@@ -1324,6 +1418,7 @@ function frame(now: number) {
     if (!resultCard.hidden && shown === race) routeCard.show(race, routeLog);
     else if (resultCard.hidden) routeCard.hide();
   }
+  if (held) showHold(false);
   const hudMs = telemetry ? performance.now() - hudFrom : 0;
   if (telemetry) {
     const mode = preview
@@ -1370,6 +1465,8 @@ function frame(now: number) {
   }
   if (review.state) reviewMap.draw(review.state.tick);
   else reviewMap.close();
+  // The first picture is up, and nothing in its frame failed.
+  if (frames === 1) endLoading();
   requestAnimationFrame(frame);
 }
 
@@ -1756,7 +1853,9 @@ if (launch?.options.freeFrom !== undefined) {
   // The harbour's own dialog says it is on its way, and offers another try if it can't be fetched.
   const outing = document.querySelector<HTMLDialogElement>("#outing")!;
   document.getElementById("free-open")!.click();
-  void openHarbour().then(() => {
+  const opened = openHarbour();
+  awaitFor(opened);
+  void opened.then(() => {
     if (!outing.open) return;
     outing.close();
     restart(undefined, launch.options);
@@ -1776,5 +1875,5 @@ if (launch?.options.freeFrom !== undefined) {
 }
 if (launch?.ladder) document.getElementById("ladder-open")!.click();
 
-// Last, so that if anything in the set-up or the first frame fails, the iPad app's loading screen stays up to say so.
-requestAnimationFrame((now) => { frame(now); endLoading(); });
+// Last. If anything in the set-up or the first frame fails, the iPad app's loading screen stays up to say so.
+requestAnimationFrame(frame);

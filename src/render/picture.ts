@@ -2,7 +2,7 @@
 // sharpened onto the screen in one go, with the glow a lens puts round the sun's glints. Drawing the scene a little
 // smaller than the screen and scaling it up here costs far less than drawing every pixel, and keeps its edges.
 import {
-  Color, HalfFloatType, LinearFilter, NoBlending, RGBFormat, ShaderMaterial, UnsignedInt101111Type, Vector2, WebGLRenderTarget,
+  Color, HalfFloatType, LinearFilter, Mesh, NoBlending, PlaneGeometry, RGBFormat, ShaderMaterial, UnsignedInt101111Type, Vector2, WebGLRenderTarget,
   type Camera, type Material, type Object3D, type Scene, type Texture, type WebGLRenderer,
 } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
@@ -41,8 +41,8 @@ const ENLARGED = 0.85, FULL = 0.32;
 const GLOWS = 4;
 
 export interface Picture {
-  /** Draws the scene for `camera` and puts it on the screen. */
-  draw(scene: Scene, camera: Camera): void;
+  /** Draws the scene for `camera` and puts it on the screen, unless it is only to be `unseen`. */
+  draw(scene: Scene, camera: Camera, unseen?: boolean): void;
   /** Pixels drawn for each CSS pixel. The screen's own stay as they are, so stepping this never resizes the canvas. */
   setRatio(ratio: number): void;
   readonly ratio: number;
@@ -216,6 +216,9 @@ export function createPicture(renderer: WebGLRenderer, ratio: number, { smooth, 
     exposure: { value: 1 }, glowing: { value: 0.16 }, sharpness: { value: ENLARGED },
   });
   const quad = new FullScreenQuad();
+  // Like the quad's own shape, which has no normals: with them, the shaders would be different ones.
+  const plane = new PlaneGeometry(2, 2).deleteAttribute("normal");
+  const flat = (material: Material) => new Mesh(plane, material);
   const screen = new Vector2();
   function put(material: Material, to: WebGLRenderTarget | null) {
     quad.material = material;
@@ -242,7 +245,7 @@ export function createPicture(renderer: WebGLRenderer, ratio: number, { smooth, 
       // The card builds it afresh the next time it is drawn to.
       target.dispose();
     },
-    draw(scene, camera) {
+    draw(scene, camera, unseen = false) {
       fit();
       film.value = renderer.toneMappingExposure;
       renderer.setRenderTarget(target);
@@ -268,7 +271,7 @@ export function createPicture(renderer: WebGLRenderer, ratio: number, { smooth, 
         put(widen, spread[i]);
       }
       develop.uniforms.exposure.value = renderer.toneMappingExposure;
-      put(develop, null);
+      if (!unseen) put(develop, null);
       renderer.shadowMap.needsUpdate = shadows;
       renderer.info.render.calls = calls;
       renderer.info.render.triangles = triangles;
@@ -279,6 +282,11 @@ export function createPicture(renderer: WebGLRenderer, ratio: number, { smooth, 
       const before = renderer.getRenderTarget();
       renderer.setRenderTarget(target);
       try {
+        renderer.compile(flat(shrink), camera);
+        renderer.compile(flat(widen), camera);
+        renderer.setRenderTarget(null);
+        renderer.compile(flat(develop), camera);
+        renderer.setRenderTarget(target);
         return renderer.compileAsync(object, camera, scene);
       } finally {
         renderer.setRenderTarget(before);

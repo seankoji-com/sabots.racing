@@ -109,20 +109,22 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
       stencilBuffer: false,
     });
     const cubeCam = new CubeCamera(1, 10000, skyTarget);
-    const paintSky = () => {
+    const paintSky = (cloudy: boolean) => {
       if (!renderer.getContext().isContextLost()) cubeCam.update(renderer, envScene);
+      // Kept until the clouds arrive: making the shader again would wait behind all the scenery's.
+      if (!cloudy) return;
       // Keep the image on the CPU. It can be uploaded again even when offline.
       uniforms.clouds.value?.dispose();
       sky.geometry.dispose();
       sky.material.dispose();
     };
-    paintSky();
-    fillClouds?.(paintSky);
+    paintSky(!fillClouds);
+    fillClouds?.(() => paintSky(true));
     // WebGL restores the renderer but the new render targets contain no pixels.
     // Refill the same cube: the river and sunglasses both keep its texture.
     renderer.domElement.addEventListener("webglcontextrestored", () => {
       lightScene();
-      paintSky();
+      paintSky(true);
     });
     scene.background = skyTarget.texture;
     if (developed) {

@@ -2,7 +2,7 @@
 // player (the iPad and Windows apps, the tests) go straight to ./main.ts and never load this file. See vite.config.ts.
 import { chooseEngine, surroundings } from "./engine";
 // For the notice below, whichever player it is about.
-import "../unity/Web/loading.css";
+import "./rigging.css";
 
 // The menu shows before its buttons work. Remember a button pressed in that moment, and press it once they do.
 let pressed: HTMLButtonElement | null = null;

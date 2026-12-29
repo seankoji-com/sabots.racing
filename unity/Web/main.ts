@@ -55,7 +55,7 @@ import { Packet } from "./packet";
 import { personalBest } from "./ghost";
 import { budgetRatio, startPlayer } from "./player";
 import player from "virtual:unity-player";
-import "./loading.css";
+import "../../src/rigging.css";
 
 if (!handedOver()) startAnalytics();
 const params = new URLSearchParams(location.search);
