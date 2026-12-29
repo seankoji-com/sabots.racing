@@ -67,7 +67,8 @@ interface Scene {
   jump: boolean;
   goal?: Point | null;
   line: number;
-  ghost?: { boat: Boat; entry: FleetBoat };
+  /** The best race: she carries the crew she was sailed with, whatever the level now. */
+  ghost?: { boat: Boat; entry: FleetBoat; twoUp: boolean };
 }
 
 export class Packet {
@@ -185,7 +186,7 @@ export class Packet {
       f[k+12] = b.tack === "port" ? -1 : 1;
       f[k+13] = b.trimState === "flapping" ? 1 : b.trimState === "into wind" ? -1 : 0;
       f[k+14] = entryIndex.get(paint.name) ?? 0;
-      f[k+15] = +s.twoUp;
+      f[k+15] = +(ghost ? s.ghost!.twoUp : s.twoUp);
       f[k+16] = inWater(b.recover);
       f[k+17] = b.wreck ? s.still ? 60 : Math.max(0,s.tick-b.wreck.tick)*TICK : 0;
       f[k+18] = +ghost;

@@ -36,7 +36,7 @@ export function personalBest(button: HTMLButtonElement) {
       if (!playback || !best || !enabled) return;
       playback.seek(tick);
       if (playback.state.boat.finished) return;
-      return { boat: playback.state.boat, entry: fleetBoat(best.player) };
+      return { boat: playback.state.boat, entry: fleetBoat(best.player), twoUp: best.assistance === "fun" };
     },
   };
 }
