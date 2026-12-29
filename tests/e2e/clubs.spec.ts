@@ -146,7 +146,7 @@ test("without the harbour the sailor stays put, is told why, and can try again",
 test("a visit that can't load the harbour sails from Lane Cove, and keeps the choice for the next one", async ({ page }, info) => {
   let blocked = true;
   await page.route(CHART, route => blocked ? route.fulfill({ body: "TTJ1truncated", contentType: "application/octet-stream" }) : route.continue());
-  await page.addInitScript(() => localStorage.setItem("tom-tom-home-club", "northbridge"));
+  await page.addInitScript(() => { if (!localStorage.getItem("tom-tom-home-club")) localStorage.setItem("tom-tom-home-club", "northbridge"); });
   await page.goto("/?quality=" + info.project.name);
   await drawing(page);
   await expect(page.locator("#current-club")).toHaveText("Lane Cove");
@@ -155,6 +155,19 @@ test("a visit that can't load the harbour sails from Lane Cove, and keeps the ch
   await page.locator("#brief-start").click();
   await sailing(page);
   expect((await race(page)).venue).toBeUndefined();
+  // Staying at Lane Cove for good can be chosen without the harbour. The list opens on it, so it is one press.
+  const saved = () => page.evaluate(() => localStorage.getItem("tom-tom-home-club"));
+  await page.keyboard.press("Escape");
+  await page.locator("#home").click();
+  await page.locator("#choose-club").click();
+  await page.locator("#clubs-back").click();
+  expect(await saved()).toBe("northbridge");
+  await page.locator("#choose-club").click();
+  await page.getByRole("button", { name: "Sail from here" }).click();
+  await expect(page.locator("#clubs")).toBeHidden();
+  expect(await saved()).toBe("lane-cove");
+  await expect(page.locator("#club-label")).toHaveText("Your club");
+  await page.evaluate(() => localStorage.setItem("tom-tom-home-club", "northbridge"));
   blocked = false;
   await page.reload();
   await drawing(page);

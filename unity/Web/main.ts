@@ -394,6 +394,7 @@ bindClubPicker({
   home: () => HOME,
   chart: loadChart,
   async choose(club, wanted) {
+    if (club === HOME) return void saveClub(club);
     await loadChart();
     if (!wanted()) return;
     if (!saveClub(club)) return "Can’t change club. Allow storage on this device first.";

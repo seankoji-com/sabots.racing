@@ -2,6 +2,7 @@
 import type { HarbourChart } from "./chart";
 import { CLUBS, type Club } from "./clubs";
 import { clubChart } from "./navigation";
+import { savedClub } from "./selection";
 import "./picker.css";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -112,7 +113,8 @@ export function bindClubPicker(actions: {
 
   async function finish() {
     if (moving) return;
-    if (picked === actions.home()) return close();
+    // The two differ on a visit that couldn't load her club: staying where she is then has to be saved as well.
+    if (picked === actions.home() && picked === savedClub()) return close();
     const mine = ++asked, wanted = () => mine === asked;
     moving = confirm.disabled = true;
     status.textContent = `Heading to ${picked.name}…`;

@@ -74,10 +74,14 @@ function paths(chart: HarbourChart) {
 
 interface Frame extends Point { span: number }
 const mainHarbour: Frame = { x: 5375, z: -180, span: 15900 };
-/** The main harbour, and as far upriver as the club if it is beyond that. */
-function harbourFrom({ launch }: Club): Frame {
-  const east = mainHarbour.x + mainHarbour.span / 2, west = Math.min(mainHarbour.x - mainHarbour.span / 2, launch.x - 1300);
-  return { ...mainHarbour, x: (east + west) / 2, span: east - west };
+/** The main harbour with a club and the Heads in it, whatever the shape of the canvas. There is room for the club's name. */
+export function harbourFrom(club: Club, chart: HarbourChart, w: number, h: number): Frame {
+  if (club === HOME) return { ...mainHarbour };
+  const { x, z } = club.launch, [, sz, , nz] = chart.data.heads;
+  const east = mainHarbour.x + mainHarbour.span / 2, west = Math.min(mainHarbour.x - mainHarbour.span / 2, x - 1300);
+  const north = Math.max(z, nz), south = Math.min(z, sz), above = 32, below = 14;
+  const metres = Math.max((east - west) / w, (north - south) / Math.max(1, h - above - below));
+  return { x: (east + west) / 2, z: clamp(mainHarbour.z, north + (above - h / 2) * metres, south + (h / 2 - below) * metres), span: metres * w };
 }
 const allWater: Frame = { x: -1820, z: 2310, span: 32200 };
 const sea = "#0c4262", land = "#63977e", ink = "#062640", mint = "#81ffd0", gold = "#ffcf56";
@@ -286,7 +290,7 @@ export function harbourInset(canvas: HTMLCanvasElement, state: RaceState) {
 }
 
 export function chartPreview(canvas: HTMLCanvasElement, chart: HarbourChart, club = HOME) {
-  paint(canvas, chart, harbourFrom(club), "preview", undefined, club);
+  paint(canvas, chart, harbourFrom(club, chart, canvas.clientWidth, canvas.clientHeight), "preview", undefined, club);
 }
 
 /** Every club on one chart, with `picked` named. Returns the club whose dot is under a place on the canvas. */
@@ -326,7 +330,7 @@ export function openChart(race: RaceState) {
   const dialog = document.querySelector<HTMLDialogElement>("#harbour-map")!;
   const canvas = dialog.querySelector("canvas")!;
   const fromBoat = () => ({ x: race.boat.x, z: race.boat.z, span: 3950 });
-  let view = harbourFrom(voyage.club);
+  let view = { ...mainHarbour };
   const draw = () => paint(canvas, voyage.chart, view, "chart", race);
   const overview = () => {
     view = { ...allWater, span: Math.max(allWater.span, 14800 * canvas.clientWidth / canvas.clientHeight) };
@@ -358,6 +362,7 @@ export function openChart(race: RaceState) {
     if (e.key === "-") zoom(2);
   };
   dialog.showModal();
+  view = harbourFrom(voyage.club, voyage.chart, canvas.clientWidth, canvas.clientHeight);
   if (Math.abs(race.boat.x - view.x) > .45 * view.span ||
       Math.abs(race.boat.z - view.z) > .45 * view.span * canvas.clientHeight / canvas.clientWidth) overview();
   else draw();

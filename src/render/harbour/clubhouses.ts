@@ -91,8 +91,19 @@ function model(club: Club, id: keyof typeof buildings) {
     }
   } else {
     const rampWidth = Math.min(9, w * (training ? .68 : 1.1));
+    // Where the ramp lies past the end of the yard, a landing beside the water reaches out to it.
+    const slip = club.side ?? 0, hand = Math.sign(slip), yard = w + .35;
+    const wide = Math.abs(slip) + rampWidth / 2 + .8 - yard, deep = Math.min(length - d, 12);
+    if (hand && wide > 0) {
+      const middle = hand * (yard + wide / 2);
+      box(middle, floor - .24, length - deep / 2, wide, .47, deep, deck);
+      if (style.piles) {
+        for (let z = length - .25; z > length - deep; z -= 4.2) b.cylinder(v(hand * (yard + wide - .4), -2, z), .19, floor + 2, 0x625448, 6);
+        boards(paint, (u, t) => v(middle + (u - .5) * wide, floor + .05, length - deep * (1 - t)), 14, 16);
+      } else box(middle, .25, length - .58, wide, 2, 1.22, 0xb3976c);
+    }
     const ramp: Floor = (u, t) =>
-      v((u - .5) * rampWidth, floor + .09 - t * (floor + .74), length - .2 + t * 11);
+      v(slip + (u - .5) * rampWidth, floor + .09 - t * (floor + .74), length - .2 + t * 11);
     if (style.piles) boards(paint, ramp, 56, 36);
     else concrete(paint, ramp, 28, 13, false);
     if (training) {

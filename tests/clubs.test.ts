@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AWAY_REACH, createCruise } from "../src/cruise";
 import { besideShed, CLUBS, clubById, clubGround, clubKey, fromShed, HOME, onCourse, onHarbour, openWater } from "../src/harbour/clubs";
 import surveyed from "../src/harbour/clubs.json";
+import { harbourFrom } from "../src/harbour/navigation";
 import { savedClub, saveClub } from "../src/harbour/selection";
 import { surveyClubs } from "../src/harbour/survey";
 import { launchVoyage } from "../src/harbour/voyage";
@@ -38,6 +39,18 @@ describe("the list of clubs", () => {
 
   it("was surveyed from the chart the game ships (run node tools/environment/clubs.mjs if not)", () => {
     expect(surveyClubs(chart)).toEqual(surveyed);
+  });
+
+  it("can be surveyed when a club has only just been added", async () => {
+    vi.resetModules();
+    vi.doMock("../src/harbour/clubs.json", () => ({ default: {} }));
+    try {
+      const { surveyClubs: survey } = await import("../src/harbour/survey");
+      expect(survey(chart)).toEqual(surveyed);
+    } finally {
+      vi.doUnmock("../src/harbour/clubs.json");
+      vi.resetModules();
+    }
   });
 
   it("stands every shed on the shore, or on piles just off it, with its deck reaching the water", () => {
@@ -166,6 +179,20 @@ describe("Free sail from another club", () => {
       expect(state.boat.recover, `capsized off ${club.name}, wind ${from}`).toBe(0);
       expect(room(), `aground off ${club.name}, wind ${from}`).toBeGreaterThan(0);
       expect(voyage.metres).toBeGreaterThan(5);
+    }
+  });
+
+  it("shows the club and the Heads on the chart before setting off, whatever its shape", () => {
+    const [, sz, , nz] = chart.data.heads;
+    for (const club of AWAY) for (const [w, h] of [[500, 132], [268, 132], [460, 196], [300, 400], [1000, 500]]) {
+      const frame = harbourFrom(club, chart, w, h), metres = frame.span / w;
+      const down = (z: number) => h / 2 - (z - frame.z) / metres, along = w / 2 + (club.launch.x - frame.x) / metres;
+      expect(along, club.name).toBeGreaterThan(8);
+      expect(along, club.name).toBeLessThan(w - 8);
+      for (const z of [club.launch.z, sz, nz]) {
+        expect(down(z), `${club.name} ${w}×${h}`).toBeGreaterThan(31);
+        expect(down(z), `${club.name} ${w}×${h}`).toBeLessThan(h - 13);
+      }
     }
   });
 
