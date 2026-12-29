@@ -3,6 +3,7 @@ import { washGLSL } from "./wash";
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3, Vector4 } from "three";
 import { radians, unit } from "../../sim/math";
 import { windToward, type Quality } from "../frame";
+import type { Sea } from "../../harbour/weather";
 
 // Wavelength (m), amplitude (m), propagation offset (degrees), initial phase.
 // Longest waves only appear as centimetres of sheltered-river chop.
@@ -62,6 +63,7 @@ export function createWaterGrid(quality: Quality) {
 
 const HULL_HALF_LENGTH = 0.9;
 const HULL_HALF_BEAM = 0.5;
+const TRAINS = 5;
 /** A wave's slope along a hull from one end to the other: `k` waves per metre that way, over 2π. */
 const across = (k: number, half: number) => Math.sin(k * half) / half;
 
@@ -72,6 +74,16 @@ export function createChop(quality: Quality) {
   const inverseNumbers = waves.map(([wavelength]) => wavelength / (2 * Math.PI));
   const wind = new Vector3();
   const centre = new Vector3();
+  const trains = Array.from({ length: TRAINS }, () => new Vector4());
+  let sea: Sea | undefined;
+  function setSea(next: Sea | undefined, time: number) {
+    sea = next;
+    for (let i = 0; i < TRAINS; i++) {
+      const w = sea?.waves[i];
+      if (w) trains[i].set(w.x, -w.z, w.phase - w.omega * time, w.amplitude);
+      else trains[i].set(0, 0, 0, 0);
+    }
+  }
   let previousFrom = NaN;
   let previousSpeed = NaN;
 
@@ -123,6 +135,9 @@ export function createChop(quality: Quality) {
       pz = nextZ;
       if (settled) break;
     }
+    if (sea) for (const w of sea.waves) {
+      height += w.amplitude * Math.sin(w.x * x + w.z * z - w.omega * time + w.phase);
+    }
     return height;
   }
 
@@ -142,10 +157,15 @@ export function createChop(quality: Quality) {
       out.fore += rise * across(fore, HULL_HALF_LENGTH);
       out.side += rise * across(side, HULL_HALF_BEAM);
     }
+    if (sea) for (const w of sea.waves) {
+      const rise = w.amplitude * Math.cos(w.x * x + w.z * z - w.omega * time + w.phase);
+      out.fore += rise * across(w.x * ahead + w.z * north, HULL_HALF_LENGTH);
+      out.side += rise * across(w.x * north - w.z * ahead, HULL_HALF_BEAM);
+    }
     return out;
   }
 
-  return { vectors, phases, wind, centre, setWind, heightAt, slopeAt };
+  return { vectors, phases, trains, wind, centre, setWind, setSea, heightAt, slopeAt };
 }
 
 // Slide the indices over a fixed lattice. Stretching before snapping would
@@ -175,6 +195,7 @@ export const waveVertex = /* glsl */ `
   #include <shadowmap_pars_vertex>
   #include <fog_pars_vertex>
   uniform vec4 waves[WAVE_COUNT];
+  uniform vec4 trains[${TRAINS}];
   uniform float phases[WAVE_COUNT];
   uniform float time;
   varying vec3 vWaterPosition;
@@ -208,8 +229,26 @@ export const waveVertex = /* glsl */ `
       tangent -= pinch * mat2(direction * direction.x, direction * direction.y);
       height += amplitude * s;
     }
+    // Longer wind sea and swell. Their phase travels through the entrance
+    // and across tile boundaries without following camera or wind shifts.
+    float steepCrest = 0.0;
+    if (trains[0].w + trains[3].w > 0.0) {
+      for (int i = 0; i < ${TRAINS}; ++i) {
+        vec4 w = trains[i];
+        float phi = dot(w.xy, point + displacement) + w.z;
+        float k = length(w.xy);
+        float end = 22.0 + 12.0 / k;
+        float a = w.w * (1.0 - smoothstep(end * 0.55, end, radius));
+        float rise = a * sin(phi);
+        height += rise;
+        // Wind ripples break more readily at the crest of a longer wave.
+        steepCrest += k * rise;
+        slope += w.xy * a * cos(phi);
+      }
+    }
     // How far the crests have bunched the surface together: 0 flat, toward 1 as a wave is about to break.
     vFold = FOLD_GAIN * (1.0 - (tangent[0].x * tangent[1].y - tangent[0].y * tangent[1].x));
+    vFold += 0.9 * steepCrest;
     vec3 across = vec3(tangent[0].x, slope.x, tangent[0].y);
     vec3 along = vec3(tangent[1].x, slope.y, tangent[1].y);
     vWaterNormal = cross(along, across);

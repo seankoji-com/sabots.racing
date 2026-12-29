@@ -8,3 +8,16 @@ art/sailor/inputs/
 __pycache__/
 .vercel
 .env*
+# Unity writes these beside the project.
+unity/Library/
+unity/Temp/
+unity/Logs/
+unity/UserSettings/
+unity/obj/
+unity/Assets/Generated/
+unity/Assets/Generated.meta
+unity/ProjectSettings/*
+!unity/ProjectSettings/ProjectVersion.txt
+# The website's build, copied in by tools/mac-archive.mjs.
+mac/Game/
+xcuserdata/

@@ -99,6 +99,10 @@ export function createWakeMask(quality: Quality) {
         const heading = Math.atan2(-point.direction.z, point.direction.x);
         const energy = Math.min(1, point.power / 2.65);
         const fade = (1 - age / WAKE_LIFE) ** 1.3 * energy;
+        // Keep the fast reach visible in the track through a slow tack. Use the speed
+        // when this crest broke, so old foam doesn't disappear as the bow turns upwind.
+        const breaking = Math.max(0, (energy - .5) * 2);
+        const foam = fade * (1 + 1.45 * breaking * breaking);
         // For each shed crest, spread the two arms at about 19° to the track.
         const spread = 0.31 + age * point.power * 0.34;
         const length = 0.25 + point.power * 0.26 + age * 0.08;
@@ -115,13 +119,13 @@ export function createWakeMask(quality: Quality) {
           ctx.rotate(-side * (.33 + .17 * tear));
           // Cover two or three texels on both qualities so a diagonal cannot turn into beads.
           const width = Math.max(0.47 + .17 * age + .09 * roll, (quality === "high" ? 2.6 : 1.8) / scale);
-          ctx.globalAlpha = Math.min(1, fade * (.31 + .22 * tear));
+          ctx.globalAlpha = Math.min(1, foam * (.31 + .22 * tear));
           ctx.drawImage(brush, -length / 2, -width / 2, length, width);
         }
         if (age < CHURN_LIFE) {
           ctx.setTransform(scale, 0, 0, scale, x, z);
           ctx.rotate(heading);
-          ctx.globalAlpha = (.55 + .20 * eddy) * fade * (1 - age / CHURN_LIFE);
+          ctx.globalAlpha = Math.min(1, (.55 + .20 * eddy) * foam * (1 - age / CHURN_LIFE));
           // The water her transom drags along, spreading as it settles.
           const width = .72 + .28 * age;
           ctx.drawImage(brush, -length * .57, (.13 * eddy - .5) * width, length * 1.14, width);

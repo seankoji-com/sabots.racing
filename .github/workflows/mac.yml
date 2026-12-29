@@ -1,0 +1,75 @@
+name: Mac app
+
+# Pull requests that touch the Mac app build it. A manual run on main also signs it with the App Store Connect API key
+# and uploads it, if asked to. See docs/mac.md.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'mac/**'
+      - 'tools/mac-archive.mjs'
+      - '.github/workflows/mac.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, such as 1.0.0'
+        type: string
+        default: '1.0.0'
+      upload:
+        description: 'Sign the app and upload it to App Store Connect'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('mac-pr-{0}', github.ref) || 'mac-release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build for the Mac
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build:site
+      - name: Archive
+        env:
+          VERSION: ${{ inputs.version || '1.0.0' }}
+        # Run number and attempt always increase, so a rerun never repeats a build number.
+        run: node tools/mac-archive.mjs "${RUNNER_TEMP}/TomTom.xcarchive" "$VERSION" "${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+
+      - name: Sign for the App Store and upload
+        if: github.event_name == 'workflow_dispatch' && inputs.upload && github.ref == 'refs/heads/main'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_KEY_P8:?}" "${APPLE_TEAM_ID:?}"
+          key_path="${RUNNER_TEMP}/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$key_path"' EXIT
+          (umask 077 && printf '%s\n' "$ASC_KEY_P8" > "$key_path")
+          # The iPad app's choices: signed by Apple's cloud-managed certificate and sent straight to App Store Connect.
+          options="${RUNNER_TEMP}/ExportOptions.plist"
+          cp ios/ExportOptions.plist "$options"
+          plutil -insert teamID -string "$APPLE_TEAM_ID" "$options"
+          xcodebuild -exportArchive \
+            -archivePath "${RUNNER_TEMP}/TomTom.xcarchive" \
+            -exportOptionsPlist "$options" \
+            -exportPath "${RUNNER_TEMP}/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$key_path" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"

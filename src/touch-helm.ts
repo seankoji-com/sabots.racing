@@ -102,6 +102,7 @@ export class TouchHelm {
   private trail: { y: number; t: number }[] = [];
 
   grabTiller(id: number, x: number, state: RaceState) {
+    if (this.tiller?.valid) return;
     this.tiller = { id, from: this.tillerGoal ?? state.boat.steer, at: x, valid: true };
     this.springing = false;
   }
@@ -261,26 +262,40 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
   new ResizeObserver(measure).observe(ropeEl);
   new ResizeObserver(measure).observe(tillerEl);
 
+  // A first grab can precede the first touch frame, especially after starting with a keyboard.
+  function syncRace() {
+    const st = state();
+    if (st !== seen) {
+      seen = st;
+      keys.forget();
+      helm.restart();
+      lastTick = null;
+    }
+    return st;
+  }
+
   const pointer = (el: HTMLElement, down: (e: PointerEvent) => void, move: (e: PointerEvent) => void, up: (e: PointerEvent) => void) => {
     el.addEventListener("contextmenu", (e) => e.preventDefault());
-    el.addEventListener("pointerdown", (e) => {
+    const grab = (e: PointerEvent) => {
       e.preventDefault();
       if (!active()) return;
       el.setPointerCapture(e.pointerId);
       el.classList.add("active");
       down(e);
-    });
+    };
+    el.addEventListener("pointerdown", grab);
     el.addEventListener("pointermove", (e) => { if (el.hasPointerCapture(e.pointerId)) move(e); });
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
       el.addEventListener(type, (e) => {
         up(e);
-        el.classList.remove("active");
+        if (el !== tillerEl || !helm.holdingTiller) el.classList.remove("active");
       });
     }
+    return grab;
   };
-  pointer(tillerEl, (e) => helm.grabTiller(e.pointerId, e.clientX, state()), (e) => helm.moveTiller(e.pointerId, e.clientX),
+  const grabTiller = pointer(tillerEl, (e) => helm.grabTiller(e.pointerId, e.clientX, syncRace()), (e) => helm.moveTiller(e.pointerId, e.clientX),
     (e) => helm.releaseTiller(e.pointerId));
-  pointer(ropeEl, (e) => helm.grabRope(e.pointerId, e.clientY, e.timeStamp, state()), (e) => {
+  const grabRope = pointer(ropeEl, (e) => helm.grabRope(e.pointerId, e.clientY, e.timeStamp, syncRace()), (e) => {
     const before = helm.ropeGoal;
     helm.moveRope(e.pointerId, e.clientY, e.timeStamp);
     // A light buzz as each arm's length of rope comes in, where the device can.
@@ -289,6 +304,13 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
       try { navigator.vibrate?.(8); } catch { /* No vibration here. */ }
     }
   }, (e) => helm.releaseRope(e.pointerId, e.timeStamp));
+  // The touch that restores the controls still targets the water. Hit-test again after bindInputMode shows them.
+  document.querySelector<HTMLCanvasElement>("#scene")!.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    if (tillerEl.contains(hit)) grabTiller(e);
+    else if (ropeEl.contains(hit)) grabRope(e);
+  });
 
   const letGo = () => {
     keys.releaseAll();
@@ -345,13 +367,7 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
       standDown();
       return;
     }
-    const st = state();
-    if (st !== seen) {
-      seen = st;
-      keys.forget();
-      helm.restart();
-      lastTick = null;
-    }
+    const st = syncRace();
     const tick = sink.tick();
     const ticks = lastTick === null ? 1 : Math.max(0, tick - lastTick);
     if (lastTick !== null && tick < lastTick) keys.forget();

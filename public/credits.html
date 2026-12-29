@@ -20,11 +20,12 @@
 </head>
 <body>
   <h1>Tom Tom: credits and licences</h1>
-  <p>Tom Tom is a sailing game set on the Lane Cove River in Sydney. This page lists the outside work the game is built
+  <p>Tom Tom is a sailing game set on the Lane Cove River and Sydney Harbour. This page lists the outside work the game is built
     from and the licence each one comes under. <a href="./">Back to the game</a>.</p>
 
-  <h2 id="osm">River map: OpenStreetMap</h2>
-  <p>The river banks, building footprints, piers, moorings, parks, bushland and streets come from OpenStreetMap.</p>
+  <h2 id="osm">River and harbour maps</h2>
+  <p>OpenStreetMap provides the coastline, islands, building footprints, bridge locations, piers, ferry routes,
+    moorings, parks, bushland and streets.</p>
   <dl>
     <dt>Credit</dt>
     <dd><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></dd>
@@ -32,16 +33,17 @@
     <dd>Open Data Commons Open Database License (ODbL) 1.0,
       <a href="https://opendatacommons.org/licenses/odbl/1-0/">https://opendatacommons.org/licenses/odbl/1-0/</a></dd>
     <dt>Data taken</dt>
-    <dd>11 December 2026, through the Overpass API</dd>
+    <dd>11 December 2026 for the river and 27 December 2026 for the harbour, through the Overpass API</dd>
     <dt>Files in the game</dt>
-    <dd><a href="environment/lane-cove.json">environment/lane-cove.json</a> and
-      <a href="environment/lane-cove.bin">environment/lane-cove.bin</a></dd>
+    <dd><a href="environment/lane-cove.json">environment/lane-cove.json</a>,
+      <a href="environment/lane-cove.bin">environment/lane-cove.bin</a> and
+      <a href="environment/port-jackson.bin" download>environment/port-jackson.bin</a></dd>
   </dl>
-  <p>Those two files hold data derived from OpenStreetMap, so they are offered under the same ODbL 1.0 licence. You may
+  <p>These files hold data derived from OpenStreetMap, so they are offered under the same ODbL 1.0 licence. You may
     copy, share and adapt them if you credit OpenStreetMap and its contributors and keep any adapted database under the
     ODbL.</p>
-  <p class="note">The map does not cover everything. The game places about 1,900 houses and nearly all of its trees
-    itself, following the mapped streets and land cover. Building heights and colours are also the game's own.</p>
+  <p class="note">The game fills gaps with houses and trees, estimates missing building heights and simulates
+    weather, waves and ferry departures. Do not use this chart for navigation.</p>
 
   <h2 id="terrain">Hills: Terrain Tiles</h2>
   <p>The shape of the hills on both banks comes from the Terrain Tiles elevation set, made by Mapzen and hosted in the
@@ -97,7 +99,9 @@
     <a href="nunito-license.txt">Nunito</a> under the SIL Open Font License 1.1.</p>
 
   <h2 id="code">Code</h2>
-  <p>The game draws its 3D scene with <a href="https://threejs.org/">three.js</a>, copyright © 2010 to 2026 three.js
+  <p>On this website, desktop browsers draw the river with <a href="https://unity.com/">Unity</a>, used under Unity's
+    own terms. Phones, tablets, the apps, Sydney Harbour and the classic river use
+    <a href="https://threejs.org/">three.js</a>, copyright © 2010 to 2026 three.js
     authors, under the MIT License,
     <a href="https://github.com/mrdoob/three.js/blob/dev/LICENSE">https://github.com/mrdoob/three.js/blob/dev/LICENSE</a>.</p>
 

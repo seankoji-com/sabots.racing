@@ -1,7 +1,7 @@
 // Moored yachts and cruisers in the mapped mooring fields. Each lies head to wind on its
 // mooring and swings slowly from side to side, as boats do in a steady breeze.
 import { CatmullRomCurve3, Color, Frustum, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Sphere, Vector3, type Camera } from "three";
-import { radians } from "../../sim/math";
+import { swing } from "../../sim/mooring";
 import type { Quality } from "../frame";
 import { MeshBuilder, sceneryMaterial, tintPatch } from "./build";
 import type { EnvironmentData, Mooring } from "./data";
@@ -452,16 +452,21 @@ export interface Yachts {
   /** Those near enough to see where they meet the water, as last updated. */
   near: MooredHull[];
   /** Swings every boat to the breeze and culls/switches LOD against `camera` when provided. */
-  update(time: number, from: number, camera?: Camera): void;
+  update(time: number, from: number, camera?: Camera, height?: (x: number, z: number, time: number) => number): void;
 }
 
 const NEAR_YACHT_DISTANCE_SQ = 125 * 125;
 
 export function createYachts(data: EnvironmentData, quality: Quality, study = false): Yachts {
-  const group = new Group();
-  group.name = "yachts";
   const reach = quality === "high" ? 1500 : 800;
   const all = data.manifest.yachts.filter((yacht) => Math.hypot(yacht.x, yacht.z) <= reach);
+  return mooredFleet(all, quality, study);
+}
+
+export function mooredFleet(all: readonly Mooring[], quality: Quality, study: boolean, range = Infinity): Yachts {
+  const group = new Group();
+  group.name = "yachts";
+  const reach2 = range * range;
   const material = study
     ? new MeshStandardMaterial({ vertexColors: true, roughness: .34 })
     : sceneryMaterial({ tinted: true });
@@ -572,6 +577,7 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
   const turn = new Quaternion();
   const up = new Vector3(0, 1, 0);
   const roll = new Quaternion(), foreAndAft = new Vector3(0, 0, 1);
+  const pitch = new Quaternion(), beamAxis = new Vector3(1, 0, 0);
   const lastCamPos = new Vector3(Infinity, Infinity, Infinity);
   const lastCamQuat = new Quaternion();
   let lastTime = -Infinity;
@@ -580,7 +586,7 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
   return {
     group,
     near: close,
-    update(time, from, camera) {
+    update(time, from, camera, height) {
       // A small movement becomes several pixels at a masthead. Match the display
       // cadence and keep frustum decisions on the same frame as the camera.
       if (time === lastTime && from === lastFrom && camera &&
@@ -600,28 +606,31 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
         let farCount = 0;
         for (let k = 0; k < boats.length; k++) {
           const boat = boats[k];
-          // Sheering about on the mooring: a slow swing of a dozen degrees either side of the wind.
-          const swing = 13 * Math.sin(time * 0.11 + boat.phase) + 4 * Math.sin(time * 0.31 + boat.phase * 2.3);
-          const heading = radians(from + swing);
-          // The bow points into the wind and the boat lies downwind of its buoy.
-          const scope = boat.length * 0.9;
-          const wx = boat.x - Math.sin(heading) * scope;
-          const wy = 0.02 * Math.sin(time * 0.9 + boat.phase);
-          const wz = -(boat.z - Math.cos(heading) * scope);
+          if (camera && (boat.x - camera.position.x) ** 2 + (boat.z + camera.position.z) ** 2 > reach2) continue;
+          const { x: wx, z, heading, east, north } = swing(boat, time, from);
+          const wz = -z;
+          let wy = 0.02 * Math.sin(time * 0.9 + boat.phase);
           if (camera) {
             // Generous radius keeps masts, buoys, and water reflections from popping at screen edges.
             sphere.center.set(wx, wy + boat.length * 0.35, wz);
             sphere.radius = boat.length * 1.45;
             if (!frustum.intersectsSphere(sphere)) continue;
           }
-          position.set(wx, wy, wz);
-          if (camera && position.distanceTo(camera.position) < MEET_DISTANCE) {
+          turn.setFromAxisAngle(up, -heading);
+          if (camera && sphere.center.distanceToSquared(camera.position) < MEET_DISTANCE ** 2) {
+            if (height) {
+              const arm = .35 * boat.length;
+              const bow = height(wx + east * arm, z + north * arm, time);
+              const aft = height(wx - east * arm, z - north * arm, time);
+              wy = .25 * (bow + aft + 2 * height(wx, z, time));
+              turn.multiply(pitch.setFromAxisAngle(beamAxis, (bow - aft) / (2 * arm)));
+            }
             close.push({ x: wx, z: -wz, heading: heading * 180 / Math.PI, length: 0.45 * boat.length, beam: (boat.motor ? 0.16 : 0.14) * boat.length });
           }
-          turn.setFromAxisAngle(up, -heading);
           // Roll about the centreline so that the mooring buoy stays put.
           if (study) turn.multiply(roll.setFromAxisAngle(foreAndAft, .009 * Math.sin(1.52 * time + boat.phase)
             + .004 * Math.sin(2.13 * time - boat.phase * 2.4)));
+          position.set(wx, wy, wz);
           matrix.compose(position, turn, scale.setScalar(boat.length));
           const useFar = far !== null && camera !== undefined &&
             position.distanceToSquared(camera.position) > NEAR_YACHT_DISTANCE_SQ;

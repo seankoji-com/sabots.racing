@@ -3,7 +3,7 @@ import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { passBeam, type Pass } from "../sim/wash";
 import { OFFSET } from "./craft/pontoons";
 import {
-  ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter,
+  ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter, RGBAFormat,
   LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, ReplaceStencilOp, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Vector2, Group, type Camera,
   type ColorRepresentation, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from "three";
@@ -21,7 +21,9 @@ import { featherShoreMask, OPEN_WATER, type ShoreMask } from "./water/shore";
 import { createChop, createWaterGrid, FOLD_GAIN, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
 import { createSlaps, type Slap } from "./water/slap";
 import { createWakeMask } from "./water/wake";
-import { washLift } from "./water/wash";
+import { ridgeScale, washLift } from "./water/wash";
+import { createFerryWash } from "./water/ferry-wake";
+import type { Voyage } from "../harbour/voyage";
 
 /** An oar or a fish breaking the surface, in sim metres. Spray is drops per second. */
 export interface SurfaceImpact {
@@ -33,6 +35,7 @@ export interface SurfaceImpact {
 }
 
 export interface WaterFrame {
+  voyage?: Voyage;
   waveScale?: number;
   /** Seconds since page load; continuous, not reset by restarts. */
   time: number;
@@ -69,10 +72,12 @@ export interface WaterLook {
 
 export interface WaterView {
   update(frame: WaterFrame): void;
+  /** Motion blur: half the metres the boat travels, and which way, while the shutter is open. */
+  expose(travel: number, heading: number): void;
   /** Draws what the river mirrors, when it is due. Call it before each render of the scene, with the same camera. */
   reflect(renderer: WebGLRenderer, camera: PerspectiveCamera): void;
   /** Tells the water where the banks are. Without it the whole river is treated as open water. */
-  setShore(mask: ShoreMask): void;
+  setShore(mask?: ShoreMask): void;
   /** Marks the cached reflection skip-list stale after scene-graph changes (environment load or fleet rebuild). */
   invalidateReflectCache(): void;
   /** Water surface height in metres at a sim-space position and render time. */
@@ -83,7 +88,7 @@ export interface WaterView {
 }
 
 function shoreTexture(data: Uint8Array, width: number, height: number) {
-  const texture = new DataTexture(data, width, height, RGFormat);
+  const texture = new DataTexture(data, width, height, data.length === width * height * 4 ? RGBAFormat : RGFormat);
   texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
   texture.minFilter = texture.magFilter = LinearFilter;
   texture.needsUpdate = true;
@@ -102,6 +107,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const ripple = createRippleTexture(rippleReach);
   const foam = createFoamTexture();
   const wake = createWakeMask(quality);
+  const ferryWash = createFerryWash(quality);
   const gusts = createGustMap();
   const lees = createLeeMap();
   // The sky as drawn behind everything, clouds and all (../world.ts).
@@ -121,6 +127,10 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   let shore = shoreTexture(new Uint8Array(OPEN_WATER), 1, 1);
   let pass: Pass | null = null;
   const uniforms = {
+    ferryRect: { value: ferryWash.rect },
+    ferryWashMap: { value: ferryWash.texture },
+    trains: { value: chop.trains },
+    exposure: { value: 0 },
     motor: { value: new Vector4(0, 0, 0, 0) },
     ...UniformsUtils.clone(UniformsLib.lights),
     ...UniformsUtils.clone(UniformsLib.fog),
@@ -141,6 +151,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     shoreRange: { value: 48 },
     bankReflection: { value: new Color(0x2c3b27) },
     rippleMap: { value: ripple },
+    shutterOffset: { value: new Vector2() },
     foamMap: { value: foam },
     wakeMap: { value: wake.texture },
     wakeOrigin: { value: wake.origin },
@@ -163,6 +174,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     floatSizes: { value: Array.from({ length: FLOATS }, () => new Vector2()) },
     floatSpan: { value: new Vector2() },
     motorHull: { value: new Vector3(1, 1, 0) },
+    motorWay: { value: 1 },
   };
   const patches: PatchState[] = [];
   let lastTime = 0;
@@ -267,6 +279,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
         }
       }
       show(false);
+      (mirror as unknown as { getReflectionCamera(camera: Camera): Camera }).getReflectionCamera(camera).layers.mask = camera.layers.mask;
       // The shadows are the picture's to draw, with everything hidden from the mirror casting one.
       const shadowsDue = renderer.shadowMap.needsUpdate;
       renderer.shadowMap.needsUpdate = false;
@@ -296,6 +309,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const washHeight = (x: number, z: number) => {
     if (!pass) return 0;
     const radius = Math.max(Math.abs(x - chop.centre.x), Math.abs(z + chop.centre.z));
+    if (ferryWash.rect.z) return ridgeScale(radius) * ferryWash.sample(x, z);
     return washLift(uniforms.motor.value, x, -z, radius);
   };
   const heightAt = (x: number, z: number, time: number) => chop.heightAt(x, z, time) + washHeight(x, z);
@@ -320,14 +334,20 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   }
   show(true);
   return {
+    expose(travel, heading) {
+      const way = unit(heading);
+      uniforms.shutterOffset.value.set(travel * way.x, -travel * way.z);
+    },
     update(frame) {
       const { time, camera, wind } = frame;
       uniforms.time.value = time;
       pass = frame.pass ?? null;
+      ferryWash.update(pass ? frame.voyage?.vessels : undefined, frame.boats[0], time);
       if (pass) {
         const f = unit(pass.heading);
         uniforms.motor.value.set(pass.x - f.x * pass.stern, -pass.z + f.z * pass.stern, f.x, -f.z);
-        uniforms.motorHull.value.set(2 * pass.stern, passBeam(pass), pass.kind === "RiverCat" ? OFFSET : 0);
+        uniforms.motorHull.value.set(2 * pass.stern, passBeam(pass), pass.kind === "RiverCat" && pass.service !== "F1" ? OFFSET : 0);
+        uniforms.motorWay.value = pass.service ? Math.min(1, pass.speed / 5) : 1;
       } else uniforms.motor.value.set(0, 0, 0, 0);
       show(true);
       uniforms.windStrength.value = Math.min(1.15, Math.max(0, wind.speed / 9));
@@ -340,9 +360,13 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       }
       // The waves keep their heading while the breeze shifts a few degrees about it. Turned with every shift, all the
       // water would swing round the middle of the river, faster than a boat sails out at the far marks.
+      const sea = frame.voyage?.sea;
       const shift = difference(wind.from, waveFrom);
-      if (!(Math.abs(shift) <= WAVE_HOLD)) waveFrom = Number.isNaN(shift) ? wind.from : wrap(wind.from - Math.sign(shift) * WAVE_HOLD);
-      chop.setWind(waveFrom, wind.speed, frame.waveScale);
+      if (sea) waveFrom = sea.prevailing;
+      else if (!(Math.abs(shift) <= WAVE_HOLD)) waveFrom = Number.isNaN(shift) ? wind.from : wrap(wind.from - Math.sign(shift) * WAVE_HOLD);
+      chop.setWind(waveFrom, wind.speed, (frame.waveScale ?? 1) * (sea?.chop ?? 1));
+      chop.setSea(sea, time);
+      uniforms.exposure.value = sea ? Math.min(1, sea.swell + .48 * sea.fetch / 2400) : 0;
       chop.centre.copy(camera.position);
       wake.update(frame.boats, camera.position.x, camera.position.z, time, frame.rowingTime);
       // The water shows the breeze the boats feel: the patches come from the sim's own numbers.
@@ -386,7 +410,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       }
       return slope;
     },
-    setShore(mask) {
+    setShore(mask = { data: new Uint8Array(OPEN_WATER), width: 1, height: 1,
+      west: 0, south: 0, cell: 1, distanceRange: 48 }) {
       shore.dispose();
       // The mask's border is blended to open water so its edges leave no seam (./water/shore.ts).
       shore = shoreTexture(featherShoreMask(mask), mask.width, mask.height);
@@ -409,6 +434,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       curls?.dispose();
       shore.dispose();
       wake.texture.dispose();
+      ferryWash.texture.dispose();
     },
   };
 }

@@ -88,6 +88,7 @@ export function bindReview(
       carry = 0;
       playing = true;
       panel.hidden = false;
+      el<HTMLDetailsElement>("review-notes").open = !matchMedia("(max-width: 640px) and (orientation: portrait)").matches;
       document.body.classList.add("reviewing");
       scrub.max = String(end);
       speed.value = "1";

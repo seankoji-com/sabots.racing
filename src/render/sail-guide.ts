@@ -1,6 +1,7 @@
 import { Vector3, type PerspectiveCamera } from "three";
 import type { BoatView } from "./boat";
 import { boomWord } from "../coach/manoeuvre";
+import { PROTOTYPE_COURSE } from "../sim/boat";
 import type { RaceState } from "../sim/race";
 import { clamp, difference } from "../sim/math";
 import { BOOM_LEN, BOOM_Y, MAST_Z } from "./sabot/dims";
@@ -31,7 +32,9 @@ export function createSailGuide() {
     card.classList.toggle("fast", fast);
     // The wind clock builds its speed readout on the first HUD update.
     document.querySelector("#windclock .speedo")?.classList.toggle("fast", fast);
-    const word = enabled && started && coach && document.body.classList.contains("touch") ? boomWord(race) : null;
+    const word = enabled && started && coach && document.body.classList.contains("touch") &&
+      // Once she has started, the message says which way to turn out of the wind.
+      !(boat.trimState === "into wind" && boat.phase !== 0 && !race.freeSail && boat.course !== PROTOTYPE_COURSE) ? boomWord(race) : null;
     action.setAttribute("display", word ? "inline" : "none");
     if (!word) return;
     const side = difference(boat.heading, boat.from) < 0 ? -1 : 1;

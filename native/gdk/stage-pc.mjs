@@ -41,6 +41,7 @@ export async function stage({ executable, loader, licence, web, output, gdk = he
   checkExecutable(program);
   const content = await walk(web).catch(() => []);
   if (!content.includes('index.html')) throw new Error(`No web build in ${web}: run npm run build first.`);
+  if (content.some(name => name.startsWith('assets/unity/'))) throw new Error(`${web} is the website's build, with the Unity player: run npm run build first.`);
 
   const game = join(output, 'TomTom');
   const layout = join(output, 'layout');

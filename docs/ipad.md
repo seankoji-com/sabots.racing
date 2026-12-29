@@ -19,7 +19,7 @@ The iPad app wraps the website's production build with [Capacitor](https://capac
 - Studio and URL options such as `?quality=high` are not available.
 - The Credits link opens the website's credits page in the browser. **Settings** also links the website's privacy policy, which App Review guideline 5.1.1 wants within the app, and its support page.
 - **Two players** stays off the home screen until a key is pressed or a gamepad connects, because that mode can't be steered by touch. iPadOS reports a gamepad only once one of its buttons is pressed.
-- The menu stays hidden behind the launch colour until the game has loaded.
+- A loading screen covers the menu until the game has loaded, and says so if the game can't start. `src/loading-screen.ts` waits for it to be drawn before the graphics set-up holds up the page.
 - Long presses don't select text or show the iOS callout. The status bar and home indicator are hidden. A swipe from any edge needs a second swipe, so steering near the bezel doesn't leave the game.
 
 `src/native-app.ts` holds the web-side changes, which run only when the page is served from `capacitor:`. The native changes are in `ios/App/App/Info.plist` and `SceneDelegate.swift`.
@@ -108,5 +108,5 @@ In Xcode, choose your team under **Signing & Capabilities**, pick an iPad simula
 ## Maintenance
 
 - **Capacitor upgrades.** Change all three `@capacitor/*` versions in `package.json` together, run `npm install` and `npm run ios`, then commit `package-lock.json` and `ios/App/CapApp-SPM/Package.swift`.
-- **Icon and launch image.** `python3 tools/ios-art.py` redraws both from the favicon's Sabot. Icons must stay opaque.
+- **Icon and launch image.** `python3 tools/ios-art.py` redraws both from the favicon's Sabot. Icons must stay opaque. iPadOS shows black instead of a launch screen over 25 MB ([Apple](https://developer.apple.com/documentation/uikit/responding-to-the-launch-of-your-app)), counted uncompressed at 4 bytes a pixel, so keep the launch image at 2048 × 2048.
 - **Native settings.** `capacitor.config.json` sets the app ID, name and background colour. `cap sync` copies it into the app, but doesn't change `Info.plist` or the Xcode project.

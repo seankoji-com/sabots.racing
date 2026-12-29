@@ -1,5 +1,8 @@
 import { storageKey } from "./clubhouse/profiles";
 import type { Assistance } from "./sim/race";
+import type { HarbourChart } from "./harbour/chart";
+import { chartPreview } from "./harbour/navigation";
+import { BREEZES } from "./harbour/weather";
 import "./sailing-options.css";
 
 const notes = {
@@ -7,7 +10,8 @@ const notes = {
   club: "1-up · Tiller & mainsheet. Steady wind.",
   expert: "1-up · Tiller & mainsheet. Gusts, lulls and small wind shifts.",
 };
-export function sailingOptions(change: (level: Assistance) => void, free: (wind: number) => void) {
+export function sailingOptions(change: (level: Assistance) => void, free: (wind: number, from: number) => void,
+    prepare: () => Promise<HarbourChart>) {
   const level = document.querySelector<HTMLSelectElement>("#assist")!;
   const settings = document.querySelector("#sailing-settings")!;
   const copy = level.parentElement!.cloneNode(true) as HTMLElement;
@@ -34,10 +38,53 @@ export function sailingOptions(change: (level: Assistance) => void, free: (wind:
   for (const control of [level, paused]) control.onchange = () => choose(control.value);
   for (const button of buttons) button.onclick = () => choose(button.dataset.level!);
   const outing = document.querySelector<HTMLDialogElement>("#outing")!;
-  document.querySelector("#free-open")!.addEventListener("click", () => outing.showModal());
+  let from: number = BREEZES[0].from;
+  const directions = outing.querySelector(".breezes")!;
+  for (const breeze of BREEZES) {
+    const button = document.createElement("button");
+    button.textContent = breeze.name;
+    button.setAttribute("aria-pressed", String(breeze.from === from));
+    button.onclick = () => {
+      from = breeze.from;
+      for (const el of directions.querySelectorAll("button")) el.setAttribute("aria-pressed", String(el === button));
+    };
+    directions.append(button);
+  }
+  const status = outing.querySelector<HTMLElement>("#chart-status")!;
+  const winds = outing.querySelectorAll<HTMLButtonElement>("button[data-wind]");
+  const canvas = outing.querySelector("canvas")!;
+  let chart: HarbourChart | undefined;
+  async function load() {
+    status.textContent = "Loading the harbour chart…";
+    status.hidden = false;
+    try {
+      chart = await prepare();
+      if (outing.open) chartPreview(canvas, chart);
+      status.hidden = true;
+      for (const button of winds) button.disabled = false;
+    } catch (error) {
+      console.warn("Unable to open Sydney Harbour", error);
+      const retry = document.createElement("button");
+      retry.textContent = "Try again";
+      retry.onclick = load;
+      status.textContent = "Couldn’t load the harbour chart. ";
+      status.append(retry);
+    }
+  }
+  const resize = new ResizeObserver(() => { if (chart && outing.open) chartPreview(canvas, chart); });
+  document.querySelector("#free-open")!.addEventListener("click", () => {
+    outing.showModal();
+    resize.observe(canvas);
+    if (!chart) void load();
+  });
+  outing.onclose = () => resize.disconnect();
   document.querySelector("#outing-back")!.addEventListener("click", () => outing.close());
-  for (const button of outing.querySelectorAll<HTMLButtonElement>("button[data-wind]")) {
-    button.onclick = () => { outing.close(); free(Number(button.dataset.wind)); };
+  for (const button of winds) {
+    button.onclick = () => {
+      if (!chart) return;
+      outing.close();
+      free(Number(button.dataset.wind), from);
+    };
   }
   const camera = document.querySelector<HTMLButtonElement>("#camera-choice")!;
   let close = false;

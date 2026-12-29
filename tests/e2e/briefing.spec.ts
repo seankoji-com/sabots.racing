@@ -81,7 +81,9 @@ test("the boatshed previews both routes and pause shows the race without moving 
   await page.keyboard.press("c");
   await page.waitForFunction(() => window.__tomtom.state().pass?.kind === "Speedboat", undefined, { timeout: 60000 });
   await expect(page.locator("#stage-label")).toHaveText("Turn 1 of 3");
-  await expect(page.locator("#guide")).toBeHidden();
+  // On the way to a buoy the only marker on the water is the one for the side to pass it on, once she is near.
+  const marker = page.locator("#guide");
+  if (await marker.isVisible()) await expect(marker).toHaveText("Pass here");
   await page.locator("#pause").click();
   const paused = await tick();
   await page.locator("#course-map").click();
@@ -93,7 +95,9 @@ test("the boatshed previews both routes and pause shows the race without moving 
   expect(await tick()).toBe(paused);
   await page.locator("#resume").click();
   await page.waitForFunction(() => window.__tomtom.state().pass?.seen, undefined, { timeout: 50000 });
-  await expect(page.locator("#message")).toContainText("Next time");
+  // A note about the last wave waits for a tack she has to make now.
+  await expect(page.locator("#message")).toContainText(/Next time|Time to tack!|No wind in the sail!/);
+  expect(await page.evaluate(() => window.__tomtom.state().washFeedback?.clean)).toBe(false);
   expect(await page.evaluate(() => window.__tomtom.state().cleanCrossings)).toBe(0);
   await page.keyboard.press("r");
   await expect.poll(tick).toBeLessThan(paused);

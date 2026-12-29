@@ -11,6 +11,7 @@ export class AudioEngine {
   readonly context = new AudioContext({ latencyHint: "interactive" });
   private readonly master = this.context.createGain();
   private readonly stern = this.context.createStereoPanner();
+  private readonly spray = this.context.createStereoPanner();
   /** The wind is panned to the side it blows from. */
   private readonly windSide = this.context.createStereoPanner();
   private readonly noise: AudioBuffer;
@@ -24,7 +25,18 @@ export class AudioEngine {
   constructor(low: boolean) {
     const ctx = this.context;
     this.master.gain.value = 0;
-    this.master.connect(ctx.destination);
+    // Leave ordinary sailing linear. Round off peaks when horns, slaps and impacts coincide.
+    const safety = ctx.createWaveShaper();
+    safety.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+      const x = (i / 2048 - 1) * 4;
+      return Math.abs(x) <= 0.55 ? x : Math.sign(x) * (0.55 + 0.4 * Math.tanh((Math.abs(x) - 0.55) / 0.4));
+    });
+    // Map four times full scale into the shaper's domain so the curve flattens before its endpoints.
+    const headroom = ctx.createGain();
+    headroom.gain.value = 0.25;
+    this.master.connect(headroom).connect(safety).connect(ctx.destination);
+    this.output = safety;
+    this.spray.connect(this.master);
     this.stern.connect(this.master);
     this.windSide.connect(this.master);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
@@ -43,7 +55,8 @@ export class AudioEngine {
     this.motorPan = motorSide.pan;
     this.voices = {
       wind: this.voice(850, 0.48, 0.31, 0.12, this.windSide),
-      wash: this.voice(2200, 0.56, 1.28, 0.25),
+      wash: this.voice(2200, 0.56, 1.28, 0.25, this.spray),
+      ripples: this.ripples(low),
       lap: this.voice(440, 0.8, 0.43, 0.75),
       wake: this.voice(270, 2.8, 4.73, 0.72, this.stern),
       luff: this.voice(1300, 0.72, 8.5, 0.97),
@@ -61,6 +74,57 @@ export class AudioEngine {
         luff: this.voice(1250, 0.8, 7.9 + i, 0.92, panner), pan: panner.pan,
       };
     });
+  }
+
+  private readonly output: WaveShaperNode;
+
+  // Bake two independent fields of short, rising bubble resonances. Clusters form
+  // little surges along each rail, even when the simulation clock stops at the dock.
+  private ripples(low: boolean): Voice {
+    const ctx = this.context;
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    filter.connect(gain).connect(this.master);
+    // Start the wind and hull immediately. Bake the water after the unlock gesture.
+    window.setTimeout(() => this.startRipples(filter, low), 0);
+    return { level: gain.gain, hz: filter.frequency };
+  }
+
+  private startRipples(filter: BiquadFilterNode, low: boolean) {
+    const ctx = this.context;
+    const rate = 22050;
+    // Reuse a bank of pitches instead of evaluating millions of sines per launch.
+    const drops = Array.from({ length: 48 }, (_, i) => {
+      const hz = 310 * 9 ** (i / 48);
+      const length = Math.floor(rate * (0.014 + 14 / hz));
+      return Float32Array.from({ length }, (_, j) => {
+        const t = j / length;
+        const phase = 2 * Math.PI * hz * j / rate * (1 + 0.09 * t);
+        return Math.sin(phase) * Math.sin(Math.PI * t) * (1 - t) ** 3;
+      });
+    });
+    const buffer = ctx.createBuffer(2, rate * (low ? 9 : 17), rate);
+    for (let channel = 0; channel < 2; channel++) {
+      const samples = buffer.getChannelData(channel);
+      for (let group = 0; group < buffer.duration * 4; group++) {
+        const start = Math.random() * samples.length;
+        const strength = 0.04 + 0.13 * Math.random();
+        for (let drop = 0; drop < 22; drop++) {
+          const offset = Math.floor(start + Math.random() ** 2 * rate * 0.38);
+          const grain = drops[Math.floor(Math.random() * drops.length)];
+          const level = strength * Math.random();
+          for (let j = 0; j < grain.length; j++) {
+            samples[(offset + j) % samples.length] += level * grain[j];
+          }
+        }
+      }
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(filter);
+    source.start();
   }
 
   private noiseSource() {
@@ -149,9 +213,9 @@ export class AudioEngine {
   /** Attach a recorder only when a listening capture is requested. */
   capture() {
     const tap = this.context.createMediaStreamDestination();
-    this.master.connect(tap);
+    this.output.connect(tap);
     return { stream: tap.stream, release: () => {
-      this.master.disconnect(tap);
+      this.output.disconnect(tap);
       tap.stream.getTracks().forEach(track => track.stop());
     } };
   }
@@ -165,13 +229,15 @@ export class AudioEngine {
     }
     this.target(v.wind.hz, mix.windHz, now, 3);
     this.target(v.wash.hz, mix.washHz, now, 4);
+    this.target(v.ripples.hz, mix.washHz + 550, now, 4);
+    this.target(this.spray.pan, mix.lowRail * 0.55, now, 0.01);
     this.target(v.wake.hz, mix.wakeHz, now, 1);
     this.target(this.stern.pan, mix.sternPan, now, 0.01);
     this.target(this.windSide.pan, mix.windPan, now, 0.01);
     this.target(v.luff.hz, mix.clothHz, now, 2);
     this.target(v.luff.rate!, mix.flutterHz, now, 0.04);
     this.target(v.creak.hz, mix.creakHz, now, 1);
-    this.target(v.motor.hz, mix.motorHz, now, 1);
+    this.target(v.motor.hz, mix.motorHz, now, 0.1);
     this.target(this.motorPan, mix.motorPan, now, 0.01);
     // A few rival voices go to the nearest boats; the fleet can be larger than the voice count.
     const nearest = [...mix.rivals].sort((a, b) => a.distance - b.distance);
@@ -195,6 +261,7 @@ export class AudioEngine {
   // A resonant noise burst models the attack. Sweeping its resonant frequency
   // downwards gives a hollow hull knock or a splash falling back into the river.
   private play(cue: Cue, now: number) {
+    const out = cue.name === "hull-slap" ? this.bus(cue.pan, 0.55) : this.master;
     const burst = (from: number, to: number, q: number, duration: number, level: number, attack = 0.004) => {
       const source = this.noiseSource();
       const filter = this.context.createBiquadFilter();
@@ -203,14 +270,14 @@ export class AudioEngine {
       filter.frequency.setValueAtTime(from, now);
       filter.frequency.exponentialRampToValueAtTime(to, now + duration);
       source.connect(filter);
-      this.envelope(source, filter, now, duration, attack, level * cue.strength);
+      this.envelope(source, filter, now, duration, attack, level * cue.strength, 0, out);
     };
     const tone = (type: OscillatorType, from: number, to: number, duration: number, level: number, horn = false) => {
       const osc = this.context.createOscillator();
       osc.type = type;
       osc.frequency.setValueAtTime(from, now);
       osc.frequency.exponentialRampToValueAtTime(to, now + (horn ? 0.08 : duration));
-      this.envelope(osc, osc, now, duration, horn ? 0.05 : 0.009, level * cue.strength, horn ? duration - 0.17 : 0);
+      this.envelope(osc, osc, now, duration, horn ? 0.05 : 0.009, level * cue.strength, horn ? duration - 0.17 : 0, out);
     };
     // A struck bell: the note, its octave and a faint twelfth, each dying away faster than the one below.
     const bell = (hz: number, after: number, duration: number, level: number, type: OscillatorType = "sine") => {
@@ -274,10 +341,13 @@ export class AudioEngine {
         tone("sine", 265, 79, 0.41, 0.42);
         burst(2200, 280, 0.7, 0.48, 0.74, 0.035);
         break;
-      case "hull-slap":
-        burst(1150, 185, 0.85, 0.22, 0.7, 0.012);
-        tone("sine", 148, 78, 0.10, 0.12);
+      case "hull-slap": {
+        const size = 0.78 + 0.44 * Math.random();
+        burst(1150 / size, 185, 0.85, 0.22 * size, 0.7, 0.012);
+        tone("sine", 148 / size, 78, 0.10 * size, 0.12);
+        burst(3600, 730, 0.85, 0.42 * size, 0.26, 0.065);
         break;
+      }
       case "cloth-rustle": burst(2300, 850, 0.9, 0.15, 0.21, 0.028); break;
       // A full sail taking the wind: a soft thump of cloth with a little snap on top.
       case "sail-fill":

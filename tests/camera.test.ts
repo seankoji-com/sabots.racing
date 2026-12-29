@@ -145,10 +145,26 @@ describe("glancing round with Q and E", () => {
     expect(view.viewOffset).toBeLessThan(20);
   });
 
-  it("forgets a held glance when the race restarts", () => {
+  it("looks where a finger swipes, unless a key is held", () => {
+    const boat = makeBoat();
+    const view = new ChaseCamera(1);
+    view.reset(boat);
+    view.swiped = -60;
+    expect(off(settle(view, boat), -60)).toBeLessThan(1);
+    view.glance("e", true);
+    expect(off(settle(view, boat), 90)).toBeLessThan(1);
+    view.glance("e", false);
+    view.swiped = 0;
+    expect(off(settle(view, boat), 0)).toBeLessThan(1);
+  });
+
+  it("forgets a held glance or swipe when the race restarts", () => {
     const boat = makeBoat();
     const view = new ChaseCamera(1);
     view.glance("q", true);
+    view.reset(boat);
+    expect(settle(view, boat)).toBe(0);
+    view.swiped = 60;
     view.reset(boat);
     expect(settle(view, boat)).toBe(0);
   });
@@ -188,6 +204,46 @@ describe("glancing round with Q and E", () => {
     spring.snap(350);
     for (let i = 0; i < 300; i++) spring.turn(10, 1 / 60);
     expect(spring.x).toBeCloseTo(370, 2);
+  });
+
+  it("keeps widening on a fast reach and ignores gusts at rest", () => {
+    const lens = (speed: number, gust = 1) => {
+      const view = new ChaseCamera(16 / 9);
+      view.update({ ...makeBoat(), speed }, 0, [], 0, { gust });
+      return view.camera.fov;
+    };
+    expect(lens(2.65)).toBeGreaterThan(lens(2.25));
+    expect(lens(0, 1.5)).toBe(lens(0));
+    expect(lens(4, 1.5)).toBeLessThanOrEqual(73);
+  });
+
+  it("keeps her the same size as the lens opens, near and in the Close camera", () => {
+    for (const close of [false, true]) {
+      const size = (speed: number) => {
+        const boat = { ...makeBoat(), x: 0, z: 0, heading: courseHeading, speed }, view = new ChaseCamera(16 / 9);
+        view.reset(boat);
+        for (let i = 0; i < 600; i++) view.update(boat, 1 / 60, [], 0, { close });
+        view.camera.updateMatrixWorld();
+        const way = unit(boat.heading);
+        return toWorld(-MAST_Z * way.x, -MAST_Z * way.z, MAST_TOP).project(view.camera).y -
+          toWorld(-1.2 * way.x, -1.2 * way.z).project(view.camera).y;
+      };
+      expect(Math.abs(size(3.2) / size(.5) - 1)).toBeLessThan(.05);
+    }
+  });
+
+  it("opens the lens gently enough to watch", () => {
+    const boat = makeBoat(), view = new ChaseCamera(16 / 9);
+    view.reset({ ...boat, speed: .5 });
+    let lens = view.camera.fov, fastest = 0;
+    for (let i = 0; i < 300; i++) {
+      view.update({ ...boat, speed: 3.2 }, 1 / 60);
+      fastest = Math.max(fastest, (view.camera.fov - lens) * 60);
+      lens = view.camera.fov;
+    }
+    // From a standstill to flat out in one step, faster than she can ever be sailed.
+    expect(fastest).toBeLessThan(12);
+    expect(lens).toBeGreaterThan(70);
   });
 
   it("draws in and widens as she powers up, leans with her, and holds still for reduced motion", () => {

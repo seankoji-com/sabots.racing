@@ -127,6 +127,8 @@ describe("sprint laps", () => {
     expect(new Set(SPRINT_LAPS.map((laps) => sprintCourse(laps).id)).size).toBe(3);
     expect(SPRINT_LAPS.every((laps) => isSprint(sprintCourse(laps)))).toBe(true);
     expect(isSprint(RIVER_COURSE)).toBe(false);
+    // As a race carried from one page to the next has it.
+    expect(isSprint(JSON.parse(JSON.stringify(sprintCourse(2))))).toBe(true);
   });
 
   it("beat back up from the bottom mark to the top mark between laps, and keep 15° off the wind's axis", () => {

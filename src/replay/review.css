@@ -38,3 +38,11 @@
   .review-row{font-size:12px}
   #review-playback{padding:6px 10px}
 }
+@media (max-width: 640px) and (orientation: portrait) {
+  /* Keep the notes beside the corner map, above the boat and the wrapping playback controls. */
+  #review-playback { padding: 6px 8px; bottom: max(22px, env(safe-area-inset-bottom)); }
+  #review-notes, .feel #review-notes { top: 136px; bottom: auto; right: 8px; width: auto; max-width: 48vw;
+    max-height: min(24dvh, 46dvh - 136px); padding: 6px 8px; }
+  #review #review-map:not(.big) { width: min(42vw, 150px); }
+  .review-row { font-size: 13px; }
+}

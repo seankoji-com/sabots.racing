@@ -42,7 +42,8 @@ test("the sky and its reflection survive a graphics reset during a race", async 
         reset.restoreContext();
         await restored;
       }
-      for (let n = 0; n < 6; n++) await frame();
+      // The race and its picture wait while the shaders are made again.
+      for (const from = game.frames(); game.frames() < from + 6;) await frame();
       ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
       result.push({ sky: brightness(0), water: brightness(47), tick: game.state().tick });
     }
@@ -57,6 +58,8 @@ test("the sky and its reflection survive a graphics reset during a race", async 
     expect(Math.abs(frame.water - first.water)).toBeLessThan(15);
     expect(frame.tick).toBeGreaterThan(first.tick);
   }
+  await expect(page.locator("#scene")).toHaveCSS("opacity", "1");
+  await expect(page.locator("#rigging")).toBeHidden();
   expect(clouds).toBe(1);
   expect(errors).toEqual([]);
 });

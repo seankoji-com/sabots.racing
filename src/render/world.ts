@@ -23,6 +23,7 @@ export interface World {
   lighting: Lighting;
   /** The river banks, trees, houses, club and moorings; loads shortly after start-up. */
   environment: Environment;
+  setHarbour(active: boolean): void;
   /** Keeps the sun's shadow camera centred on the player. */
   follow(x: number, z: number, time: number): void;
   /**
@@ -108,20 +109,22 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
       stencilBuffer: false,
     });
     const cubeCam = new CubeCamera(1, 10000, skyTarget);
-    const paintSky = () => {
+    const paintSky = (cloudy: boolean) => {
       if (!renderer.getContext().isContextLost()) cubeCam.update(renderer, envScene);
+      // Kept until the clouds arrive: making the shader again would wait behind all the scenery's.
+      if (!cloudy) return;
       // Keep the image on the CPU. It can be uploaded again even when offline.
       uniforms.clouds.value?.dispose();
       sky.geometry.dispose();
       sky.material.dispose();
     };
-    paintSky();
-    fillClouds?.(paintSky);
+    paintSky(!fillClouds);
+    fillClouds?.(() => paintSky(true));
     // WebGL restores the renderer but the new render targets contain no pixels.
     // Refill the same cube: the river and sunglasses both keep its texture.
     renderer.domElement.addEventListener("webglcontextrestored", () => {
       lightScene();
-      paintSky();
+      paintSky(true);
     });
     scene.background = skyTarget.texture;
     if (developed) {
@@ -131,11 +134,13 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
       (scene.fog as FogExp2).density *= 0.82;
       useHaze(haze, haze.away, sunDirection);
     }
-    scene.add(northSydney());
   } else {
+    scene.add(sky);
     renderer.domElement.addEventListener("webglcontextrestored", lightScene);
-    scene.add(sky, northSydney());
   }
+  const backdrop = northSydney();
+  const riverHaze = scene.fog.density;
+  scene.add(backdrop);
 
   const fill = new HemisphereLight(lighting.skyColour, lighting.groundColour, lighting.hemisphere);
   if (riverStudy) {
@@ -165,16 +170,27 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   const markBobs = addMarks(scene, quality, riverStudy);
   const shadowAt = new Vector3(), shadowKept = new Matrix4(), carried = new Matrix4();
   let shadowDrawn = false;
+  // The kept shadow went with the GPU's memory. The sky repaints itself above.
+  renderer.domElement.addEventListener("webglcontextrestored", () => {
+    shadowDrawn = false;
+    renderer.shadowMap.needsUpdate = true;
+  });
 
   return {
     scene,
     sun,
     lighting,
     environment,
+    setHarbour(active) {
+      backdrop.visible = !active;
+      (scene.fog as FogExp2).density = active ? riverHaze * .79 : riverHaze;
+      environment.setHarbour(active);
+    },
     markBobs,
     follow(x, z, time) {
       uniforms.time.value = time;
       const centre = toWorld(x, z);
+      if (sky.parent === scene) sky.position.copy(centre);
       sun.target.position.copy(centre);
       sun.position.copy(sunDirection).multiplyScalar(80).add(centre);
     },
@@ -192,7 +208,7 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
 }
 
 // A compressed, hazy silhouette beyond the eastern ridge. One draw for the whole cluster.
-function northSydney() {
+export function northSydney() {
   const blocks = new MeshBuilder();
   const heights = [72, 91, 83, 122, 104, 151, 146, 99, 85, 134, 118, 78, 69, 94];
   heights.forEach((height, i) => {

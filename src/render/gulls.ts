@@ -8,7 +8,7 @@ import { dimSkyLight } from "./sabot/skylight";
 /** One bird's place in the air at a moment, in sim coordinates: metres east, north and up, and its compass heading. */
 export interface GullPose { x: number; z: number; y: number; heading: number; bank: number; flap: number; recovery: number }
 
-const BIRDS = 6;
+export const BIRDS = 6;
 /**
  * Where gull `index` is at `time` seconds, circling `centre`. Pure, and a function of time alone: a replay sees
  * the same birds at the same tick, and a paused game holds them still.
@@ -37,6 +37,50 @@ export function gullPose(index: number, time: number, centre: { x: number; z: nu
   const y = glide - .023 * beating * Math.sin(phase);
   const bank = turn * Math.atan(radius * pace * pace / 9.81) * 1.45 + .039 * Math.sin(angle * 1.7);
   return { x, z, y, heading, bank, flap, recovery };
+}
+
+/** The point the birds circle. It follows the boat at a walking pace. */
+export function createFlock() {
+  const centre = { x: 0, z: 0 };
+  let placed = false;
+  return (dt: number, boat: { x: number; z: number }) => {
+    const dx = boat.x - centre.x, dz = boat.z - centre.z;
+    // A new race, or a replay that jumps: start over the boat rather than chase across the river.
+    if (!placed || Math.hypot(dx, dz) > 90) {
+      centre.x = boat.x;
+      centre.z = boat.z;
+      placed = true;
+    } else {
+      const follow = 1 - Math.exp(-dt * 0.35);
+      centre.x += dx * follow;
+      centre.z += dz * follow;
+    }
+    return centre;
+  };
+}
+
+/** The chase camera can rise right into the flock. Fade the whole bird before a wing crosses the lens. */
+export const gullFade = (range: number) => Math.fround(MathUtils.smoothstep(range, 3.4, 6.4));
+
+/**
+ * Where each rib of a wing is in the beat: metres out and up from the middle of the bird, its slope and its twist.
+ * The wrist leads on recovery and the hand opens for the downstroke. March along the spar in fixed lengths so neither
+ * wing stretches, even at the top of the beat.
+ */
+export function beatWing<Rib extends { out: number }>(ribs: readonly Rib[], pose: Pick<GullPose, "flap" | "recovery">,
+  place: (rib: Rib, reach: number, lift: number, angle: number, twist: number) => void) {
+  let reach = SHOULDER, lift = .023, last = 0;
+  for (const rib of ribs) {
+    const { out } = rib;
+    const hand = MathUtils.smoothstep(out, .44, .64);
+    const angle = pose.flap + .092 * Math.sin(out * 8.8) +
+      hand * (.34 * pose.flap - .31 - .61 * pose.recovery);
+    const span = (out - last) * (WING - SHOULDER);
+    reach += span * Math.cos(angle);
+    lift += span * Math.sin(angle);
+    last = out;
+    place(rib, reach, lift, angle, .31 * pose.recovery * out);
+  }
 }
 
 export function createGulls(scene: Scene) {
@@ -70,8 +114,7 @@ export function createGulls(scene: Scene) {
   scene.add(mesh);
 
   const at = new Vector3();
-  const centre = { x: 0, z: 0 };
-  let placed = false;
+  const follow = createFlock();
 
   // Apply the same rigid rotation to the skin and its normals. No triangles or normals to rebuild per frame.
   const rotation = new Matrix3(), transform = new Matrix4(), angles = new Euler(0, 0, 0, "YZX");
@@ -103,23 +146,11 @@ export function createGulls(scene: Scene) {
     update(time: number, dt: number, boat: { x: number; z: number }, visible: boolean, lens: Vector3) {
       mesh.visible = visible;
       if (!visible) return;
-      const dx = boat.x - centre.x, dz = boat.z - centre.z;
-      // A new race, or a replay that jumps: start over the boat rather than chase across the river.
-      if (!placed || Math.hypot(dx, dz) > 90) {
-        centre.x = boat.x;
-        centre.z = boat.z;
-        placed = true;
-      } else {
-        const follow = 1 - Math.exp(-dt * 0.35);
-        centre.x += dx * follow;
-        centre.z += dz * follow;
-      }
+      const centre = follow(dt, boat);
       for (let bird = 0; bird < BIRDS; bird++) {
         const pose = gullPose(bird, time, centre);
         toWorld(pose.x, pose.z, pose.y, at);
-        // The chase camera can rise right into the flock. Fade the whole
-        // bird before a wing crosses the lens, leaving its flight unchanged.
-        const alpha = Math.fround(MathUtils.smoothstep(at.distanceTo(lens), 3.4, 6.4));
+        const alpha = gullFade(at.distanceTo(lens));
         const first = bird * size;
         if (colour.getW(first) !== alpha) {
           for (let i = first; i < first + size; i++) colour.setW(i, alpha);
@@ -131,24 +162,13 @@ export function createGulls(scene: Scene) {
         base.copy(at);
         move(first, 0, model.body);
 
-        // The wrist leads on recovery and the hand opens for the downstroke. March along
-        // the spar in fixed lengths so neither wing stretches, even at the top of the beat.
         for (const { side, ribs } of model.wings) {
-          let reach = SHOULDER, lift = .023, last = 0;
-          for (const { out, start, end, pivot } of ribs) {
-            const hand = MathUtils.smoothstep(out, .44, .64);
-            const angle = pose.flap + .092 * Math.sin(out * 8.8) +
-              hand * (.34 * pose.flap - .31 - .61 * pose.recovery);
-            const span = (out - last) * (WING - SHOULDER);
-            reach += span * Math.cos(angle);
-            lift += span * Math.sin(angle);
-            last = out;
-
+          beatWing(ribs, pose, ({ start, end, pivot }, reach, lift, angle, twist) => {
             base.set(side * reach, lift, pivot.z).applyMatrix3(body).add(at);
-            turn(.31 * pose.recovery * out, yaw, roll + side * angle);
+            turn(twist, yaw, roll + side * angle);
             base.sub(p.copy(pivot).applyMatrix3(rotation));
             move(first, start, end);
-          }
+          });
         }
       }
       normal.needsUpdate = true;

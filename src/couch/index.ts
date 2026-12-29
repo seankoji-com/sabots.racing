@@ -21,12 +21,20 @@ let bound: CouchHandle | null = null;
 export function bindCouch(): CouchHandle {
   if (bound) return bound;
   let app: CouchApp | null = null;
+  // A touch device can have a keyboard attached. Remember actual keyboard use, even on the dock.
+  let keyboard = !matchMedia("(pointer: coarse)").matches;
+  const onKey = (event: KeyboardEvent) => {
+    if (keyboard || !event.isTrusted || !event.code) return;
+    keyboard = true;
+    app?.keyboardConnected();
+  };
+  window.addEventListener("keydown", onKey, true);
   const open = () => {
     if (app) return;
     const button = document.getElementById("couch-open");
     app = new CouchApp(() => {
       app = null;
-    }, button);
+    }, button, keyboard);
     app.open();
   };
   // Delegated, so the button may be added to the dock after this runs.
@@ -43,6 +51,7 @@ export function bindCouch(): CouchHandle {
     dispose: () => {
       app?.close();
       document.removeEventListener("click", onClick);
+      window.removeEventListener("keydown", onKey, true);
       bound = null;
     },
     get isOpen() {

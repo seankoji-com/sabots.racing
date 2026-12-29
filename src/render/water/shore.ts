@@ -2,8 +2,10 @@
 
 /** Where the banks are, for the wind shadow and the reflections under them. Sim metres. */
 export interface ShoreMask {
-  /** Two bytes per texel, rows running south to north: distance from the bank, then shelter. */
+  /** Rows south to north. Distance from the bank, then wind shelter.
+   * The harbour adds a projected shadow and the share of non-sandy bottom. */
   data: Uint8Array;
+  channels?: 2 | 4;
   width: number;
   height: number;
   west: number;
@@ -36,14 +38,18 @@ export function shoreBorderWeight(i: number, j: number, width: number, height: n
  * clamped edge matches the open water the shader draws beyond it on all four sides.
  */
 export function featherShoreMask(mask: ShoreMask, border = SHORE_BORDER) {
-  const { data, width, height, cell } = mask;
+  const { data, width, height, cell, channels = 2 } = mask;
   const out = new Uint8Array(data.length);
   for (let j = 0; j < height; j++) {
     for (let i = 0; i < width; i++) {
       const weight = shoreBorderWeight(i, j, width, height, cell, border);
-      const k = (j * width + i) * 2;
+      const k = (j * width + i) * channels;
       out[k] = Math.round(OPEN_WATER[0] + (data[k] - OPEN_WATER[0]) * weight);
       out[k + 1] = Math.round(OPEN_WATER[1] + (data[k + 1] - OPEN_WATER[1]) * weight);
+      if (channels === 4) {
+        out[k + 2] = Math.round(data[k + 2] * weight);
+        out[k + 3] = 255 - Math.round((255 - data[k + 3]) * weight);
+      }
     }
   }
   return out;
