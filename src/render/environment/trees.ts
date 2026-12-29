@@ -147,6 +147,38 @@ const PICTURES: Picture[] = [
   { cell: [.496, .84, 0, 1], aspect: .689, hull: [[.011, .518], [.488, 0], [.939, .465], [.963, .745], [.657, .984], [.185, .976]] },
   { cell: [.84, 1, 0, 1], aspect: .32, hull: [[.067, .012], [.677, .012], [.892, .26], [.608, .847], [.452, .994], [.067, .761]] },
 ];
+// Harbour districts can draw every species from an atlas in one call. The
+// cards have no depth, so use their spare Z scale (2..5) to select the cell.
+// Values above 1.5 also retain the high-quality material's billboard mode.
+export function groveMaterial(atlas: Texture, soft: boolean, narrow: boolean, wind: Vector3) {
+  const material = leafMaterial(atlas, soft, wind);
+  const paint = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + (narrow ? "-grove-spires" : "-grove-broad");
+  const first = narrow ? 4 : 0;
+  const cells = PICTURES.slice(first, first + 4).map(({ cell: [x, r, y, t] }) => [x, y, r - x, t - y]);
+  material.onBeforeCompile = (shader, renderer) => {
+    paint.call(material, shader, renderer);
+    shader.uniforms.cells = { value: new Float32Array(cells.flat()) };
+    shader.vertexShader = "uniform vec4 cells[4];\n" + shader.vertexShader.replace(
+      "#include <uv_vertex>", `#include <uv_vertex>
+      vec4 cell = cells[int(length(instanceMatrix[2].xyz) - 1.5)];
+      vMapUv = cell.xy + (.006 + .988 * (position.xy + vec2(.5, .01))) * cell.zw;`);
+    // On Low the diffuse material has no crown shader. Turn the same
+    // single card in the vertex stage so its silhouette survives a
+    // district change or a close pass, without another layer of leaves.
+    if (!soft) shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", `
+      vec2 eye = cameraPosition.xz - modelMatrix[3].xz - instanceMatrix[3].xz;
+      vec2 across = normalize(vec2(eye.y, -eye.x) + vec2(1e-4));
+      vec3 tree = instanceMatrix[3].xyz;
+      tree.xz += across * position.x * instanceMatrix[0].x;
+      tree.y += position.y * instanceMatrix[1].y;
+      vec4 mvPosition = modelViewMatrix * vec4(tree, 1.);
+      gl_Position = projectionMatrix * mvPosition;
+    `);
+  };
+  return material;
+}
+
 /** How much of each picture's foot goes into the ground, as a share of its height: enough to meet the leaves, no more. */
 const SINK = [.03, .03, .04, .04, .03, .09, .02, .04];
 /** The crown alone, without its trunk: the top 65% of a broad tree's picture, used for shrubs and overhanging boughs. */
@@ -231,14 +263,14 @@ export function leafMaterial(atlas: Texture, soft: boolean, wind: Vector3, clump
       #ifdef CLUMPS
         // Give every spray a rounded face. Intersections with boughs
         // follow the shape of the leaves instead of slicing a straight line.
-        vec2 sight = normalize(cameraPosition.xz - instanceMatrix[3].xz + vec2(1e-4));
+        vec2 sight = normalize(localEye.xz - instanceMatrix[3].xz + vec2(1e-4));
         mvPosition.xz += (vec2(sight.y, -sight.x) * corner.x + sight * corner.z) * length(instanceMatrix[0].xyz);
         mvPosition.y += corner.y * length(instanceMatrix[1].xyz);
       #endif
       // The trunk stays fixed. The same travelling gust reaches its crown
       // and the outer sprays, with a smaller flutter at the leaf tips.
       vec2 stem = instanceMatrix[3].xz;
-      float flex = (1. - smoothstep(105., 225., length(stem - cameraPosition.xz))) * max(0., spot.y);
+      float flex = (1. - smoothstep(105., 225., length(stem - localEye.xz))) * max(0., spot.y);
       if (flex > 0.) {
         float gust = dot(stem, vec2(.17, .113)) - 1.37 * treeWind.y;
         float sway = .0031 * sin(gust) + .0018 * sin(2.31 * treeWind.y + .29 * stem.y);
@@ -250,6 +282,8 @@ export function leafMaterial(atlas: Texture, soft: boolean, wind: Vector3, clump
       mvPosition = modelViewMatrix * mvPosition;
       gl_Position = projectionMatrix * mvPosition;
     `).replace("#include <begin_vertex>", `#include <begin_vertex>
+      // Away courses translate the harbour to the selected start line.
+      vec3 localEye = cameraPosition - modelMatrix[3].xyz;
       vec3 world = (instanceMatrix * vec4(position, 1.0)).xyz;
       #ifdef CLUMPS
         float bush = 0.0;
@@ -264,18 +298,18 @@ export function leafMaterial(atlas: Texture, soft: boolean, wind: Vector3, clump
         // edge-on when looking along the bank from downriver.
         turning = step(1.5, length(instanceMatrix[2].xyz));
         if (turning > .5) {
-          vec3 eye = normalize(vec3(cameraPosition.x - instanceMatrix[3].x, 0.0, cameraPosition.z - instanceMatrix[3].z) + vec3(1e-4));
+          vec3 eye = normalize(vec3(localEye.x - instanceMatrix[3].x, 0.0, localEye.z - instanceMatrix[3].z) + vec3(1e-4));
           // Mirrored pictures stay mirrored.
           across = vec3(eye.z, 0.0, -eye.x) * (determinant(mat3(instanceMatrix)) < 0.0 ? -1.0 : 1.0);
           world = instanceMatrix[3].xyz + across * position.x * length(instanceMatrix[0].xyz) + position.y * instanceMatrix[1].xyz;
           turned = world;
         }
       #endif
-      vec3 toCamera = cameraPosition - world;
+      vec3 toCamera = localEye - world;
       vec3 level = normalize(vec3(toCamera.x, 0.0, toCamera.z) + vec3(1e-4));
       vec3 front = normalize(cross(across, vec3(0.0, 1.0, 0.0)));
       // A card near edge-on fades below the alpha test anyway (below): fold it away before it costs a single pixel.
-      vec3 away = cameraPosition - instanceMatrix[3].xyz;
+      vec3 away = localEye - instanceMatrix[3].xyz;
       #ifndef CLUMPS
       if (turning < .5 && abs(dot(front.xz, normalize(away.xz + vec2(1e-4)))) < .32) transformed = vec3(0.0);
       #endif

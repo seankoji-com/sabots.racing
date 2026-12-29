@@ -6,6 +6,7 @@ import { clamp, radians, type Point } from "../../sim/math";
 import { riverCat } from "../craft/rivercat";
 import { MeshBuilder, sceneryMaterial } from "../environment/build";
 import { toWorld, yawFor, type Quality } from "../frame";
+import type { SailWash } from "./sailing";
 
 const GREEN = 0x106c52, DEEP = 0x123a32, CREAM = 0xfff2d5, GOLD = 0xf4b836;
 const STEEL = 0xd3cebb, GLASS = 0x193740, TIMBER = 0x936037, BLACK = 0x17211e;
@@ -157,7 +158,12 @@ function wakeTrails(quality: Quality) {
   const geometry = new BufferGeometry();
   const sections = quality === "high" ? 36 : 18;
   const drops = quality === "high" ? 86 : 30;
-  const limit = 17 * (3 * 21 * 6 + 2 * (sections * 12 + drops * 3));
+  // Short, translucent feathers at the shoulders of nearby sailing
+  // boats. Share the ferry buffer, shader and single transparent draw.
+  const waterline = [[4.2, .02, 0], [3.04, .39, .8], [1.71, .8, .58], [-.1, 1.14, .33],
+    [-3.6, 1.27, .17], [-5.4, 1.68, .29], [-8.5, 2.37, 0]];
+  const sails = 12 * (waterline.length - 1) * 2 * 6;
+  const limit = sails + 17 * (3 * 21 * 6 + 2 * (sections * 12 + drops * 3));
   const positions = new BufferAttribute(new Float32Array(limit * 3), 3).setUsage(DynamicDrawUsage);
   const colours = new BufferAttribute(new Float32Array(limit * 4), 4).setUsage(DynamicDrawUsage);
   geometry.setAttribute("position", positions);
@@ -169,6 +175,24 @@ function wakeTrails(quality: Quality) {
   mesh.userData.noReflect = true;
   mesh.name = "harbour-wake";
   let count = 0;
+  // The sailing fleet writes first. Leave all the ferry slots free.
+  const sailWash: SailWash = (course, time, height, pitch, strength) => {
+    if (count >= sails) return;
+    const { east, north, heading, scale } = course;
+    const dx = Math.sin(heading), dz = Math.cos(heading);
+    const point = (i: number, side: number, outside: boolean) => {
+      const [s, beam, foam] = waterline[i];
+      const ripple = .84 + .16 * Math.sin(s * 3.5 - time * 6 + side);
+      const x = s * scale, w = side * (beam + (outside ? (.34 + i * .145) * ripple : -.08)) * scale;
+      const y = (height + x * pitch) * Math.min(1, (s + 8.5) * .2) + .039 + (outside ? 0 : foam * scale * .14);
+      positions.setXYZ(count, east + dx * x + dz * w, y, -north - dz * x + dx * w);
+      colours.setXYZW(count++, .71, .93, .96, outside ? 0 : strength * foam * ripple);
+    };
+    for (const side of [-1, 1]) for (let j = 1; j < waterline.length; j++) {
+      point(j - 1, side, false); point(j, side, false); point(j - 1, side, true);
+      point(j, side, false); point(j, side, true); point(j - 1, side, true);
+    }
+  };
   // One folding, torn sheet each side of the stem. At the shoulder it
   // spills out and breaks up, leaving streaks of foam down the hull.
   const strip = new Float32Array((sections + 1) * 4);
@@ -250,7 +274,7 @@ function wakeTrails(quality: Quality) {
     }
   }
   return {
-    mesh, draw, spray,
+    mesh, draw, spray, sailWash,
     finish() {
       geometry.setDrawRange(0, count);
       mesh.visible = count > 0;
@@ -274,7 +298,7 @@ export function harbourTraffic(quality: Quality) {
   const far = { ferry: manly(false), cat: catamaran() };
   const fleet: Group[] = [];
   return {
-    group,
+    group, sailWash: trails.sailWash,
     update(vessels: readonly Vessel[], eye: Point, time: number, height: Height) {
       for (const [i, v] of vessels.entries()) {
         const type = v.service === "F1" ? "ferry" : "cat";

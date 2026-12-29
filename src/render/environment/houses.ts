@@ -35,6 +35,28 @@ export function hipRoof() {
   return builder.build();
 }
 
+// Only two of a house's walls ever face the eye. Turn each of the two
+// positive faces through 180° when looking from the other side. This keeps
+// the actual corners, joinery and shading, including in the mirror. The
+// roof closes the top and the base is buried in the hillside.
+export function streetFronts(material: MeshLambertMaterial) {
+  const walls = new BoxGeometry();
+  const n = walls.attributes.normal;
+  walls.setIndex(Array.from(walls.index!.array).filter(i => n.getX(i) > 0 || n.getZ(i) > 0));
+  const base = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + "-street";
+  material.onBeforeCompile = (shader, renderer) => {
+    base.call(material, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
+        vec3 towardEye = cameraPosition - modelMatrix[3].xyz - instanceMatrix[3].xyz;
+        float sideOfHouse = dot(mat3(instanceMatrix) * normal, towardEye) < 0.0 ? -1.0 : 1.0;
+        objectNormal *= sideOfHouse;`)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.xz *= sideOfHouse;");
+  };
+  return walls;
+}
+
 export function wallMaterial(lighting: Lighting, study: boolean) {
   return sceneryShader(new MeshLambertMaterial(), study ? "river-walls" : "house-walls", (shader) => {
     if (study) shader.defines = { ...shader.defines, RIVER_WALLS: 1 };
@@ -297,26 +319,53 @@ function gardenSteps(trim: MeshBuilder, part: Part, at: (u: number, h: number, v
   flight(side * half, y, z, side, 0, 18);
 }
 
-export function createHouses(data: EnvironmentData, quality: Quality, lighting: Lighting, study = false, facades?: Texture, ground = data.ground) {
+/** A house can face diagonally down a bank. Put a footing under the lowest
+ * corner, including the overhang between the vertices of the terrain grid. */
+export function houseBase(ground: (x: number, z: number) => number, x: number, z: number,
+  w: number, d: number, angle: number, y: number) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  let floor = y - 1;
+  for (const u of [-w / 2, w / 2]) for (const v of [-d / 2, d / 2]) {
+    floor = Math.min(floor, ground(x + u * c - v * s, z + u * s + v * c));
+  }
+  return floor - .8;
+}
+
+export function createHouses(data: EnvironmentData, quality: Quality, lighting: Lighting, study = false,
+  facades?: Texture, ground = data.ground) {
+  const houses = buildHouses(data, quality, lighting, study, facades, ground);
+  let step = houses.next();
+  while (!step.done) step = houses.next();
+  return step.value;
+}
+
+/** In the harbour, fill the gap between the river and the procedural streets
+ * with the rest of the surveyed houses, except at modelled waterfronts.
+ * The river survey can finish loading after the sailor has already left. */
+export function* buildHouses(data: EnvironmentData, quality: Quality, lighting: Lighting, study = false,
+  facades?: Texture, ground = data.ground, outer?: { reserved(x: number, z: number): boolean }) {
   const group = new Group();
-  group.name = "houses";
+  group.name = outer ? "outer-houses" : "houses";
   const { count, stride } = data.manifest.sections.buildings;
   const view = data.buildings;
   // Sorted nearest first; low quality drops the far ones, which are a few pixels each.
   const limit = quality === "high" ? (study ? 1050 : 1700) : 950;
   const chosen: number[] = [];
   for (let k = 0; k < count; k++) {
+    if (outer && k % 512 === 0) yield;
     const x = view.getInt16(k * stride, true) * 0.1;
     const z = view.getInt16(k * stride + 2, true) * 0.1;
-    if (Math.hypot(x, z) <= limit && !clubGround(x, z, 20)) chosen.push(k);
+    const range = Math.hypot(x, z);
+    if (outer ? range <= limit || range > 1640 || outer.reserved(x, z) : range > limit) continue;
+    if (!clubGround(x, z, 20)) chosen.push(k);
   }
 
   const trimContainer = new Group();
   trimContainer.name = "house-trim";
   const trimMat = study && quality === "high" ? stoneAndTrim() : sceneryMaterial();
-  const wallGeom = new BoxGeometry(1, 1, 1);
-  const roofGeom = hipRoof();
   const wallMat = facades ? facadeMaterial(facades, lighting) : wallMaterial(lighting, study);
+  const wallGeom = outer ? streetFronts(wallMat) : new BoxGeometry();
+  const roofGeom = hipRoof();
   const roofMat = study ? tiledRoof() : sceneryMaterial({ tinted: true });
   const sectors = [chosen];
   const shed = (k: number) => study && view.getInt16(k * stride + 4, true) < 8
@@ -331,7 +380,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
   const turn = new Quaternion();
   const up = new Vector3(0, 1, 0);
   const colour = new Color();
-  sectors.forEach((sector, sIdx) => {
+  for (const [sIdx, sector] of sectors.entries()) {
     const trim = new MeshBuilder();
     const count = sector.length + sector.filter(winged).length;
     const walls = new InstancedMesh(wallGeom, wallMat, count);
@@ -339,16 +388,17 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
     let wing = sector.length;
     walls.name = sIdx === 0 ? "house-walls" : `house-walls-${sIdx}`;
     roofs.name = sIdx === 0 ? "house-roofs" : `house-roofs-${sIdx}`;
-    sector.forEach((k, index) => {
+    const place = (k: number, index: number) => {
       const o = k * stride;
       const x = view.getInt16(o, true) * 0.1;
       const z = view.getInt16(o + 2, true) * 0.1;
       const onPiles = shed(k);
-      let base = view.getInt16(o + 4, true) * 0.05 - 0.4;
+      const level = outer ? ground(x, z) : view.getInt16(o + 4, true) * .05;
       const w = Math.max(3, view.getUint8(o + 6) * 0.25);
       const d = Math.max(3, view.getUint8(o + 7) * 0.25);
       const angle = (view.getUint8(o + 8) / 256) * Math.PI;
       const face = frontage(x, z, angle, w, d);
+      let base = outer ? houseBase(ground, x, z, w, d, angle, level) : level - .4;
       if (onPiles) {
         const { end, side, width, depth } = face;
         base = 1.18;
@@ -358,7 +408,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
           base = Math.max(base, level + .18);
         }
       }
-      const height = onPiles ? 3.06 : view.getUint8(o + 9) * 0.1 + 0.4;
+      const height = onPiles ? 3.06 : view.getUint8(o + 9) * 0.1 + (outer ? level - base : .4);
       const wall = view.getUint8(o + 10);
       const roof = view.getUint8(o + 11);
       const tone = view.getUint8(o + 12) / 255;
@@ -464,11 +514,16 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
           }
         }
       }
-    });
+    };
+    for (let i = 0; i < sector.length; i++) {
+      if (outer && i % 64 === 0) yield;
+      place(sector[i], i);
+    }
     for (const mesh of [walls, roofs]) {
+      if (outer) yield;
       mesh.instanceMatrix.needsUpdate = true;
       mesh.matrixAutoUpdate = false;
-      if (sectors.length > 1) {
+      if (outer || sectors.length > 1) {
         mesh.computeBoundingSphere();
         mesh.frustumCulled = true;
       } else {
@@ -485,7 +540,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
       trimMesh.matrixAutoUpdate = false;
       trimContainer.add(trimMesh);
     }
-  });
+  }
   if (trimContainer.children.length) group.add(trimContainer);
   group.userData = { houses: chosen.length };
   return group;

@@ -15,6 +15,17 @@ River ladder, First sail and the two-player game stay on the Lane Cove River.
 
 The Unity player draws only the Lane Cove River. Choosing another club moves the sailor to the Three.js player, and coming back to Lane Cove moves them to Unity again. If the harbour can't be loaded, the visit carries on at Lane Cove and the saved choice is tried again next time.
 
+## What to look for in Free sail
+
+| Start at | Where to sail |
+| --- | --- |
+| Drummoyne | Head past Snapper Island towards the cranes and long workshop roofs on [Cockatoo Island / Wareamah](https://www.harbourtrust.gov.au/media/jp1lbs52/cockatoo-island-wareamah-master-plan.pdf#page=29). Round the island to see the other side of the dockyard. |
+| Snails Bay | Follow the southern shore east past the [Walsh Bay wharves](https://www.walshbayartsprecinct.nsw.gov.au/news/creating-future-heritage). Look across to the wheel at [Luna Park](https://www.lunaparksydney.com/our-history) and watch for a train on the bridge. For a detour, turn into Darling Harbour before Walsh Bay and look for [Endeavour](https://www.sea.museum/en/whats-on/our-fleet/endeavour) beside [HMAS Vampire](https://www.sea.museum/en/whats-on/our-fleet/hmas-vampire) at the museum. |
+| Rose Bay | Look for the [seaplane base](https://www.seaplanes.com.au/faq/) on the shore of Rose Bay. Sail out past [Shark Island](https://www.nationalparks.nsw.gov.au/things-to-do/picnic-areas/shark-island-boowambillee) towards the mast on [Bradleys Head](https://www.nationalparks.nsw.gov.au/venues/bradleys-head-amphitheatre/venue-info). Round the headland and sail north to the [baths at Clifton Gardens](https://mosman.nsw.gov.au/news/council-news/clifton-gardens-baths-and-jetty). |
+| Putney | Head upriver past the towers at Rhodes. Turn south into [Homebush Bay](https://historyandheritage.cityofparramatta.nsw.gov.au/blog/2016/11/05/sydney-olympic-park-and-homebush-bay-a-brief-history) to find the rusting hulls among the mangroves, or stay on the river all the way to [Parramatta Quay](https://www.cityofparramatta.nsw.gov.au/community/parks-and-public-spaces/public-squares/charles-street-square). |
+
+The little fleets sail across the wind and give way to you. They add no collision penalties. The game invents their courses, the seaplane flight and the train timetable. With reduced motion on, the wheel stands still and the game leaves out these extra moving boats, the plane and the train.
+
 ## Where it is
 
 | File | What it holds |
