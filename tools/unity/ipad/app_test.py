@@ -1,8 +1,8 @@
 """Safety checks on in-memory examples, without a keychain or device."""
+import base64
 import datetime
-import hashlib
 import unittest
-from app import DISPLAY, IDENTIFIER, development, validate_info
+from app import DISPLAY, IDENTIFIER, certificates, development, validate_info
 
 
 class ProductTests(unittest.TestCase):
@@ -21,7 +21,11 @@ class ProductTests(unittest.TestCase):
     def test_provision_requires_a_current_device_profile_and_local_development_identity(self):
         now = datetime.datetime(2026, 12, 28)
         certificate = b"unit test"
-        identity = hashlib.sha1(certificate, usedforsecurity=False).hexdigest().upper()
+        identity = "AB" * 20
+        listing = "".join(f"SHA-256 hash: {'0' * 64}\nSHA-1 hash: {name}\n-----BEGIN CERTIFICATE-----\n"
+                          f"{base64.encodebytes(body).decode()}-----END CERTIFICATE-----\n"
+                          for name, body in [("CD" * 20, b"another" * 20), (identity, certificate)])
+        self.assertEqual(certificates(listing), {b"another" * 20: "CD" * 20, certificate: identity})
         rights = {"get-task-allow": True, "application-identifier": "TEST."+IDENTIFIER,
                   "com.apple.developer.team-identifier": "TEAM"}
         profile = dict(Platform=["iOS"], Entitlements=rights, TeamIdentifier=["TEAM"],
@@ -30,7 +34,7 @@ class ProductTests(unittest.TestCase):
                        DeveloperCertificates=[certificate])
 
         def eligible(**changes):
-            return development({**profile, **changes}, "DEVICE", {identity}, now)
+            return development({**profile, **changes}, "DEVICE", {certificate: identity}, now)
         self.assertEqual(eligible(), (identity, rights))
         for pattern in ["TEST.*", "TEST.com.seankoji.*"]:
             match = eligible(Entitlements={**rights, "application-identifier": pattern})
@@ -42,7 +46,7 @@ class ProductTests(unittest.TestCase):
         self.assertIsNone(eligible(DeveloperCertificates=[]))
         self.assertIsNone(eligible(ProvisionedDevices=[]))
         self.assertIsNone(eligible(Platform=["OSX"]))
-        self.assertIsNone(development(profile, "DEVICE", set(), now))
+        self.assertIsNone(development(profile, "DEVICE", {}, now))
 
 
 if __name__ == "__main__":

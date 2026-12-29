@@ -1,4 +1,5 @@
 """Local checks for the single River Check test product. This file never talks to a device."""
+import base64
 import datetime
 import hashlib
 import json
@@ -81,6 +82,13 @@ def manifest(app):
             for path in sorted(app.rglob("*")) if path.is_file()}
 
 
+def certificates(listing):
+    """The certificates in `security find-certificate -a -Z -p` output, each with the name macOS signs by."""
+    found = re.findall(r"^SHA-1 hash: ([A-F0-9]{40})$.*?^-----BEGIN CERTIFICATE-----$(.*?)^-----END CERTIFICATE-----$",
+                       listing, re.MULTILINE | re.DOTALL)
+    return {base64.b64decode(body): name for name, body in found}
+
+
 def development(profile, device, identities, now):
     # Return only a compatible local signing identity and minimum app-specific
     # entitlements. Never include passwords, private keys or a device list.
@@ -100,9 +108,8 @@ def development(profile, device, identities, now):
     if permissions.get("com.apple.developer.team-identifier") != team[0]:
         return None
     for cert in profile.get("DeveloperCertificates", []):
-        # Only a name: `security find-identity` lists certificates by it.
-        identity = hashlib.sha1(cert, usedforsecurity=False).hexdigest().upper()
-        if identity in identities:
+        identity = identities.get(cert)
+        if identity:
             return identity, {"application-identifier": appid, "get-task-allow": True,
                               "com.apple.developer.team-identifier": team[0]}
     return None
@@ -112,8 +119,10 @@ def local_profile(device):
     require(re.fullmatch(r"[A-Fa-f0-9]{8}-[A-Fa-f0-9]{16}|[A-Fa-f0-9]{40}", device),
             "Supply the target device identifier locally.")
     index = command(["security", "find-identity", "-v", "-p", "codesigning"]).decode()
-    identities = set(re.findall(r'\b([A-F0-9]{40}) "(?:Apple Development|iPhone Developer):', index))
-    require(identities, "No valid local Apple Development identity.")
+    valid = set(re.findall(r'\b([A-F0-9]{40}) "(?:Apple Development|iPhone Developer):', index))
+    require(valid, "No valid local Apple Development identity.")
+    known = certificates(command(["security", "find-certificate", "-a", "-Z", "-p"]).decode())
+    identities = {cert: name for cert, name in known.items() if name in valid}
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     eligible = []
     for folder in ("Library/Developer/Xcode/UserData/Provisioning Profiles", "Library/MobileDevice/Provisioning Profiles"):
