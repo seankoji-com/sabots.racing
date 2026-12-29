@@ -1,6 +1,7 @@
 // The website: Unity draws the river, fetched behind a menu that works at once, and Three.js stands in for it.
 import { readFileSync } from "node:fs";
 import { devices, expect, test, type Page, type Route } from "@playwright/test";
+import { coursePoint, startLine } from "../../src/sim/boat";
 import { AHEAD } from "../../unity/Web/packet";
 
 declare global {
@@ -130,28 +131,48 @@ for (const fault of ["a graphics reset", "Unity stopping"]) {
   });
 }
 
+/** How far the view is open, and how many degrees that is off the bow. Unity's z is north. */
+const ahead = (page: Page) => page.evaluate(at => new Promise<{ open: number; off: number }>(done => {
+  const host = window as unknown as { tomTomUpdate: (f: Float32Array) => number }, update = host.tomTomUpdate;
+  host.tomTomUpdate = f => {
+    const version = update(f);
+    if (version) {
+      host.tomTomUpdate = update;
+      const bow = window.__tomtom.state().boat.heading, way = Math.atan2(f[at], f[at + 1]) * 180 / Math.PI;
+      done({ open: Math.hypot(f[at], f[at + 1]), off: Math.abs((way - bow + 900) % 360 - 180) });
+    }
+    return version;
+  };
+}), AHEAD);
+
 test("the player's sail is told where the way ahead is, but not at the dock", async ({ page }) => {
   await page.goto("/");
   await sailing(page);
-  /** How far the view is open, and how many degrees that is off the bow. Unity's z is north. */
-  const ahead = () => page.evaluate(at => new Promise<{ open: number; off: number }>(done => {
-    const host = window as unknown as { tomTomUpdate: (f: Float32Array) => number }, update = host.tomTomUpdate;
-    host.tomTomUpdate = f => {
-      const version = update(f);
-      if (version) {
-        host.tomTomUpdate = update;
-        const bow = window.__tomtom.state().boat.heading, way = Math.atan2(f[at], f[at + 1]) * 180 / Math.PI;
-        done({ open: Math.hypot(f[at], f[at + 1]), off: Math.abs((way - bow + 900) % 360 - 180) });
-      }
-      return version;
-    };
-  }), AHEAD);
-  expect((await ahead()).open).toBe(0);
+  expect((await ahead(page)).open).toBe(0);
   await page.locator("#sail").click();
   await page.locator("#brief-start").click();
   await expect.poll(() => tick(page)).toBeGreaterThan(30);
-  await expect.poll(async () => (await ahead()).open).toBeCloseTo(1, 3);
-  expect((await ahead()).off).toBeLessThan(10);
+  await expect.poll(async () => (await ahead(page)).open).toBeCloseTo(1, 3);
+  expect((await ahead(page)).off).toBeLessThan(10);
+});
+
+test("the sail is whole in a replay", async ({ page }) => {
+  await page.goto("/?timeScale=4");
+  await sailing(page);
+  await page.evaluate(position => {
+    window.__tomtom.replay([]);
+    const race = window.__tomtom.state();
+    race.countdown = 0;
+    Object.assign(race.boat, position, { phase: 2, leg: 5, heading: 265, sheet: 0.8, tack: "starboard" });
+  }, coursePoint(startLine.along + 12, 0));
+  await expect(page.locator("#result")).toBeVisible({ timeout: 30_000 });
+  expect(await unity(page)).toBe(true);
+  await page.locator("#watch").click();
+  await expect(page.locator("#review")).toBeVisible();
+  // Long enough for the view to have opened, had it been going to.
+  const opened = await tick(page);
+  await expect.poll(() => tick(page)).toBeGreaterThan(opened + 120);
+  expect((await ahead(page)).open).toBe(0);
 });
 
 /** Loses the graphics card, as far as the page can tell. */

@@ -1221,7 +1221,7 @@ function frame(now: number) {
     debugView(debugCam, chase.camera, framed ?? shown.boat, drawnTick * TICK);
   }
   studio?.cameraOffset();
-  const lookingAhead = !preview && heading === undefined && !overhead && !debugCam && wreckAt === null && !shown.boat.recover && !shown.boat.finished;
+  const lookingAhead = !preview && !review.state && heading === undefined && !overhead && !debugCam && wreckAt === null && !shown.boat.recover && !shown.boat.finished;
   clearView.update(chase.camera.position, lookingAhead ? shown.boat : null, chase.viewOffset, dt, jump || preview);
   // Mark the actual aiming point on the water. The bearing remains useful when it goes off screen.
   const racing = !shown.freeSail && !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
