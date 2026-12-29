@@ -14,7 +14,7 @@
                 Square44x44Logo="Logo44x44.png"
                 SplashScreenImage="SplashScreenImage.png"
                 Description="Local Win32 packaging test"
-                BackgroundColor="#087eaf"/>
+                BackgroundColor="#092444"/>
   <DesktopRegistration>
     <ProcessorArchitecture>x64</ProcessorArchitecture>
   </DesktopRegistration>

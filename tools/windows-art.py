@@ -21,7 +21,7 @@ def main() -> None:
     for size in (100, 150, 44):
         icon.resize((size, size), Image.LANCZOS).save(LOGOS / f"Logo{size}x{size}.png", optimize=True)
     icon.save(LOGOS / "sabots-racing.ico", sizes=[(n, n) for n in (16, 32, 48, 64, 256)])
-    splash = Image.new("RGB", (1920, 1080), art.SKY_BOTTOM)
+    splash = Image.new("RGB", (1920, 1080), art.ICON_BACKGROUND)
     splash.paste(art.icon(448), (736, 316))
     splash.save(LOGOS / "SplashScreenImage.png", optimize=True)
 

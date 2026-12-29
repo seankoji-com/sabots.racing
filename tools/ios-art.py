@@ -12,7 +12,7 @@ from subprocess import check_output
 from PIL import Image
 
 ASSETS = Path("ios/App/App/Assets.xcassets")
-SKY_BOTTOM = (8, 126, 175)
+ICON_BACKGROUND = (9, 36, 68)
 
 
 def icon(size: int = 1024) -> Image.Image:
@@ -22,7 +22,7 @@ def icon(size: int = 1024) -> Image.Image:
 
 
 def splash(size: int = 2048) -> Image.Image:
-    img = Image.new("RGB", (size, size), SKY_BOTTOM)
+    img = Image.new("RGB", (size, size), ICON_BACKGROUND)
     mark = icon(round(size / 5))
     img.paste(mark, ((size - mark.width) // 2,) * 2)
     return img

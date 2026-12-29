@@ -350,7 +350,7 @@ void start() {
                                GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions")))
                          : nullptr;
     if (!create) {
-        fail(L"WebView2Loader.dll is missing. Unzip the whole sabots.racing folder and try again.", E_FAIL);
+        fail(L"WebView2Loader.dll is missing. Unzip the whole SabotsRacing folder and try again.", E_FAIL);
         return;
     }
     Owned<Handler<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>> handler{

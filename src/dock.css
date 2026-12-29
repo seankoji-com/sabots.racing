@@ -25,7 +25,7 @@ body.docked:not(.choosing) #scene {
   box-shadow:8px 0 30px #00081833;
 }
 .launch h1 { margin:3vh 0 4vh; width:min(100%,49vh); transform:rotate(-2deg); font-size:inherit }
-.launch h1 svg { display:block; width:100%; height:auto; fill:white; font:400 58px var(--display); letter-spacing:-3px }
+.launch h1 svg { display:block; width:100%; height:auto; fill:white; font:400 58px var(--display); letter-spacing:-1px; background:#092444; border-radius:12px; padding-right:8px }
 #dock button:focus-visible { outline:3px solid var(--gold); outline-offset:2px }
 .launch nav { display:grid }
 .launch button {
@@ -103,7 +103,7 @@ body.docked:not(.choosing) #scene {
   #dock { grid-template-columns:100%; grid-template-rows:var(--stage-height) 1fr }
   .river-view { grid-row:1 }
   .launch { padding:8px 6% max(8px,env(safe-area-inset-bottom)) }
-  .launch h1 { position:absolute; top:16px; left:5%; width:min(30vw,180px); margin:0 }
+  .launch h1 { position:absolute; top:16px; left:5%; width:min(43vw,200px); margin:0 }
   #choose-boat { font-size:16px; bottom:3%; left:4%; right:4% }
   #difficulty { margin-top:1.6vh }
   #difficulty div { margin:.3em 0 }
