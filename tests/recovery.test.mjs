@@ -18,6 +18,13 @@ describe("recover browser saves", () => {
     }
   });
 
+  it("only accepts binary motion blur settings", () => {
+    for (const value of ["0", "1", "2"]) {
+      const setting = [["tom-tom-motion-blur", value]];
+      expect(receive(payload(setting))).toEqual(value === "2" ? [] : setting);
+    }
+  });
+
   it("rejects malformed messages and skips unknown, corrupt and out-of-range records", () => {
     for (const bad of [null, {}, { type: "old", entries: [] }, payload([stars, stars]), payload([[key, {}]]),
       payload([[key, "x".repeat(5_242_881)]])]) expect(() => receive(bad)).toThrow();

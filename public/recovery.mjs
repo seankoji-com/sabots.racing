@@ -25,6 +25,7 @@ function valid(key, raw) {
     case "tom-tom-spoken-coach":
     case "tom-tom-feel-mode": return ["true", "false"].includes(raw);
     case "tom-tom-keys-known":
+    case "tom-tom-motion-blur":
     case "tom-tom-sharp": return /^[01]$/.test(raw);
     case "tom-tom-quality": return ["low", "high"].includes(raw);
     case "tom-tom-engine": return ["unity", "three"].includes(raw);
