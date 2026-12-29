@@ -385,8 +385,8 @@ function showScene(i){
   el("sceneName").textContent=description(f);
   el("scene").value=String(index);
   el("number").textContent=(index+1)+" / "+frames.length;
-  el("leftShot").src=f[sides[0]];
-  el("rightShot").src=f[sides[1]];
+  el("leftShot").src=encodeURI(f[sides[0]]);
+  el("rightShot").src=encodeURI(f[sides[1]]);
   visible=false;
   nameSides();
   setCut(50);

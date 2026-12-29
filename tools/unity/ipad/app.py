@@ -100,7 +100,8 @@ def development(profile, device, identities, now):
     if permissions.get("com.apple.developer.team-identifier") != team[0]:
         return None
     for cert in profile.get("DeveloperCertificates", []):
-        identity = hashlib.sha1(cert).hexdigest().upper()
+        # Only a name: `security find-identity` lists certificates by it.
+        identity = hashlib.sha1(cert, usedforsecurity=False).hexdigest().upper()
         if identity in identities:
             return identity, {"application-identifier": appid, "get-task-allow": True,
                               "com.apple.developer.team-identifier": team[0]}

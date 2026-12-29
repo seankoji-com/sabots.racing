@@ -21,7 +21,7 @@ class ProductTests(unittest.TestCase):
     def test_provision_requires_a_current_device_profile_and_local_development_identity(self):
         now = datetime.datetime(2026, 12, 28)
         certificate = b"unit test"
-        identity = hashlib.sha1(certificate).hexdigest().upper()
+        identity = hashlib.sha1(certificate, usedforsecurity=False).hexdigest().upper()
         rights = {"get-task-allow": True, "application-identifier": "TEST."+IDENTIFIER,
                   "com.apple.developer.team-identifier": "TEAM"}
         profile = dict(Platform=["iOS"], Entitlements=rights, TeamIdentifier=["TEAM"],

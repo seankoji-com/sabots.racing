@@ -496,7 +496,8 @@ export async function generate(root,prefix) {
 }
 
 function scheduleName(prefix,name,size) {
-  return new RegExp("^"+prefix+"_mac[1-4]-(sprint|fleet)-"+size+"$").test(name);
+  const [,run,drawn]=/^(.+)_mac[1-4]-(?:sprint|fleet)-(\d+x\d+)$/.exec(name) ?? [];
+  return run===prefix && drawn===String(size);
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)) {
