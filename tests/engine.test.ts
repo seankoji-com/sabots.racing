@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { canChoose, chooseEngine, handOver, parseLaunch, takeLaunch, type Surroundings } from "../src/engine";
+import { canChoose, chooseEngine, handedOver, handOver, parseLaunch, takeLaunch, type Surroundings } from "../src/engine";
 
-const desktop: Surroundings = { search: "", saved: null, failed: false, launch: null, coarse: false, webgl2: true, spare: false };
+const desktop: Surroundings = { search: "", saved: null, failed: false, launch: null, coarse: false, webgl2: true, spare: false, small: false };
 const pick = (changes: Partial<Surroundings>) => chooseEngine({ ...desktop, ...changes });
 
 describe("which player draws the river", () => {
@@ -26,6 +26,11 @@ describe("which player draws the river", () => {
   it("holds the bigger download back from slow and metered connections unless it was asked for", () => {
     expect(pick({ spare: true })).toBe("three");
     expect(pick({ spare: true, saved: "unity" })).toBe("unity");
+  });
+
+  it("spares computers with few cores or little memory, unless it was asked for", () => {
+    expect(pick({ small: true })).toBe("three");
+    expect(pick({ small: true, saved: "unity" })).toBe("unity");
   });
 
   it("follows the sailor's choice in Settings", () => {
@@ -67,17 +72,25 @@ describe("handing a race to the other player", () => {
 
   it("carries the sail across the page load, once, and to the right player only", () => {
     const store = {}, visits = page(store);
-    handOver("three", { startMode: "learn", freeWind: 16 });
+    handOver("three", { options: { startMode: "learn", freeWind: 16 } });
     expect(visits).toEqual(["https://example.test/?time=evening"]);
-    expect(takeLaunch("three")).toEqual({ startMode: "learn", freeWind: 16 });
+    expect(takeLaunch("three")).toEqual({ engine: "three", options: { startMode: "learn", freeWind: 16 } });
     expect(takeLaunch("three")).toBeNull();
-    handOver("three", { freeWind: 11 });
+    handOver("three", { options: { freeWind: 11 } });
     expect(takeLaunch("unity")).toBeNull();
+  });
+
+  it("counts the two players as one visit", () => {
+    page({});
+    expect(handedOver()).toBe(false);
+    handOver("three");
+    expect(handedOver()).toBe(true);
+    expect(handedOver()).toBe(false);
   });
 
   it("still arrives in the right player when nothing can be stored", () => {
     const visits = page(null);
-    handOver("three", { freeWind: 16 });
+    handOver("three", { options: { freeWind: 16 } });
     expect(visits).toEqual(["https://example.test/?engine=three&time=evening"]);
   });
 

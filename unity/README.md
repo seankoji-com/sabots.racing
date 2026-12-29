@@ -9,12 +9,15 @@ The original Three.js player is still part of the website and draws:
 * phones and tablets
 * Free sail, because Sydney Harbour is not in Unity yet
 * connections with Data Saver on, or too slow for the bigger download
+* computers with four cores or fewer, or 4 GB of memory or less
 * any browser where Unity can't start, including after it fails once in a visit
 * the iPad and Windows apps, Tom Tom Studio and the art checks
 
 `src/engine.ts` makes that choice. **Settings → River** switches between New (Unity) and Classic (Three.js) and remembers it. Add `?engine=unity` or `?engine=three` to the address to try one without changing the setting.
 
-The menu works at once, while Unity is fetched behind a still picture of the river. A race started before Unity is ready waits on its first tick and shows how much has arrived. After six seconds it also offers the classic river.
+The menu works at once, while Unity is fetched behind a still picture of the river. A race started before Unity is ready waits on its first tick and shows how much has arrived. After six seconds it also offers the classic river, for the rest of that visit.
+
+If Unity stops or the graphics card is reset during a race, the page opens again in Three.js and sails the recorded race back to the same moment. It then waits, paused, for the sailor. A two-player game carries on undisturbed.
 
 The native Mac player in `.artifacts/unity-port/Tom Tom.app` is a test build for measurements. It has no sound, lessons, ladder, boat choice, two-player mode, replay or Free sail.
 
@@ -65,12 +68,13 @@ You need Node 24, Chrome, `cwebp` and a licensed Unity 6000.3.31f1 editor with W
 ```sh
 npm ci
 node tools/unity/release.mjs web
+npm run build:site
 npm run test:site
 ```
 
-That bakes the artwork, builds with Unity, packs the player into `unity/Player` with fresh pictures for the menu, and builds the website into `.artifacts/unity-port/site`. Packing takes several minutes. To look at a change sooner, run `node tools/unity/pack.mjs --quick` after a Unity build, then `npm run build:site -- --outDir .artifacts/unity-port/site`. Pack it again without `--quick` before committing.
+That bakes the artwork, builds with Unity, packs the player into `unity/Player` with fresh pictures for the menu, and builds the website into `.artifacts/unity-port/site`. Packing takes several minutes. To look at a change sooner, run `node tools/unity/release.mjs --quick web`. Before committing, run `node tools/unity/pack.mjs` to pack the same build properly. A test fails until you do.
 
-`npm run test:site` checks the build in `dist`, so run `npm run build:site` first if you skipped it. `node tools/unity/start.mjs` reports how soon the menu and river appear and how long the page stops while Unity starts. Give it a speed in megabits a second to imitate a slower connection.
+`npm run test:site` opens the build in `dist` in Chrome. GitHub's checks have no graphics card to run it on, so run it here before merging any change to the player, `src/engine.ts`, `vite.config.ts` or `vercel.json`. `node tools/unity/start.mjs` reports how soon the menu and river appear and how long the page stops while Unity starts. Give it a speed in megabits a second to imitate a slower connection.
 
 `node tools/unity/release.mjs mac` builds the native test player on Apple silicon.
 

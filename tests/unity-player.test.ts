@@ -9,7 +9,9 @@ const reader = readFileSync("unity/Assets/FleetFrame.cs", "utf8");
 
 describe("the kept Unity player", () => {
   it("was built from the sources beside it (if not, see 'Changing the player' in unity/README.md)", () => {
-    expect(JSON.parse(readFileSync("unity/Player/built-from.json", "utf8")).sources).toBe(sourceStamp());
+    const built = JSON.parse(readFileSync("unity/Player/built-from.json", "utf8"));
+    expect(built.sources).toBe(sourceStamp());
+    expect(built.quick, "packed only to look at").toBeUndefined();
   });
 
   it("reads the packet the page writes", () => {

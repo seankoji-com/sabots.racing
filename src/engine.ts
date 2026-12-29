@@ -1,6 +1,6 @@
 // Which 3D player draws the river. Unity draws it for desktop browsers on the website. Three.js draws it everywhere else:
 // phones and tablets, the iPad and Windows apps, Sydney Harbour, the art checks, and wherever Unity can't start.
-import type { RaceOptions } from "./sim/race";
+import type { InputEvent, RaceOptions } from "./sim/race";
 
 export type Engine = "unity" | "three";
 
@@ -14,6 +14,8 @@ export const ENGINE_KEY = "tom-tom-engine";
 const FAILED_KEY = "tom-tom-unity-failed";
 /** What to sail as soon as the other player has loaded. */
 const LAUNCH_KEY = "tom-tom-launch";
+/** Set as one player hands over to the other, which is still the same visit. */
+const HANDED_KEY = "tom-tom-handed-over";
 
 export interface Surroundings {
   search: string;
@@ -24,6 +26,8 @@ export interface Surroundings {
   webgl2: boolean;
   /** Data Saver is on, or the connection is too slow for the bigger download. */
   spare: boolean;
+  /** Few cores or little memory, where Three.js starts on Low graphics. */
+  small: boolean;
 }
 
 /** Options only the Three.js player answers to: its art checks, benchmarks and tools. */
@@ -40,13 +44,17 @@ export function chooseEngine(at: Surroundings): Engine {
   if (!canChoose(at) || at.failed) return "three";
   if (THREE_ONLY.some(name => params.has(name) && params.get(name) !== "0")) return "three";
   if (at.saved === "three" || at.saved === "unity") return at.saved;
-  return at.spare ? "three" : "unity";
+  return at.spare || at.small ? "three" : "unity";
 }
 
 /** A race or sail handed from one player to the other, across the page load between them. */
 export interface Launch {
   engine: Engine;
-  options: Pick<RaceOptions, "startMode" | "course" | "freeWind" | "freeFrom">;
+  options: RaceOptions;
+  /** A race already under way: how the sailor has steered it so far, up to this tick. */
+  sailed?: { events: InputEvent[]; tick: number; practice: boolean };
+  /** One of the ladder's games was being played. They are short: back to the list of them. */
+  ladder?: boolean;
 }
 
 function read(store: () => Storage, key: string) {
@@ -78,11 +86,13 @@ export function surroundings(): Surroundings {
     // Browsers allow only so many at once.
     probe?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch { /* No WebGL at all. */ }
+  const { hardwareConcurrency: cores = 8, deviceMemory: gigabytes = 8 } = navigator as Navigator & { deviceMemory?: number };
   return {
     search: location.search, saved: read(local, ENGINE_KEY), failed: read(session, FAILED_KEY) === "1",
     launch: parseLaunch(read(session, LAUNCH_KEY)),
     coarse: matchMedia("(pointer: coarse)").matches, webgl2,
     spare: !!connection?.saveData || /2g|3g/.test(connection?.effectiveType ?? ""),
+    small: cores <= 4 || gigabytes <= 4,
   };
 }
 
@@ -90,7 +100,14 @@ export function surroundings(): Surroundings {
 export function takeLaunch(engine: Engine) {
   const launch = parseLaunch(read(session, LAUNCH_KEY));
   write(session, LAUNCH_KEY, null);
-  return launch?.engine === engine ? launch.options : null;
+  return launch?.engine === engine ? launch : null;
+}
+
+/** Whether this page took over from the other player, once, so that a visit is counted once. */
+export function handedOver() {
+  const handed = read(session, HANDED_KEY) === "1";
+  if (handed) write(session, HANDED_KEY, null);
+  return handed;
 }
 
 function reload() {
@@ -100,9 +117,10 @@ function reload() {
   else location.replace(url);
 }
 
-/** Loads the page again with the other player, to sail `options` there at once or else to open at the dock. */
-export function handOver(engine: Engine, options?: Launch["options"]) {
-  if (options && !write(session, LAUNCH_KEY, JSON.stringify({ engine, options }))) {
+/** Loads the page again with the other player, to sail `launch` there at once or else to open at the dock. */
+export function handOver(engine: Engine, launch?: Omit<Launch, "engine">) {
+  write(session, HANDED_KEY, "1");
+  if (launch && !write(session, LAUNCH_KEY, JSON.stringify({ engine, ...launch }))) {
     // Without storage, at least arrive in the right player.
     const url = new URL(location.href);
     url.searchParams.set("engine", engine);
@@ -112,19 +130,20 @@ export function handOver(engine: Engine, options?: Launch["options"]) {
   reload();
 }
 
-/** Unity can't be used on this visit: carries on in Three.js, with whatever was waiting to be sailed. */
-export function giveUpOnUnity(options?: Launch["options"]) {
+/** Unity can't be used on this visit, or isn't worth the wait: carries on in Three.js, with whatever was being sailed. */
+export function giveUpOnUnity(launch?: Omit<Launch, "engine">) {
   const noted = write(session, FAILED_KEY, "1");
-  if (options || noted) return handOver("three", options);
+  if (launch || noted) return handOver("three", launch);
   const url = new URL(location.href);
   url.searchParams.set("engine", "three");
   location.assign(url);
 }
 
 /** The choice in Settings. As with Graphics, it asks for a second press when a race would be lost. */
-export function bindEngineChoice(engine: Engine, docked: () => boolean, at = surroundings()) {
+export function bindEngineChoice(engine: Engine, docked: () => boolean) {
   const button = document.querySelector<HTMLButtonElement>("#engine-toggle")!;
-  button.hidden = !HAS_UNITY || !canChoose(at);
+  button.hidden = !HAS_UNITY || !canChoose(surroundings());
+  if (button.hidden) return () => {};
   const name = (which: Engine) => which === "unity" ? "New" : "Classic";
   const other: Engine = engine === "unity" ? "three" : "unity";
   let armed = false;

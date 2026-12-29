@@ -9,7 +9,8 @@ import { bindTouchHelm } from "../../src/touch-helm";
 import { sailingOptions } from "../../src/sailing-options";
 import { loadChart } from "../../src/harbour/load";
 import { startAnalytics } from "../../src/analytics";
-import { bindEngineChoice, giveUpOnUnity, handOver, takeLaunch, type Launch } from "../../src/engine";
+import { bindEngineChoice, giveUpOnUnity, handedOver, handOver, takeLaunch, type Launch } from "../../src/engine";
+import { AutoSharp } from "../../src/render/auto-sharp";
 import { Playback } from "../../src/replay/playback";
 import { brief } from "../../src/briefing";
 import { createConfetti } from "../../src/celebrate";
@@ -36,7 +37,7 @@ import { arrowTarget, createTargetArrow } from "../../src/render/target-arrow";
 import { createSailGuide } from "../../src/render/sail-guide";
 import type { BoatView } from "../../src/render/boat";
 import { BLUR_KEY, blurChoice, easeShutter, shutterTravel } from "../../src/render/motion-blur";
-import { QUALITY_KEY, ResolutionScaler, resolveSharp, SHARP_KEY } from "../../src/render/scaler";
+import { QUALITY_KEY, ResolutionScaler, resolveQuality, resolveSharp, SHARP_KEY } from "../../src/render/scaler";
 import { yawFor } from "../../src/render/frame";
 import { ROWING_LANES, rowingPose } from "../../src/sim/rowers";
 import { loadSeason, recordSeason, showTimeSheet } from "../../src/timesheet";
@@ -56,7 +57,7 @@ import { budgetRatio, startPlayer } from "./player";
 import player from "virtual:unity-player";
 import "./loading.css";
 
-startAnalytics();
+if (!handedOver()) startAnalytics();
 const params = new URLSearchParams(location.search);
 function saved(key: string) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -64,8 +65,8 @@ function saved(key: string) {
 function save(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* This session only. */ }
 }
-/** Low graphics, chosen in either player, is Fast in this one. */
-const quality: Quality = (params.get("quality") ?? saved(QUALITY_KEY)) === "low" ? "low" : "high";
+/** Low graphics, chosen in either player or picked for a small computer, is Fast in this one. */
+const quality: Quality = resolveQuality(location.search, saved(QUALITY_KEY), false, navigator.hardwareConcurrency);
 const PRESET_KEY = "tom-tom-unity-graphics";
 const presets = ["balanced", "reference", "fast"];
 let preset = Math.max(0, presets.indexOf(params.get("preset") ?? (quality === "low" ? "fast" : saved(PRESET_KEY) ?? "balanced")));
@@ -170,7 +171,7 @@ const sailing = sailingOptions(assistance => {
     pending.push({ type: "assist", assistance, tick: race.tick });
   }
 }, // Unity draws the river only. The Three.js player sails the rest of the harbour.
-  (freeWind, freeFrom) => handOver("three", { startMode: "learn", freeWind, freeFrom }), loadChart);
+  (freeWind, freeFrom) => handOver("three", { options: { startMode: "learn", freeWind, freeFrom } }), loadChart);
 
 // Keep scores and ghosts separate for each route and the pre-wash game. The sprint's moved to -31 with its own finish
 // line; each number of laps and the long river course keep their own.
@@ -515,8 +516,11 @@ blurButton.addEventListener("click", () => {
 
 // The picture is drawn at the size this computer keeps up with, and enlarged by the page. Sharp draws every pixel.
 const sharpButton = document.querySelector<HTMLButtonElement>("#sharp-toggle")!;
-let sharp = resolveSharp(location.search, saved(SHARP_KEY), true) ?? false;
-const fixed = params.has("fixedDpr");
+const fixed = params.has("fixedDpr"), chosenSharp = resolveSharp(location.search, saved(SHARP_KEY), true);
+/** Picks the picture until the sailor does, by trying a Sharp one and seeing whether frames still come on time. */
+const AUTO_SHARP_KEY = "tom-tom-unity-sharp-auto";
+let autoSharp = chosenSharp === null && !fixed && quality === "high" ? new AutoSharp(saved(AUTO_SHARP_KEY), false) : null;
+let sharp = chosenSharp ?? autoSharp?.sharp ?? false;
 const scaler = new ResolutionScaler({ quality, devicePixelRatio: window.devicePixelRatio, enabled: !fixed });
 let resize = (_ratio: number) => {};
 function fitPicture() {
@@ -531,16 +535,29 @@ function labelSharp() {
     : "Keeps sailing smooth. Sharp draws every pixel, for faster computers";
 }
 labelSharp();
+/** After a pause or a change to what is drawn, the next few frames say nothing about how the graphics card is coping. */
+function resetPacing() {
+  scaler.resetWindow();
+  autoSharp?.resetWindow();
+}
+function turnSharp(on: boolean) {
+  sharp = on;
+  labelSharp();
+  resetPacing();
+  fitPicture();
+}
 sharpButton.hidden = false;
 sharpButton.addEventListener("click", () => {
-  sharp = !sharp;
+  autoSharp = null;
+  turnSharp(!sharp);
   save(SHARP_KEY, sharp ? "1" : "0");
-  labelSharp();
-  scaler.resetWindow();
+  showPaused();
+});
+// A new size clears the picture, which a paused race would not otherwise draw again.
+window.addEventListener("resize", () => {
   fitPicture();
   showPaused();
 });
-window.addEventListener("resize", () => fitPicture());
 
 const environment = loadEnvironment().then(data => {
   packet.setLand((x, z) => data.ground(x, z) > -.3);
@@ -551,6 +568,9 @@ function update(f: Float32Array) {
   const now = (window as Window & { __raceTime?: number }).__raceTime ?? performance.now();
   const dt = previous >= 0 ? Math.max(0, Math.min((now - previous) / 1000, .25)) : 0;
   previous = now;
+  unasked = 0;
+  const paused = optionsPanel.open || ladder.menu || ladder.run?.stars != null;
+  sound.soften(paused && !docked, couch.isOpen);
   if (!ready || couch.isOpen) return 0;
   const aspect = canvas.clientWidth / Math.max(1,canvas.clientHeight);
   if (!aspect) return 0;
@@ -558,22 +578,27 @@ function update(f: Float32Array) {
     chase.camera.aspect = aspect;
     chase.camera.updateProjectionMatrix();
   }
-  const paused = optionsPanel.open || ladder.menu || ladder.run?.stars != null;
   if (optionsPanel.open && blurButton.disabled !== reducedMotion.matches) labelBlur();
-  sound.soften(paused && !docked, couch.isOpen);
   const preview = docked || boatyard.open;
   if (preview && (!frames || hudClock === Infinity)) {
     syncHud(race, best, { savedRaces: clubSeries.results.length, practice });
     hudClock = 0;
   }
   if (paused && !preview) {
-    scaler.resetWindow();
+    resetPacing();
     if (hudClock === Infinity) {
       syncHud(displayedRace(), best, { savedRaces: clubSeries.results.length, challenge: ladder.run, practice });
       hudClock = 0;
     }
     if (!redraw) return 0;
-  } else if (!preview && !sharp && scaler.sample(dt * 1000) !== null) fitPicture();
+  } else if (!preview) {
+    if (!sharp && scaler.sample(dt * 1000) !== null) fitPicture();
+    const picked = autoSharp?.sample(dt * 1000, scaler.frameMs, scaler.pixelRatio < scaler.maxRatio, null) ?? null;
+    if (picked !== null) {
+      turnSharp(picked);
+      save(AUTO_SHARP_KEY, picked ? "1" : "0");
+    }
+  }
   const still = paused && !preview;
   redraw = false;
   if (!still) elapsed += dt;
@@ -827,7 +852,7 @@ const game = {
   replay: (events: InputEvent[], options: RaceOptions) => restart(events, options),
   frames: () => frames, environment: () => ({ ready: ready && frames > 0 }),
   liveries: () => ({ rivals: displayedRace().rivals.map(b => ({ name:b.entry?.fleet?.name, ready: rendered.boats >= displayedRace().rivals.length + 1 })) }),
-  renderInfo: () => ({ ...rendered }), recorded: () => [...recorded], audio: sound.status,
+  renderInfo: () => ({ ...rendered }), recorded: () => [...recorded], audio: sound.status, captureAudio: sound.capture,
   unity: () => ({ preset: presets[preset], ...rendered, version: "6000.3.31f1" }),
 };
 Object.assign(window, {
@@ -840,22 +865,36 @@ Object.assign(window, {
 });
 
 // The menu is up and works while the player is fetched behind it. A race started before then waits on its first tick.
-/** The race the sailor has asked for, to pass on if Unity can't sail it. */
-const wanted = (): Launch["options"] | undefined => docked || ladder.run ? undefined :
-  { startMode: race.startMode, course: raceOptions.course, freeWind: raceOptions.freeWind, freeFrom: raceOptions.freeFrom };
+/** What the sailor is in the middle of, to pass on if Unity can't carry on with it. */
+function underWay(): Omit<Launch, "engine"> | undefined {
+  if (docked) return undefined;
+  if (ladder.run) return { options: {}, ladder: true };
+  return { options: raceOptions, sailed: race.tick && !replaying ? { events: recorded, tick: race.tick, practice } : undefined };
+}
 const rigging = document.getElementById("rigging")!, riggingText = rigging.querySelector("p")!;
 const classic = rigging.querySelector("button")!;
 let loaded = 0, broken = false, waited = 0;
-classic.addEventListener("click", () => handOver("three", wanted()));
-function waitForPlayer(now: number) {
+/** Page frames since Unity last asked for the race. It asks at every one, even in a pause, unless it has stopped for good. */
+let unasked = 0;
+const MOST_UNASKED = 300;
+classic.addEventListener("click", () => giveUpOnUnity(underWay()));
+function tend(now: number) {
+  if (frames && ++unasked > MOST_UNASKED && !broken) {
+    console.error("Unity has stopped");
+    broken = true;
+  }
+  // Leave an open menu or the two-player game alone. The other player takes over once the sailor is back at the dock.
+  if (broken && !couch.isOpen && (!docked || !document.querySelector("dialog[open]"))) return giveUpOnUnity(underWay());
+  requestAnimationFrame(tend);
   if (frames) {
+    if (rigged) return;
+    rigged = true;
     rigging.hidden = true;
     setTimeout(() => still.remove(), 600);
     document.body.classList.remove("rigging");
     return;
   }
-  // Leave an open menu or the two-player game alone. The other player takes over once the sailor is back at the dock.
-  if (broken && !couch.isOpen && (!docked || !document.querySelector("dialog[open]"))) return giveUpOnUnity(wanted());
+  sound.soften(false, couch.isOpen);
   const waiting = !docked && !ladder.menu || boatyard.open;
   if (!waiting) waited = now;
   rigging.hidden = !waiting;
@@ -866,18 +905,18 @@ function waitForPlayer(now: number) {
     syncHud(displayedRace(), best, { savedRaces: clubSeries.results.length, challenge: ladder.run, practice });
     hudClock = 0;
   }
-  requestAnimationFrame(waitForPlayer);
 }
+let rigged = false;
 const still = new Image();
 still.id = "river-still";
 still.alt = "";
 still.src = new URL(player.still[timeOfDay], document.baseURI).href;
 canvas.after(still);
 document.body.classList.add("rigging");
-requestAnimationFrame(waitForPlayer);
+requestAnimationFrame(tend);
 
 const launch = takeLaunch("unity");
-if (launch) restart(undefined, launch);
+if (launch) restart(undefined, launch.options);
 
 startPlayer(canvas, {
   progress: share => { loaded = share; },
@@ -892,4 +931,4 @@ startPlayer(canvas, {
   broken = true;
 });
 // A lost graphics card takes the Unity player with it. Three.js can start again on what is left.
-canvas.addEventListener("webglcontextlost", () => giveUpOnUnity(wanted()));
+canvas.addEventListener("webglcontextlost", () => { broken = true; });

@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // How soon the site's menu works and its river is drawn, and how long the page stops for while the player starts.
-// node tools/unity/start.mjs [megabits a second, or 0 for as fast as it comes] [visits]
+// node tools/unity/start.mjs [megabits a second, or 0 for as fast as it comes] [visits] [three or unity]
+// macOS keeps the graphics programs a browser has compiled, whatever its profile, so only the first run is a first visit.
+// To see one again, set CHROME to a copy of the browser with another bundle identifier.
 import { chromium } from "@playwright/test";
 import { preview } from "vite";
 import { resolve } from "node:path";
 
 process.env.TOMTOM_UNITY = "1";
-const [speed = 0, visits = 3] = process.argv.slice(2).map(Number);
+const [speed = 0, visits = 3] = process.argv.slice(2, 4).map(Number), only = process.argv[4];
 const server = await preview({ build: { outDir: resolve(".artifacts/unity-port/site") }, preview: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
-const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+const browser = await chromium.launch({ ...process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" }, args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
 try {
-  for (const engine of ["three", "unity"]) for (let visit = 0; visit < visits; visit++) {
+  for (const engine of only ? [only] : ["three", "unity"]) for (let visit = 0; visit < visits; visit++) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage(), session = await context.newCDPSession(page);
     if (speed) {

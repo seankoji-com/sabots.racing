@@ -1,4 +1,5 @@
 // The website: Unity draws the river, fetched behind a menu that works at once, and Three.js stands in for it.
+import { readFileSync } from "node:fs";
 import { devices, expect, test, type Page, type Route } from "@playwright/test";
 
 declare global {
@@ -10,6 +11,20 @@ const unity = (page: Page) => page.evaluate(() => "unity" in window.__tomtom);
 const sailing = (page: Page, frames = 5) =>
   page.waitForFunction(count => window.__tomtom?.frames() > count && window.__tomtom.environment().ready, frames, { timeout: 60_000 });
 const tick = (page: Page) => page.evaluate(() => window.__tomtom.state().tick);
+/** How loud the game is just now, from the sound it sends to the speakers. */
+const loudness = (page: Page) => page.evaluate(async () => {
+  const { stream, release } = window.__tomtom.captureAudio(), context = new AudioContext();
+  try {
+    const meter = context.createAnalyser(), samples = new Float32Array(meter.fftSize = 16384);
+    context.createMediaStreamSource(stream).connect(meter);
+    await new Promise(done => setTimeout(done, 600));
+    meter.getFloatTimeDomainData(samples);
+    return Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+  } finally {
+    release();
+    await context.close();
+  }
+});
 const aboard = (page: Page) => page.evaluate(() => window.__tomtom.state().boat.playerName);
 
 /** Keeps the scenery from arriving until told, as a slow connection would. */
@@ -74,6 +89,71 @@ test("the classic river can be sailed at once instead of waiting", async ({ page
   expect(await unity(page)).toBe(false);
   await expect(page.locator("#dock")).toBeHidden();
   await expect.poll(() => tick(page)).toBeGreaterThan(20);
+  // Having asked for it, the sailor isn't sent back to wait again.
+  await page.keyboard.press("Escape");
+  await page.locator("#home").click();
+  await expect(page.locator("#dock")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await unity(page)).toBe(false);
+});
+
+for (const fault of ["a graphics reset", "Unity stopping"]) {
+  test(fault + " in the middle of a race carries it over just as it was", async ({ page }) => {
+    await page.goto("/?timeScale=4");
+    await sailing(page);
+    await page.locator("#sail").click();
+    await page.locator("#brief-start").click();
+    await page.keyboard.down("ArrowLeft");
+    await expect.poll(() => tick(page)).toBeGreaterThan(200);
+    await page.keyboard.up("ArrowLeft");
+    await expect.poll(() => tick(page)).toBeGreaterThan(900);
+    const before = await page.evaluate(fault => {
+      if (fault === "Unity stopping") window.tomTomUpdate = () => 0;
+      else document.querySelector<HTMLCanvasElement>("#scene")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext();
+      const { tick, boat: { x, z, heading } } = window.__tomtom.state();
+      return { tick, x, z, heading };
+    }, fault);
+    await page.waitForFunction(() => window.__tomtom && !("unity" in window.__tomtom), null, { timeout: 30_000 });
+    await expect(page.locator("#options-title")).toHaveText("The picture had to restart. Sail on?");
+    const after = await page.evaluate(() => {
+      const { tick, boat: { x, z, heading } } = window.__tomtom.state();
+      return { tick, x, z, heading };
+    });
+    // A frame or two may have been sailed as it failed.
+    expect(after.tick - before.tick).toBeGreaterThanOrEqual(0);
+    expect(after.tick - before.tick).toBeLessThan(40);
+    expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeLessThan(2);
+    expect(Math.abs(after.heading - before.heading)).toBeLessThan(15);
+    await page.locator("#resume").click();
+    await expect.poll(() => tick(page)).toBeGreaterThan(after.tick + 30);
+  });
+}
+
+test("a finished race carried over keeps its result, and isn't counted twice", async ({ page }) => {
+  const events = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8"));
+  await page.addInitScript(events => sessionStorage.setItem("tom-tom-launch", JSON.stringify(
+    { engine: "three", options: { startMode: "learn" }, sailed: { events, tick: 40_000, practice: false } })), events);
+  await page.goto("/");
+  await sailing(page);
+  await expect(page.locator("#result")).toBeVisible();
+  expect(await page.evaluate(() => window.__tomtom.state().boat.finishTime)).toBeCloseTo(337.800981, 5);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => /best|ghost|season/.test(key)))).toEqual([]);
+});
+
+test("losing the graphics card doesn't end a two-player game, and the river isn't heard over it", async ({ page }) => {
+  await page.goto("/");
+  await sailing(page);
+  await page.getByRole("button", { name: "Turn on sound" }).click();
+  await expect.poll(() => loudness(page)).toBeGreaterThan(.0005);
+  await page.locator("#couch-open").click();
+  await expect(page.locator("#couch-title")).toBeVisible();
+  await expect.poll(() => loudness(page)).toBeLessThan(.00002);
+  await page.evaluate(() => document.querySelector<HTMLCanvasElement>("#scene")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext());
+  await page.waitForTimeout(800);
+  await expect(page.locator("#couch-title")).toBeVisible();
+  expect(await unity(page)).toBe(true);
+  await page.getByRole("button", { name: "Back to dock" }).click();
+  await page.waitForFunction(() => window.__tomtom && !("unity" in window.__tomtom), null, { timeout: 30_000 });
 });
 
 test("a player that can't be fetched leaves the sailor racing in the classic river, and says so to nobody", async ({ page }) => {
@@ -138,11 +218,12 @@ test("a race in Unity pauses and carries on", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("a tablet and a saver of data are never sent the Unity player", async ({ browser, baseURL }) => {
-  for (const kind of ["tablet", "saver"]) {
+test("a tablet, a small computer and a saver of data are never sent the Unity player", async ({ browser, baseURL }) => {
+  for (const kind of ["tablet", "small", "saver"]) {
     const context = await browser.newContext(kind === "tablet" ? { ...devices["iPad (gen 7)"], baseURL } : { baseURL });
     const page = await context.newPage(), fetched: string[] = [];
     page.on("request", request => { if (request.url().includes("/assets/unity/")) fetched.push(request.url()); });
+    if (kind === "small") await page.addInitScript(() => Object.defineProperty(navigator, "hardwareConcurrency", { value: 4 }));
     if (kind === "saver") await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true, effectiveType: "4g" } }));
     await page.goto("/");
     await sailing(page);
