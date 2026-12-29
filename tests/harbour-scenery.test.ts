@@ -43,7 +43,7 @@ test("plants the outer river trees on the harbour bank and restores the Lane Cov
   const meshes = trees.children.filter((m): m is InstancedMesh => m instanceof InstancedMesh);
   const placement = () => meshes.map(m => m.instanceMatrix.array.slice());
   const original = placement();
-  const match = treeFootings(trees, terrain);
+  const match = finish(treeFootings(trees, terrain));
   match(true);
   let shifted = 0, stowed = 0;
   for (const [n, mesh] of meshes.entries()) {

@@ -13,7 +13,7 @@ import { lapCourse, atClub, lineCentre, markPoint, RIVER_COURSE, SPRINT, steadyW
 import { clamp, type Point } from "../../sim/math";
 import type { RaceState } from "../../sim/race";
 import type { Quality } from "../frame";
-import { createHouses } from "../environment/houses";
+import { buildHouses } from "../environment/houses";
 import { groundOrigin } from "../environment/surface";
 import { mooredFleet, type Yachts } from "../environment/yachts";
 import type { ShoreMask, WaterView } from "../water";
@@ -54,7 +54,7 @@ export function mooredOff(club: Club, berths: Berths) {
 /** The river's outer trees are also visible when you sail beyond Greenwich.
  * Follow the blended bank there, then restore the original river on returning
  * to a Lane Cove race. Keep the same root depth below each surface. */
-export function treeFootings(trees: Group, ground: Ground, houses?: Object3D) {
+export function* treeFootings(trees: Group, ground: Ground, houses?: Object3D) {
   const river = ground.river!;
   type Root = { index: number; original: number; adjusted: number };
   const changed: { matrix: InstancedMesh["instanceMatrix"]; heights: Root[] }[] = [];
@@ -63,6 +63,7 @@ export function treeFootings(trees: Group, ground: Ground, houses?: Object3D) {
     const matrix = part.instanceMatrix;
     const heights = [];
     for (let i = 0; i < part.count; i++) {
+      if (i % 384 === 0) yield;
       const k = 16 * i, x = matrix.array[k + 12], z = -matrix.array[k + 14];
       if (x * x + z * z < 880 ** 2) continue;
       const original = matrix.array[k + 13];
@@ -223,6 +224,17 @@ export class HarbourView {
     const mask = yield* buildMask(this.chart, at, from, lighting.direction, from === this.wind ? this.mask : undefined);
     const buildings = yield* this.build(at);
     const places = yield* this.places.prepare(at);
+    // A late river survey can arrive during a sail. Prepare its additions
+    // off scene so returning to a race can still cancel the whole job.
+    let river;
+    if (assets && !this.installed) {
+      const align = yield* treeFootings(assets.trees, this.ground, environment.group.getObjectByName("houses"));
+      const houses = yield* buildHouses(assets.data, this.quality, lighting, !!assets.facades, assets.facades,
+        (x, z) => this.ground.height(x, z), { reserved: builtSite });
+      yield;
+      river = { align, houses, detail: riverDetail(environment.group) };
+      yield;
+    }
     // Swap the complete neighbourhood at once. Only instance buffers
     // belong to a neighbourhood. The models and atlases are shared.
     if (this.land) {
@@ -240,12 +252,11 @@ export class HarbourView {
       this.land.renderOrder = .5;
       this.group.add(this.land);
     }
-    if (assets && !this.installed) {
-      this.alignTrees = treeFootings(assets.trees, this.ground, environment.group.getObjectByName("houses"));
+    if (river) {
+      this.alignTrees = river.align;
       this.alignTrees(true);
-      this.riverDetail = riverDetail(environment.group);
-      this.group.add(createHouses(assets.data, this.quality, lighting, !!assets.facades, assets.facades,
-        (x, z) => this.ground.height(x, z), { reserved: builtSite }));
+      this.riverDetail = river.detail;
+      this.group.add(river.houses);
     }
     this.installed = assets;
     if (this.buildings) {

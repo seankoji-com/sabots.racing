@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { BufferGeometry, Float32BufferAttribute, Frustum, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3 } from "three";
 import { clubById } from "../src/harbour/clubs";
@@ -7,7 +8,9 @@ import { unit } from "../src/sim/math";
 import { TICK } from "../src/sim/race";
 import { CROSSINGS, footing, HARBOUR, LIGHTS, SPIT } from "../src/harbour/crossings";
 import { ChaseCamera } from "../src/render/camera";
+import { parseEnvironment } from "../src/render/environment/data";
 import { lightingFor } from "../src/render/environment/sun";
+import { createTrees } from "../src/render/environment/trees";
 import { HarbourView } from "../src/render/harbour";
 import { openingLeaf } from "../src/render/harbour/bridges";
 import { buildMask, buildTerrain, Ground, riverBank } from "../src/render/harbour/terrain";
@@ -104,6 +107,54 @@ test("moving the shore mask reuses only texels identical to tracing from scratch
     expect(Buffer.compare(moved.data, make(x, z).data)).toBe(0);
   }
   expect(Buffer.compare(first.data, copy)).toBe(0);
+});
+
+test("late river houses build across frames without changing the visible bank if the sailor leaves", () => {
+  const { state } = outing();
+  const world = {
+    scene: new Scene(), lighting: lightingFor("afternoon"), environment: { group: new Group() },
+    setHarbour() {},
+  } as unknown as World;
+  const water = { setShore() {}, invalidateReflectCache() {}, heightAt: () => 0 } as unknown as WaterView;
+  const camera = new PerspectiveCamera(58, 16 / 9, .05, 5500);
+  const view = new HarbourView(chart, world, water, "low");
+  view.launch(state, 30);
+  const sail = () => view.update(state.voyage, CLUB, 1, camera);
+  sail();
+  const land = view.group.getObjectByName("harbour-terrain") as Mesh, original = land.geometry;
+  const data = parseEnvironment(JSON.parse(readFileSync("public/environment/lane-cove.json", "utf8")),
+    Uint8Array.from(readFileSync("public/environment/lane-cove.bin")).buffer);
+  const trees = createTrees(data, "low", true);
+  const placement = () => trees.children.filter((m): m is InstancedMesh => m instanceof InstancedMesh)
+    .map(m => m.instanceMatrix.array.slice());
+  const initial = placement();
+  world.environment.group.add(trees);
+  world.environment.assets = { data, trees, treeWind: new Vector3() };
+  const houses = () => view.group.children.filter(c => c.name === "outer-houses").length;
+  // Reading the house dimensions means we have reached that part of the rebuild.
+  const dimensions = vi.spyOn(data.buildings, "getUint8");
+  let now = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now += 2);
+  try {
+    for (let i = 0; i < 1000 && !dimensions.mock.calls.length; i++) sail();
+    const partial = dimensions.mock.calls.length;
+    expect(partial).toBeGreaterThan(0);
+    expect(houses()).toBe(0);
+    expect(land.geometry === original).toBe(true);
+    expect(placement()).toEqual(initial);
+    view.update(undefined, CLUB, 2, camera);
+    expect(placement()).toEqual(initial);
+    dimensions.mockClear();
+    for (let i = 0; i < 1000 && !houses(); i++) sail();
+    expect(houses()).toBe(1);
+    expect(dimensions.mock.calls.length).toBeGreaterThan(partial);
+    expect(land.geometry === original).toBe(false);
+    view.update(undefined, CLUB, 3, camera);
+    expect(placement()).toEqual(initial);
+  } finally {
+    clock.mockRestore();
+    dimensions.mockRestore();
+  }
 });
 
 test("river strips draw contiguous banks, including the last triangle, and reset for a race", () => {

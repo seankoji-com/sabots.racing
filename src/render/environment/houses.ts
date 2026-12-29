@@ -331,9 +331,18 @@ export function houseBase(ground: (x: number, z: number) => number, x: number, z
   return floor - .8;
 }
 
-/** In the harbour, fill the gap between the river and the procedural streets
- * with the rest of the surveyed houses, except at modelled waterfronts. */
 export function createHouses(data: EnvironmentData, quality: Quality, lighting: Lighting, study = false,
+  facades?: Texture, ground = data.ground) {
+  const houses = buildHouses(data, quality, lighting, study, facades, ground);
+  let step = houses.next();
+  while (!step.done) step = houses.next();
+  return step.value;
+}
+
+/** In the harbour, fill the gap between the river and the procedural streets
+ * with the rest of the surveyed houses, except at modelled waterfronts.
+ * The river survey can finish loading after the sailor has already left. */
+export function* buildHouses(data: EnvironmentData, quality: Quality, lighting: Lighting, study = false,
   facades?: Texture, ground = data.ground, outer?: { reserved(x: number, z: number): boolean }) {
   const group = new Group();
   group.name = outer ? "outer-houses" : "houses";
@@ -343,6 +352,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
   const limit = quality === "high" ? (study ? 1050 : 1700) : 950;
   const chosen: number[] = [];
   for (let k = 0; k < count; k++) {
+    if (outer && k % 512 === 0) yield;
     const x = view.getInt16(k * stride, true) * 0.1;
     const z = view.getInt16(k * stride + 2, true) * 0.1;
     const range = Math.hypot(x, z);
@@ -370,7 +380,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
   const turn = new Quaternion();
   const up = new Vector3(0, 1, 0);
   const colour = new Color();
-  sectors.forEach((sector, sIdx) => {
+  for (const [sIdx, sector] of sectors.entries()) {
     const trim = new MeshBuilder();
     const count = sector.length + sector.filter(winged).length;
     const walls = new InstancedMesh(wallGeom, wallMat, count);
@@ -378,7 +388,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
     let wing = sector.length;
     walls.name = sIdx === 0 ? "house-walls" : `house-walls-${sIdx}`;
     roofs.name = sIdx === 0 ? "house-roofs" : `house-roofs-${sIdx}`;
-    sector.forEach((k, index) => {
+    const place = (k: number, index: number) => {
       const o = k * stride;
       const x = view.getInt16(o, true) * 0.1;
       const z = view.getInt16(o + 2, true) * 0.1;
@@ -504,8 +514,13 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
           }
         }
       }
-    });
+    };
+    for (let i = 0; i < sector.length; i++) {
+      if (outer && i % 64 === 0) yield;
+      place(sector[i], i);
+    }
     for (const mesh of [walls, roofs]) {
+      if (outer) yield;
       mesh.instanceMatrix.needsUpdate = true;
       mesh.matrixAutoUpdate = false;
       if (outer || sectors.length > 1) {
@@ -525,7 +540,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
       trimMesh.matrixAutoUpdate = false;
       trimContainer.add(trimMesh);
     }
-  });
+  }
   if (trimContainer.children.length) group.add(trimContainer);
   group.userData = { houses: chosen.length };
   return group;
