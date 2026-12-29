@@ -868,8 +868,10 @@ Object.assign(window, {
 /** What the sailor is in the middle of, to pass on if Unity can't carry on with it. */
 function underWay(): Omit<Launch, "engine"> | undefined {
   if (docked) return undefined;
-  if (ladder.run) return { options: {}, ladder: true };
-  return { options: raceOptions, sailed: race.tick && !replaying ? { events: recorded, tick: race.tick, practice } : undefined };
+  const sailed = race.tick && !replaying ? { events: recorded, tick: race.tick, practice } : undefined;
+  // One of the ladder's games may have been opened from a race, which waits behind it.
+  if (ladder.run) return { options: sailed ? raceOptions : {}, sailed, ladder: true };
+  return { options: raceOptions, sailed };
 }
 const rigging = document.getElementById("rigging")!, riggingText = rigging.querySelector("p")!;
 const classic = rigging.querySelector("button")!;

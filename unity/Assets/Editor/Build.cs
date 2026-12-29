@@ -99,7 +99,8 @@ namespace TomTom
             PlayerSettings.WebGL.decompressionFallback = false;
             PlayerSettings.SplashScreen.showUnityLogo = false;
             PlayerSettings.WebGL.dataCaching = false;
-            PlayerSettings.runInBackground = false;
+            // The race goes on while another window beside the browser has the keyboard. In a hidden tab the browser stops it.
+            PlayerSettings.runInBackground = true;
             PlayerSettings.colorSpace = ColorSpace.Gamma;
             var location = Path.GetFullPath("../.artifacts/unity-port/" + name);
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions

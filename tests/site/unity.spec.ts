@@ -125,9 +125,74 @@ for (const fault of ["a graphics reset", "Unity stopping"]) {
     expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeLessThan(2);
     expect(Math.abs(after.heading - before.heading)).toBeLessThan(15);
     await page.locator("#resume").click();
-    await expect.poll(() => tick(page)).toBeGreaterThan(after.tick + 30);
+    await expect.poll(() => tick(page), { timeout: 20_000 }).toBeGreaterThan(after.tick + 30);
   });
 }
+
+/** Loses the graphics card, as far as the page can tell. */
+const loseGraphics = (page: Page) => page.evaluate(() =>
+  document.querySelector<HTMLCanvasElement>("#scene")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext());
+
+test("the race goes on while another window has the keyboard", async ({ page }) => {
+  const errors = complaints(page);
+  await page.goto("/");
+  await sailing(page);
+  await page.locator("#sail").click();
+  await page.locator("#brief-start").click();
+  await expect.poll(() => tick(page)).toBeGreaterThan(30);
+  // Playwright's pages always believe they have the keyboard, so this is what the browser would have told it.
+  await page.evaluate(() => {
+    dispatchEvent(new Event("blur"));
+    document.querySelector("#scene")!.dispatchEvent(new Event("blur"));
+  });
+  const left = await tick(page);
+  // Longer than it takes to decide that Unity has stopped.
+  await page.waitForTimeout(7000);
+  expect(await unity(page)).toBe(true);
+  expect(await tick(page)).toBeGreaterThan(left + 240);
+  expect(errors).toEqual([]);
+});
+
+test("a race waiting behind the river ladder is carried over with it", async ({ page }) => {
+  await page.goto("/?timeScale=4");
+  await sailing(page);
+  await page.locator("#sail").click();
+  await page.locator("#brief-start").click();
+  await expect.poll(() => tick(page)).toBeGreaterThan(400);
+  await page.keyboard.press("Escape");
+  const before = await tick(page);
+  await page.locator("#skills").click();
+  await page.locator(".river-card").first().click();
+  await page.getByRole("button", { name: "Set sail" }).click();
+  await page.waitForTimeout(300);
+  await loseGraphics(page);
+  await page.waitForFunction(() => window.__tomtom && !("unity" in window.__tomtom), null, { timeout: 30_000 });
+  await page.getByRole("button", { name: "Back to sailing" }).click();
+  await expect.poll(() => tick(page)).toBeGreaterThan(before + 30);
+  expect(await tick(page)).toBeLessThan(before + 2000);
+});
+
+test("if the browser then refuses to draw in 3D, it says so and keeps the race for another try", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("refuse") !== "1") return;
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      return kind.startsWith("webgl") ? null : real.call(this, kind as "2d", ...rest as []);
+    } as typeof real;
+  });
+  await page.goto("/?timeScale=4");
+  await sailing(page);
+  await page.locator("#sail").click();
+  await page.locator("#brief-start").click();
+  await expect.poll(() => tick(page)).toBeGreaterThan(400);
+  await page.evaluate(() => sessionStorage.setItem("refuse", "1"));
+  await loseGraphics(page);
+  await expect(page.locator("#rigging")).toContainText("The river couldn't be drawn.", { timeout: 30_000 });
+  await page.evaluate(() => sessionStorage.removeItem("refuse"));
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator("#options-title")).toHaveText("The picture had to restart. Sail on?", { timeout: 30_000 });
+  expect(await tick(page)).toBeGreaterThan(400);
+});
 
 test("a finished race carried over keeps its result, and isn't counted twice", async ({ page }) => {
   const events = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8"));

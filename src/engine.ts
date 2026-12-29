@@ -53,7 +53,7 @@ export interface Launch {
   options: RaceOptions;
   /** A race already under way: how the sailor has steered it so far, up to this tick. */
   sailed?: { events: InputEvent[]; tick: number; practice: boolean };
-  /** One of the ladder's games was being played. They are short: back to the list of them. */
+  /** One of the ladder's games was being played, perhaps over a race. They are short: back to the list of them. */
   ladder?: boolean;
 }
 

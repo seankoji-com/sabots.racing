@@ -159,8 +159,8 @@ export function sprintCourse(laps: number = DEFAULT_SPRINT_LAPS): Course {
   if (!course) sprints.set(laps, course = { ...SPRINT, id: `sprint-${laps}`, laps });
   return course;
 }
-/** True for the sprint, however many laps. */
-export const isSprint = (course: Course) => course.marks === SPRINT.marks;
+/** True for the sprint, however many laps. Goes by name, as a race carried between pages is a copy. */
+export const isSprint = (course: Course) => /^sprint(-\d+)?$/.test(course.id ?? "");
 /**
  * The storage key for something saved per course (a best time, a ghost): the one-lap sprint and the club course
  * keep the keys they always had, and every other course its own, named after it.

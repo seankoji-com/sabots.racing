@@ -1761,20 +1761,20 @@ if (launch?.options.freeFrom !== undefined) {
     outing.close();
     restart(undefined, launch.options);
   }, () => {});
-} else if (launch?.ladder) document.getElementById("ladder-open")!.click();
-else if (launch) {
+} else if (launch && (launch.sailed || !launch.ladder)) {
   restart(undefined, launch.options);
   if (launch.sailed) {
     raceOptions = launch.options;
     practice = launch.sailed.practice;
     recorded = launch.sailed.events;
     sailOnFrom(launch.sailed.tick);
-    if (!race.boat.finished) {
+    if (!race.boat.finished && !launch.ladder) {
       pause();
       document.querySelector("#options-title")!.textContent = "The picture had to restart. Sail on?";
     }
   }
 }
+if (launch?.ladder) document.getElementById("ladder-open")!.click();
 
 // Last, so that if anything in the set-up or the first frame fails, the iPad app's loading screen stays up to say so.
 requestAnimationFrame((now) => { frame(now); endLoading(); });

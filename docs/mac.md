@@ -37,7 +37,7 @@ These steps need the repository owner.
 4. **Answer the privacy questions.** Data Not Collected: the app has no analytics, accounts or adverts. The website's page counts don't run in it.
 5. **Submit for review** once the build appears.
 
-The upload step has not been run yet. The app has been checked in the web view macOS gives it, inside the sandbox, but not yet installed from TestFlight.
+The upload step has not been run yet. The app has been checked in the web view macOS gives it, inside the sandbox, but not yet installed from TestFlight. Game controllers have not been tried in it, so the listing does not promise them. They may need the USB and Bluetooth entitlements.
 
 ## Listing text
 
@@ -57,7 +57,7 @@ The upload step has not been run yet. The app has been checked in the web view m
 > • 20 club boats to choose from
 > • Six short games that teach steering, trim and wind
 > • Free sail from Lane Cove, under the Harbour Bridge and out to the Heads
-> • Two players on one Mac, with the keyboard or game controllers
+> • Two players on one Mac, sharing the keyboard
 > • Race your own ghost, watch replays and see your track on a map
 > • A coach who tells you what to try next
 >
