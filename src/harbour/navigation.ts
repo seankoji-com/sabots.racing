@@ -74,12 +74,12 @@ function paths(chart: HarbourChart) {
 
 interface Frame extends Point { span: number }
 const mainHarbour: Frame = { x: 5375, z: -180, span: 15900 };
-/** The main harbour with a club and the Heads in it, whatever the shape of the canvas. There is room for the club's name. */
+/** The main harbour with a club and the Heads in it, whatever the shape of the canvas. There is room for the club's name above it and the map credit below. */
 export function harbourFrom(club: Club, chart: HarbourChart, w: number, h: number): Frame {
   if (club === HOME) return { ...mainHarbour };
   const { x, z } = club.launch, [, sz, , nz] = chart.data.heads;
   const east = mainHarbour.x + mainHarbour.span / 2, west = Math.min(mainHarbour.x - mainHarbour.span / 2, x - 1300);
-  const north = Math.max(z, nz), south = Math.min(z, sz), above = 32, below = 14;
+  const north = Math.max(z, nz), south = Math.min(z, sz), above = 32, below = 26;
   const metres = Math.max((east - west) / w, (north - south) / Math.max(1, h - above - below));
   return { x: (east + west) / 2, z: clamp(mainHarbour.z, north + (above - h / 2) * metres, south + (h / 2 - below) * metres), span: metres * w };
 }

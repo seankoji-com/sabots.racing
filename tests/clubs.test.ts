@@ -191,7 +191,7 @@ describe("Free sail from another club", () => {
       expect(along, club.name).toBeLessThan(w - 8);
       for (const z of [club.launch.z, sz, nz]) {
         expect(down(z), `${club.name} ${w}×${h}`).toBeGreaterThan(31);
-        expect(down(z), `${club.name} ${w}×${h}`).toBeLessThan(h - 13);
+        expect(down(z), `${club.name} ${w}×${h}`).toBeLessThan(h - 25);
       }
     }
   });
