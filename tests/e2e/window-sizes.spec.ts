@@ -12,6 +12,8 @@ const SIZES = [
   { name: "tall window on an upright 13-inch iPad", width: 1050, height: 1200 },
   // Smaller than the minimum window: seen before the minimum was set, and the minimum is only a preference.
   { name: "narrow upright window", width: 402, height: 486 },
+  // Tall enough to miss the short-phone layout in route.css, so the result box and Skip share the top of the map.
+  { name: "narrow tall window", width: 402, height: 750 },
 ];
 
 for (const size of SIZES) {
