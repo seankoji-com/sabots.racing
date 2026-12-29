@@ -31,7 +31,7 @@ The pins live in `mh_source.py`; `python3 art/sailor/mh_source.py` re-checks the
 
 ## Authored in this repository
 
-Everything else was written for Tom Tom and is part of this project:
+Everything else was written for sabots.racing and is part of this project:
 
 - the rest of the rig (joint list, hand grip measures), the life jacket, shorts and hair shaping, the cap,
   the booties, the UV layout and the kit regions (`body.py`, `layout.py`);

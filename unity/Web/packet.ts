@@ -113,7 +113,7 @@ export class Packet {
   }
 
   send(f: Float32Array, s: Scene) {
-    if (f.length !== PACKET_LENGTH) throw Error("Wrong Tom Tom player version");
+    if (f.length !== PACKET_LENGTH) throw Error("Wrong sabots.racing player version");
     const { state, camera, time, boats } = s, { wind } = state;
     const count = boats.length + (s.ghost ? 1 : 0);
     if (count > BOATS) throw Error("Too many boats in the race");

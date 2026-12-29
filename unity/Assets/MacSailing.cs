@@ -53,7 +53,7 @@ namespace TomTom
                 // advances without focus. A sailor still gets pause-on-blur.
                 Application.runInBackground = true;
                 captureDirectory = args[check+1];
-                Debug.Log("Tom Tom Mac starting 109-frame check on "+SystemInfo.graphicsDeviceName);
+                Debug.Log("sabots.racing Mac starting 109-frame check on "+SystemInfo.graphicsDeviceName);
             }
 #endif
         }
@@ -153,7 +153,7 @@ namespace TomTom
             Panel(new Rect(x,y,354,478),Navy,21);
             x += 25; y += 24;
             Text(new Rect(x,y,305,23),"LANE COVE     /     SYDNEY",14,Sky,true);
-            Text(new Rect(x-3,y+24,312,77),"TOM TOM",59,White,true);
+            Text(new Rect(x-3,y+24,312,77),"sabots.racing",40,White,true);
             Panel(new Rect(x,y+99,299,5),Sun,2);
             Text(new Rect(x,y+119,295,28),"Choose a sail",18,White,true);
             if (Button(new Rect(x,y+158,304,50),"Sprint    ·    4 boats",true)) Choose(1);
@@ -252,7 +252,7 @@ namespace TomTom
             }
             if (checks == 109)
             {
-                Debug.Log("Tom Tom Mac passed dock, helm, pause, Sprint, Full river and free sail on "+SystemInfo.graphicsDeviceName);
+                Debug.Log("sabots.racing Mac passed dock, helm, pause, Sprint, Full river and free sail on "+SystemInfo.graphicsDeviceName);
                 Application.Quit(0);
             }
         }

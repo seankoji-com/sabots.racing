@@ -56,7 +56,7 @@ jobs:
       - name: Archive for iPad devices, unsigned
         run: |
           xcodebuild -version
-          tools/ios-archive.sh "${RUNNER_TEMP}/TomTom.xcarchive"
+          tools/ios-archive.sh "${RUNNER_TEMP}/SabotsRacing.xcarchive"
 
   plan:
     name: Plan release
@@ -263,7 +263,7 @@ jobs:
           xcode="$(xcodebuild -version | head -n 1)"
           echo "xcode=${xcode}" >> "$GITHUB_OUTPUT"
           echo "Using ${xcode}"
-          tools/ios-archive.sh "${RUNNER_TEMP}/TomTom.xcarchive" "$VERSION" "$BUILD_NUMBER"
+          tools/ios-archive.sh "${RUNNER_TEMP}/SabotsRacing.xcarchive" "$VERSION" "$BUILD_NUMBER"
 
       - name: Sign for App Store distribution and upload
         id: upload
@@ -278,7 +278,7 @@ jobs:
         run: |
           set -euo pipefail
           key_path="${RUNNER_TEMP}/AuthKey_${ASC_KEY_ID}.p8"
-          archive="${RUNNER_TEMP}/TomTom.xcarchive"
+          archive="${RUNNER_TEMP}/SabotsRacing.xcarchive"
           export_options="${RUNNER_TEMP}/ExportOptions.plist"
           trap 'rm -f "$key_path"' EXIT
           (umask 077 && printf '%s\n' "$ASC_KEY_P8" > "$key_path")
@@ -311,7 +311,7 @@ jobs:
             "${auth[@]}"
 
           {
-            echo "### Tom Tom for iPad"
+            echo "### sabots.racing for iPad"
             echo "- Version: \`${VERSION} (${BUILD_NUMBER})\`"
             echo "- Built with ${XCODE} on \`${RUNNER_NAME}\`"
             echo "- Uploaded to App Store Connect. TestFlight lists it once Apple finishes processing (usually 5 to 30 minutes)."
@@ -340,7 +340,7 @@ jobs:
         run: |
           set -euo pipefail
           notes_file="${RUNNER_TEMP}/release-notes.md"
-          title="Tom Tom for iPad ${VERSION} (${BUILD_NUMBER})"
+          title="sabots.racing for iPad ${VERSION} (${BUILD_NUMBER})"
           {
             echo "## ${title}"
             echo ""

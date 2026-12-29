@@ -67,7 +67,7 @@ export function readTiming(buffer,race,width,height) {
 }
 
 const dir = resolve(".artifacts/unity-port"), root = resolve(dir,"results");
-const app = resolve(dir,"Tom Tom.app");
+const app = resolve(dir,"sabots.racing.app");
 const hash = bytes=>createHash("sha256").update(bytes).digest("hex");
 const load = path=>JSON.parse(readFileSync(path,"utf8"));
 const save = (path,item)=>writeFileSync(path,JSON.stringify(item,null,2)+"\n",{flag:"wx"});
@@ -76,7 +76,7 @@ async function measure(folder,race,width,height,profile,build) {
   mkdirSync(folder);
   writeFileSync(resolve(folder,"helm.bin"),inputs(race));
   const log = resolve(folder,"player.log");
-  const child = spawn(resolve(app,"Contents/MacOS/Tom Tom"),[
+  const child = spawn(resolve(app,"Contents/MacOS/sabots.racing"),[
     "-screen-fullscreen","0","-screen-width",String(width),"-screen-height",String(height),
     "-force-metal","-tomtom-measure",folder,"-logFile",log,
   ],{cwd:folder,stdio:"ignore"});
@@ -91,7 +91,7 @@ async function measure(folder,race,width,height,profile,build) {
     assert.equal(code,0,"Mac player stopped before completing the trial");
   } finally { clearTimeout(timeout); clearInterval(measureHost); }
   const lines = readFileSync(log,"utf8").split("\n");
-  const device = lines.find(s=>s.startsWith("Tom Tom measured Metal on Apple"));
+  const device = lines.find(s=>s.startsWith("sabots.racing measured Metal on Apple"));
   assert.ok(device && !lines.some(s=>/Exception:|Shader error|failed to compile/i.test(s)),"Mac player error");
   const stats = readTiming(readFileSync(resolve(folder,"pacing.bin")),race,width,height);
   const activity = host.slice(1).map((s,i)=>utilisation(host[i],s));
@@ -110,7 +110,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const profile = mode!=="check", results = [], races = {};
   if (mode!=="analyse") execFileSync("codesign",["--verify","--deep","--strict",app]);
   const build = mode==="analyse" ? null : hash(Buffer.concat([
-    readFileSync(resolve(app,"Contents/MacOS/Tom Tom")),
+    readFileSync(resolve(app,"Contents/MacOS/sabots.racing")),
     readFileSync(resolve(app,"Contents/_CodeSignature/CodeResources")),
   ]));
   mkdirSync(root,{recursive:true});

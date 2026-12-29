@@ -1,9 +1,9 @@
-// Tom Tom for Windows: one window holding the system's WebView2 runtime, which plays the same
+// sabots.racing for Windows: one window holding the system's WebView2 runtime, which plays the same
 // build as the website from the `content` folder beside the program. Nothing is fetched from the
 // network. F11 or Alt+Enter switches full screen.
 //
-//   TomTom.exe            play
-//   TomTom.exe --smoke    load the game, wait until it is drawing, then exit 0 (1 failed, 2 no WebView2)
+//   SabotsRacing.exe            play
+//   SabotsRacing.exe --smoke    load the game, wait until it is drawing, then exit 0 (1 failed, 2 no WebView2)
 
 #include <windows.h>
 #include <shellapi.h>
@@ -19,8 +19,8 @@ namespace {
 // It is the game's storage origin: changing it loses players' saved stars and times.
 constexpr wchar_t kHost[] = L"tomtom.example";
 constexpr wchar_t kOrigin[] = L"https://tomtom.example/";
-constexpr wchar_t kSite[] = L"https://tomtom.seankoji.com/";
-constexpr wchar_t kTitle[] = L"Tom Tom";
+constexpr wchar_t kSite[] = L"https://sabots.racing/";
+constexpr wchar_t kTitle[] = L"sabots.racing";
 constexpr UINT_PTR kSmokeTimer = 1;
 constexpr ULONGLONG kSmokeLimitMs = 90000;
 
@@ -174,7 +174,7 @@ void focusGame() {
 
 HRESULT onSmokeAnswer(HRESULT result, LPCWSTR json) {
     if (SUCCEEDED(result) && json && wcscmp(json, L"true") == 0) {
-        wprintf(L"Tom Tom is drawing.\n");
+        wprintf(L"sabots.racing is drawing.\n");
         finish(0);
     }
     return S_OK;
@@ -236,7 +236,7 @@ HRESULT onProcessFailed(ICoreWebView2* view, ICoreWebView2ProcessFailedEventArgs
     COREWEBVIEW2_PROCESS_FAILED_KIND kind;
     args->get_ProcessFailedKind(&kind);
     if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED)
-        fail(L"The game's display process stopped. Please start Tom Tom again.", E_FAIL);
+        fail(L"The game's display process stopped. Please start sabots.racing again.", E_FAIL);
     else if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
         view->Reload();
     return S_OK;
@@ -267,13 +267,13 @@ HRESULT onController(HRESULT result, ICoreWebView2Controller* created) {
         return S_OK;
     }
     if (FAILED(result) || !created) {
-        fail(L"Tom Tom could not open its game view.", result);
+        fail(L"sabots.racing could not open its game view.", result);
         return S_OK;
     }
     controller = created;
     controller->AddRef();
     if (FAILED(controller->get_CoreWebView2(&webview))) {
-        fail(L"Tom Tom could not open its game view.", E_FAIL);
+        fail(L"sabots.racing could not open its game view.", E_FAIL);
         return S_OK;
     }
     configure();
@@ -286,7 +286,7 @@ HRESULT onController(HRESULT result, ICoreWebView2Controller* created) {
         mapping->Release();
     }
     if (FAILED(result)) {
-        fail(L"Tom Tom needs a newer Microsoft Edge WebView2 Runtime.", result, 2);
+        fail(L"sabots.racing needs a newer Microsoft Edge WebView2 Runtime.", result, 2);
         return S_OK;
     }
 
@@ -311,7 +311,7 @@ HRESULT onController(HRESULT result, ICoreWebView2Controller* created) {
     fit();
     controller->put_IsVisible(TRUE);
     result = webview->Navigate((std::wstring(kOrigin) + L"index.html").c_str());
-    if (FAILED(result)) fail(L"Tom Tom could not load the game.", result);
+    if (FAILED(result)) fail(L"sabots.racing could not load the game.", result);
     focusGame();
     return S_OK;
 }
@@ -322,14 +322,14 @@ int startFailure(HRESULT result) { return result == HRESULT_FROM_WIN32(ERROR_FIL
 HRESULT onEnvironment(HRESULT result, ICoreWebView2Environment* environment) {
     if (done) return S_OK;
     if (FAILED(result) || !environment) {
-        fail(L"Tom Tom could not start the Microsoft Edge WebView2 Runtime.", result, startFailure(result));
+        fail(L"sabots.racing could not start the Microsoft Edge WebView2 Runtime.", result, startFailure(result));
         return S_OK;
     }
     Owned<Handler<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>> handler{
         new Handler<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
             IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, onController)};
     result = environment->CreateCoreWebView2Controller(window, handler.value);
-    if (FAILED(result)) fail(L"Tom Tom could not open its game view.", result);
+    if (FAILED(result)) fail(L"sabots.racing could not open its game view.", result);
     return S_OK;
 }
 
@@ -350,7 +350,7 @@ void start() {
                                GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions")))
                          : nullptr;
     if (!create) {
-        fail(L"WebView2Loader.dll is missing. Unzip the whole Tom Tom folder and try again.", E_FAIL);
+        fail(L"WebView2Loader.dll is missing. Unzip the whole sabots.racing folder and try again.", E_FAIL);
         return;
     }
     Owned<Handler<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>> handler{
@@ -359,7 +359,7 @@ void start() {
     const std::wstring data = userData();
     const HRESULT result = create(nullptr, data.empty() ? nullptr : data.c_str(), &options, handler.value);
     if (FAILED(result))
-        fail(L"Tom Tom needs the Microsoft Edge WebView2 Runtime: "
+        fail(L"sabots.racing needs the Microsoft Edge WebView2 Runtime: "
              L"https://developer.microsoft.com/microsoft-edge/webview2/", result, startFailure(result));
 }
 
@@ -413,7 +413,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int show) 
     type.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
     type.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     type.hbrBackground = CreateSolidBrush(RGB(8, 126, 175)); // the page's own background
-    type.lpszClassName = L"TomTom";
+    type.lpszClassName = L"SabotsRacing";
     RegisterClassExW(&type);
 
     // A 1280x720 picture at the display's scale, shrunk to fit a small screen.

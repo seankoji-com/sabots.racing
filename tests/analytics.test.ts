@@ -31,7 +31,7 @@ const entries = (layer: unknown[] | undefined) => (layer ?? []).map((entry) => A
 
 describe("analytics", () => {
   it("queues real arguments objects, which gtag.js reads and arrays are not", () => {
-    const { host } = page("tomtom.seankoji.com");
+    const { host } = page("sabots.racing");
     expect(host.dataLayer?.map((entry) => Object.prototype.toString.call(entry))).toEqual([
       "[object Arguments]",
       "[object Arguments]",
@@ -41,12 +41,12 @@ describe("analytics", () => {
 
   // The tag sends the page view when it reads `js`, so the settings only reach it if they are queued first.
   it("sets signals off and a bare address before js, then configures and loads the tag", () => {
-    const { host, scripts } = page("tomtom.seankoji.com");
+    const { host, scripts } = page("sabots.racing");
     const settings = {
       allow_google_signals: false,
       allow_ad_personalization_signals: false,
-      page_location: "https://tomtom.seankoji.com/",
-      page_referrer: "https://tomtom.seankoji.com/",
+      page_location: "https://sabots.racing/",
+      page_referrer: "https://sabots.racing/",
     };
     const [set, js, config] = entries(host.dataLayer);
     expect(set).toEqual(["set", settings]);
@@ -56,7 +56,7 @@ describe("analytics", () => {
   });
 
   it("waits for the page to load, and loads the tag only once", () => {
-    const { host, scripts, fire } = page("tomtom.seankoji.com", "interactive");
+    const { host, scripts, fire } = page("sabots.racing", "interactive");
     expect(scripts).toEqual([]);
     expect(host.dataLayer).toBeUndefined();
     fire("load");
@@ -66,7 +66,7 @@ describe("analytics", () => {
   });
 
   // "localhost" is also the iPad app, served from capacitor://localhost.
-  it.each(["localhost", "127.0.0.1", "tom-tom-git-branch-seankoji.vercel.app", "tomtom.seankoji.com.example.org"])(
+  it.each(["localhost", "127.0.0.1", "sabots-racing-git-branch-seankoji.vercel.app", "sabots.racing.example.org"])(
     "loads and queues nothing on %s",
     (hostname) => {
       const { host, scripts, listeners } = page(hostname, "loading");

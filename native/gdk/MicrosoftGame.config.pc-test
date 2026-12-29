@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Game configVersion="1">
-  <Identity Name="TomTom.LocalWindowsTest" Publisher="CN=Tom Tom Local Windows Test" Version="0.1.0.0"/>
+  <Identity Name="SabotsRacing.LocalWindowsTest" Publisher="CN=sabots.racing Local Windows Test" Version="0.1.0.0"/>
   <Resources>
     <Resource Language="en-US"/>
   </Resources>
   <ExecutableList>
-    <Executable Name="TomTom.exe" Id="Game" TargetDeviceFamily="PC"/>
+    <Executable Name="SabotsRacing.exe" Id="Game" TargetDeviceFamily="PC"/>
   </ExecutableList>
-  <ShellVisuals DefaultDisplayName="Tom Tom Local Windows Test"
-                PublisherDisplayName="Tom Tom Local Windows Test"
+  <ShellVisuals DefaultDisplayName="sabots.racing Local Windows Test"
+                PublisherDisplayName="sabots.racing Local Windows Test"
                 StoreLogo="Logo100x100.png"
                 Square150x150Logo="Logo150x150.png"
                 Square44x44Logo="Logo44x44.png"

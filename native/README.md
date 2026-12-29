@@ -1,10 +1,10 @@
-# Tom Tom for Windows
+# sabots.racing for Windows
 
-A small native program (`src/main.cpp`) that plays the web build from a `content` folder beside it, using the Microsoft Edge WebView2 Runtime that ships with Windows 11. The game loads nothing from the network, keeps saves in `%LOCALAPPDATA%\TomTom` and sends no analytics. The Credits link and other web links open in the default browser, Credits on tomtom.seankoji.com.
+A small native program (`src/main.cpp`) that plays the web build from a `content` folder beside it, using the Microsoft Edge WebView2 Runtime that ships with Windows 11. The game loads nothing from the network, keeps saves in `%LOCALAPPDATA%\TomTom` and sends no analytics. The Credits link and other web links open in the default browser, Credits on sabots.racing.
 
 ## Why WebView2
 
-Tom Tom draws with Three.js (WebGL 2) and lays out its menus and HUD in HTML, so the host is the web engine already in Windows rather than a renderer of its own. It is a CMake C++ program cross-built with LLVM-MinGW, with a `--smoke` check and a GDK sample config and stager for `makepkg`.
+sabots.racing draws with Three.js (WebGL 2) and lays out its menus and HUD in HTML, so the host is the web engine already in Windows rather than a renderer of its own. It is a CMake C++ program cross-built with LLVM-MinGW, with a `--smoke` check and a GDK sample config and stager for `makepkg`.
 
 ## Build
 
@@ -14,16 +14,16 @@ You need Node 24, `unzip` and `zip`, CMake 3.26 or later, and [LLVM-MinGW 202612
 npm ci
 npm run build
 node native/prepare.mjs
-cmake -S native -B .artifacts/tom-tom-native/build -DCMAKE_TOOLCHAIN_FILE="$PWD/native/llvm-mingw.cmake" -DLLVM_MINGW=/path/to/llvm-mingw -DCMAKE_BUILD_TYPE=Release
-cmake --build .artifacts/tom-tom-native/build
-node native/gdk/stage-pc.mjs .artifacts/tom-tom-native/build/TomTom.exe
+cmake -S native -B .artifacts/sabots-racing-native/build -DCMAKE_TOOLCHAIN_FILE="$PWD/native/llvm-mingw.cmake" -DLLVM_MINGW=/path/to/llvm-mingw -DCMAKE_BUILD_TYPE=Release
+cmake --build .artifacts/sabots-racing-native/build
+node native/gdk/stage-pc.mjs .artifacts/sabots-racing-native/build/SabotsRacing.exe
 ```
 
 `prepare.mjs` downloads the pinned WebView2 SDK and checks its hash. Behind a proxy, set `NODE_USE_ENV_PROXY=1`.
 
 The stager writes to `.artifacts/pc-local/`:
 
-- `TomTom-windows-x64.zip`: what a friend gets. Unzip it and run `TomTom.exe`; `READ ME.txt` inside says how.
+- `SabotsRacing-windows-x64.zip`: what a friend gets. Unzip it and run `SabotsRacing.exe`; `READ ME.txt` inside says how.
 - `layout/`: the same game with `MicrosoftGame.config` and the shell images, for the GDK.
 
 The shell images and icon in `gdk/logos/` come from `python3 tools/windows-art.py`.
@@ -42,10 +42,10 @@ The identity in `gdk/MicrosoftGame.config.pc-test` is for local testing. Install
 
 ## Test
 
-`npm test` covers the stager. On Windows, `TomTom.exe --smoke` opens the game, waits until it is drawing and exits 0, or 1 if it fails and 2 without WebView2:
+`npm test` covers the stager. On Windows, `SabotsRacing.exe --smoke` opens the game, waits until it is drawing and exits 0, or 1 if it fails and 2 without WebView2:
 
 ```powershell
-(Start-Process TomTom.exe -ArgumentList '--smoke' -Wait -PassThru).ExitCode
+(Start-Process SabotsRacing.exe -ArgumentList '--smoke' -Wait -PassThru).ExitCode
 ```
 
 Over SSH, two things stop it. An administrator login with nobody signed in never creates the game view, so run it through `runas /trustlevel:0x20000`. That process still ignores WebView2's environment variables. To drive the game from a script, configure a second build directory with `-DTOMTOM_DEBUG_PORT=ON`, which mutes it and opens a browser debugging port on 9333. Never ship that build.

@@ -1,22 +1,22 @@
-// Tom Tom for the Mac: the website's own build, carried inside the app and shown in a web view, so it plays offline.
+// sabots.racing for the Mac: the website's own build, carried inside the app and shown in a web view, so it plays offline.
 import SwiftUI
 import WebKit
 
-private let site = URL(string: "https://tomtom.seankoji.com/")!
+private let site = URL(string: "https://sabots.racing/")!
 
 @main
-struct TomTomApp: App {
+struct SabotsRacingApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("Tom Tom", id: "game") {
+        Window("sabots.racing", id: "game") {
             GameView()
                 .frame(minWidth: 800, minHeight: 500)
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
             CommandGroup(replacing: .help) {
-                Link("Tom Tom Support", destination: site.appending(path: "support.html"))
+                Link("sabots.racing Support", destination: site.appending(path: "support.html"))
                 Link("Privacy Policy", destination: site.appending(path: "privacy.html"))
                 Link("Credits", destination: site.appending(path: "credits.html"))
             }

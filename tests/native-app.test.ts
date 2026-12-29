@@ -13,8 +13,8 @@ describe("iPad app adjustments", () => {
   });
 
   it("sends bundled credit pages to the public site in the app", () => {
-    expect(creditHref("credits.html", app)).toBe("https://tomtom.seankoji.com/credits.html");
-    expect(creditHref("/credits.html", app)).toBe("https://tomtom.seankoji.com/credits.html");
+    expect(creditHref("credits.html", app)).toBe("https://sabots.racing/credits.html");
+    expect(creditHref("/credits.html", app)).toBe("https://sabots.racing/credits.html");
   });
 
   it("leaves external and website links alone", () => {
@@ -85,7 +85,7 @@ describe("iPad app adjustments", () => {
     it("shows the privacy link and hides Two players in the app until a key wakes it", () => {
       const page = open("capacitor:", [null, null]);
       expect(page["app-links"].hidden).toBe(false);
-      expect(page.link.href).toBe("https://tomtom.seankoji.com/privacy.html");
+      expect(page.link.href).toBe("https://sabots.racing/privacy.html");
       expect(page["couch-open"].hidden).toBe(true);
       page.window.dispatchEvent(new Event("keydown"));
       expect(page["couch-open"].hidden).toBe(false);

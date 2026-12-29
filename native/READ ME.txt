@@ -1,7 +1,7 @@
-Tom Tom for Windows
+sabots.racing for Windows
 
 1. Unzip the whole folder somewhere, such as your Desktop.
-2. Open the TomTom folder and double-click TomTom.exe.
+2. Open the SabotsRacing folder and double-click SabotsRacing.exe.
 3. If Windows says it "protected your PC", choose More info, then Run anyway.
    The game is not code signed. If Windows says Smart App Control blocked it,
    there is no Run anyway: that PC cannot run this copy.

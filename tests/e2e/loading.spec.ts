@@ -73,7 +73,7 @@ for (const broken of ["start", "rest of the set-up", "first draw", "end of the f
   test(`the iPad app says so when the game fails at the ${broken}`, async ({ page }) => {
     await watchGraphics(page, broken);
     await openAsApp(page);
-    await expect(page.getByRole("alert")).toContainText("Tom Tom couldn’t start");
+    await expect(page.getByRole("alert")).toContainText("sabots.racing couldn’t start");
     // Resizing redraws the scene, which must not pass for the game running.
     await page.setViewportSize({ width: 900, height: 700 });
     await page.waitForTimeout(300);
@@ -87,7 +87,7 @@ test("the iPad app says so when the game can't be loaded", async ({ page }) => {
   await openAsApp(page);
   await page.route(/\/assets\/index-.*\.js$/, (route) => route.abort());
   await page.reload({ waitUntil: "commit" });
-  await expect(page.getByRole("alert")).toContainText("Tom Tom couldn’t start");
+  await expect(page.getByRole("alert")).toContainText("sabots.racing couldn’t start");
 });
 
 test("both loading messages fit in any window", async ({ page }) => {

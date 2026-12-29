@@ -16,7 +16,7 @@ try {
   await page.goto(base);
   await page.keyboard.press("Backquote");
   await page.waitForLoadState("networkidle");
-  await expect(page.getByText("Tom Tom Studio", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("sabots.racing Studio", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => performance.getEntriesByType("resource").some(r => r.name.includes("/studio-")))).toBe(false);
   await page.goto(base + "?studio&quality=" + quality);
   const river = page.getByLabel("Ripples", { exact: true });
