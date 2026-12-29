@@ -1,7 +1,7 @@
 // The places on Sydney Harbour a sailor can call home: where the boatshed stands, where its start line is laid and how
 // long its course is. Metres east and north of the Lane Cove start, as in chart.ts. See docs/clubs.md.
 import { unit, type Point } from "../sim/math";
-import surveyed from "./clubs.json";
+import surveyed from "./clubs.json" with { type: "json" };
 
 interface Site {
   id: string;

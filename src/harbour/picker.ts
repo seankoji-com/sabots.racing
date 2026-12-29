@@ -56,12 +56,13 @@ export function bindClubPicker(actions: {
       button.tabIndex = i === j ? 0 : -1;
     });
     if (focus) buttons[i].focus({ preventScroll: true });
-    buttons[i].scrollIntoView({ block: "nearest" });
     byId("club-water").textContent = picked.water;
     byId("club-name").textContent = picked.name;
     byId("club-story").textContent = picked.story;
     canvas.setAttribute("aria-label", `Sydney Harbour, north up, with a dot for each club. ${picked.name} is picked.`);
     status.textContent = "";
+    // Last, as a longer story leaves less room for the list.
+    buttons[i].scrollIntoView({ block: "nearest" });
     draw();
   }
 

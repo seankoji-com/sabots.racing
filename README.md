@@ -19,7 +19,7 @@ The game is built for a 10-year-old who is learning to sail. The breeze is a nor
 
 GitHub Actions deploys [sabots.racing](https://sabots.racing) after the build and tests pass on `main`. The deploy job uploads the checkout directly to Vercel. Pull requests skip deployment.
 
-Desktop browsers get a Unity picture of the Lane Cove River. Phones, tablets, small computers, Free sail, slow connections and browsers that can't run Unity get the original Three.js one, and **Settings → River** switches between them. Vercel builds the site with `npm run build:site` and the finished Unity player kept in `unity/Player`. [unity/README.md](unity/README.md) covers changing it. `npm run build` leaves Unity out and is what the iPad and Windows apps use.
+Desktop browsers get a Unity picture of the Lane Cove River. Phones, tablets, small computers, Free sail, the other clubs, slow connections and browsers that can't run Unity get the original Three.js one, and **Settings → River** switches between them. Vercel builds the site with `npm run build:site` and the finished Unity player kept in `unity/Player`. [unity/README.md](unity/README.md) covers changing it. `npm run build` leaves Unity out and is what the iPad and Windows apps use.
 
 Set the GitHub Actions secret `VERCEL_TOKEN` to a token with access to the `sabots-racing` project on the `seankoji` team. To retry, open **Actions → Game checks** for the latest push to `main` and rerun the failed job. Older runs skip deployment once `main` advances.
 
@@ -94,7 +94,9 @@ Keep the sheet marker in the gold band to fill the sail. The red part of the win
 
 **River ladder** has six short games. Read the goal before you press **Set sail**. You can also start a club series straight from the dock. Each sailor has a separate scorebook in this browser. Choose a sailor in the clubhouse before racing. Finish three series in the same boat for a season cup.
 
-**Free sail** starts just off Lane Cove Sailing Club. Choose a nor'easter, southerly or westerly at 5, 9 or 14 knots. Follow the river around Greenwich, sail under the Harbour Bridge and past the Opera House, then look for the red and white lighthouse on South Head. The line between the Heads is the seaward limit. You can turn back, explore the bays or head upriver at any time.
+**Change club** on the menu moves your races and Free sail to one of eleven other places on the harbour, from Putney to Watsons Bay. Each has its own shed, course size, best times and ghosts. [docs/clubs.md](docs/clubs.md) covers how they work.
+
+**Free sail** starts just off your club. Choose a nor'easter, southerly or westerly at 5, 9 or 14 knots. From Lane Cove, follow the river around Greenwich, sail under the Harbour Bridge and past the Opera House, then look for the red and white lighthouse on South Head. The line between the Heads is the seaward limit. You can turn back, explore the bays or head upriver at any time.
 
 Allow a few hours for a return trip. You sail the whole distance at normal speed. Headlands shelter you from the breeze and swell rolls in through the Heads. Give the ferries room to turn and watch for their wash after they pass. If you capsize, you recover where you fell in.
 
