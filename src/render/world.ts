@@ -206,7 +206,7 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
 }
 
 // A compressed, hazy silhouette beyond the eastern ridge. One draw for the whole cluster.
-function northSydney() {
+export function northSydney() {
   const blocks = new MeshBuilder();
   const heights = [72, 91, 83, 122, 104, 151, 146, 99, 85, 134, 118, 78, 69, 94];
   heights.forEach((height, i) => {

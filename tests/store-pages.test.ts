@@ -7,7 +7,7 @@ describe("App Store pages", () => {
   it("ships a privacy policy that says what the app and website collect", () => {
     const page = readFileSync("public/privacy.html", "utf8");
     expect(page).toContain("<title>Tom Tom: privacy policy</title>");
-    expect(page).toContain("The iPad app does not collect, sell or share any personal information");
+    expect(page).toContain("The iPad and Mac apps do not collect, sell or share any personal information");
     expect(page).toContain("uses Google Analytics to count page views");
     expect(page).toContain('href="support.html"');
   });

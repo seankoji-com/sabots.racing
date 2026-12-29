@@ -64,12 +64,13 @@ import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/ser
 import { adaptForNativeApp, endLoading, inNativeApp } from "./native-app";
 import { loadingScreenDrawn } from "./loading-screen";
 import { startAnalytics } from "./analytics";
+import { bindEngineChoice, chooseEngine, HAS_UNITY, handOver, surroundings, takeLaunch, handedOver } from "./engine";
 import { createCruise } from "./cruise";
 
 
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 
-startAnalytics();
+if (!handedOver()) startAnalytics();
 if (inNativeApp()) await loadingScreenDrawn();
 
 const params = new URLSearchParams(location.search);
@@ -232,6 +233,8 @@ if (qualityButton) {
     location.assign(url.href);
   });
 }
+
+const resetEngineConfirm = bindEngineChoice("three", () => docked);
 
 const sharpButton = document.querySelector<HTMLButtonElement>("#sharp-toggle")!;
 function labelSharp() {
@@ -676,6 +679,8 @@ function pause() {
   cueMore();
 }
 function home() {
+  // Only here for a sail on the harbour: the menu belongs to the other player.
+  if (visiting) return handOver("unity");
   restart(undefined, { startMode: "learn" }, true);
   showDock(true);
   document.querySelector<HTMLButtonElement>("#sail")!.focus({ preventScroll: true });
@@ -728,6 +733,7 @@ document.querySelector("#retry")!.addEventListener("click", () => {
 });
 optionsPanel.addEventListener("close", () => {
   resetQualityConfirm();
+  resetEngineConfirm();
   // Give Space back to the helm on resume. Home and Settings keep their dock focus.
   document.querySelector<HTMLButtonElement>("#pause")!.blur();
 });
@@ -1367,25 +1373,23 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
-document.querySelector("#practise")!.addEventListener("click", () => {
-  if (!review.state) return;
-  // Rebuild up to five seconds before the selected instant. Past inputs belong to
-  // the new replay, but no held key or future input should steer for the sailor.
-  const tick = Math.max(0, Math.min(finishTick, review.state.tick) - 5 * 60);
+/** Puts the recorded race back as it was at `tick`, to be sailed on from there. */
+function sailOnFrom(tick: number) {
+  // Past inputs belong to the new replay, but no held key or future input should steer for the sailor.
   const playback = new Playback(recorded, raceOptions);
   moments = new MomentLog(playback.state);
   routeLog = new RouteLog();
+  finishTick = Infinity;
   while (playback.state.tick < tick && playback.state.mode === "sailing") {
     playback.step();
     moments.observe(playback.state);
     routeLog.observe(playback.state);
+    if (finishTick === Infinity && playback.state.boat.finished) finishTick = playback.state.tick;
   }
   race = playback.state;
   recorded = recorded.filter(event => event.tick < race.tick);
   pending = releaseHelm(race.held, [], race.tick);
-  practice = true;
   replaying = false;
-  review.close();
   coach = new CoachMemory();
   courseStars = undefined;
   voice.clear();
@@ -1394,6 +1398,14 @@ document.querySelector("#practise")!.addEventListener("click", () => {
   jump = true;
   accumulator = 0;
   hudClock = Infinity;
+}
+document.querySelector("#practise")!.addEventListener("click", () => {
+  if (!review.state) return;
+  // Up to five seconds before the selected instant.
+  const tick = Math.max(0, Math.min(finishTick, review.state.tick) - 5 * 60);
+  practice = true;
+  review.close();
+  sailOnFrom(tick);
 });
 
 function raceAgain() {
@@ -1735,6 +1747,34 @@ window.__tomtom = {
     gpu: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries },
   }),
 };
+
+// Unity draws the river but not Free sail, which is sailed here.
+const launch = takeLaunch("three");
+/** Here for this one sail: the next visit to the menu would have the Unity player. */
+const visiting = HAS_UNITY && !!launch && chooseEngine(surroundings()) === "unity";
+if (launch?.options.freeFrom !== undefined) {
+  // The harbour's own dialog says it is on its way, and offers another try if it can't be fetched.
+  const outing = document.querySelector<HTMLDialogElement>("#outing")!;
+  document.getElementById("free-open")!.click();
+  void openHarbour().then(() => {
+    if (!outing.open) return;
+    outing.close();
+    restart(undefined, launch.options);
+  }, () => {});
+} else if (launch && (launch.sailed || !launch.ladder)) {
+  restart(undefined, launch.options);
+  if (launch.sailed) {
+    raceOptions = launch.options;
+    practice = launch.sailed.practice;
+    recorded = launch.sailed.events;
+    sailOnFrom(launch.sailed.tick);
+    if (!race.boat.finished && !launch.ladder) {
+      pause();
+      document.querySelector("#options-title")!.textContent = "The picture had to restart. Sail on?";
+    }
+  }
+}
+if (launch?.ladder) document.getElementById("ladder-open")!.click();
 
 // Last, so that if anything in the set-up or the first frame fails, the iPad app's loading screen stays up to say so.
 requestAnimationFrame((now) => { frame(now); endLoading(); });

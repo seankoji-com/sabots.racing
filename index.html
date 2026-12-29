@@ -153,6 +153,7 @@
       <button id="quality-toggle" type="button">Graphics: High</button>
       <button id="sharp-toggle" type="button" aria-pressed="false" hidden>Picture: Smooth</button>
       <button id="blur-toggle" type="button" aria-pressed="false">Motion blur off</button>
+      <button id="engine-toggle" type="button" hidden>River: Classic</button>
     </div>
     <div id="sailing-settings">
       <label id="daylight">Light
@@ -376,6 +377,7 @@
   </dialog>
 
   <canvas id="confetti" aria-hidden="true"></canvas>
+  <div id="rigging" hidden><p role="status"></p><button type="button" hidden>Sail the classic river now</button></div>
   <dialog id="river-dialog" aria-label="River skills ladder"></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { defineConfig, type Plugin, type ResolvedConfig } from "vite";
 import { telemetryPlugin } from "./tools/telemetry-plugin.ts";
+import { unityPlayer } from "./tools/unity/plugin.ts";
 
 const GZIP_ASSETS = ["environment/lane-cove.bin", "environment/port-jackson.bin", "sailor.glb"];
 
@@ -70,7 +71,8 @@ function gzipBinaryAssets(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [gzipBinaryAssets(), telemetryPlugin()],
+  // Only the website carries the Unity player. The iPad and Windows apps are built without it.
+  plugins: [gzipBinaryAssets(), telemetryPlugin(), process.env.TOMTOM_UNITY === "1" && unityPlayer()],
   build: {
     // Three.js alone is ~688 kB minified (173 kB gzip) in its own cacheable vendor chunk.
     chunkSizeWarningLimit: 700,
