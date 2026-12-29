@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Usage: node tools/unity/bench.mjs three sprint run01   (see unity/README.md)
+// Both players come from the one site build, `npm run build:site -- --outDir .artifacts/unity-port/site`.
 import { mkdirSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
@@ -17,7 +18,7 @@ if (!["three", "unity"].includes(engine) || !/^[a-zA-Z0-9_-]+$/.test(name || "")
   throw new Error("Expected three|unity sprint|fleet label [time|auto|gpu|stills] [1280x720]");
 const [width, height] = size.split("x").map(Number);
 const base = resolve(".artifacts/unity-port");
-const outDir = resolve(base, engine === "three" ? "web" : "player");
+const outDir = resolve(base, "site");
 const result = resolve(base, "results", [name, engine, id, size].join("-"));
 const index = readFileSync(resolve(outDir, "index.html"));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -31,7 +32,8 @@ archiveRace(resolve(base,"results"),race);
 const warmup = Number(process.env.WARMUP || 5), seconds = Number(process.env.SECONDS_MEASURED || 30);
 const startTick = Math.round(warmup * 60), endTick = Math.round((warmup + seconds) * 60);
 if (!(warmup >= 1 && seconds >= 1 && endTick < race.track.length)) throw new Error("Invalid replay duration");
-const params = new URLSearchParams({quality:"high", sharp:"1", fixedDpr:"1", touch:"0", telemetry:"0"});
+const params = new URLSearchParams({quality:"high", sharp:"1", fixedDpr:"1", touch:"0", telemetry:"0", engine});
+if (process.env.DAYLIGHT) params.set("time", process.env.DAYLIGHT);
 if (action === "auto") {
   params.delete("quality"); params.delete("sharp"); params.delete("fixedDpr");
 }
@@ -43,8 +45,9 @@ const gate = action === "stills" ? [] : await settle();
 // Re-running a label must never replace an earlier set of samples or photographs.
 mkdirSync(result);
 const startLoad = loadavg();
+process.env.TOMTOM_UNITY = "1";
 const server = await preview({
-  configFile: false, build: { outDir }, preview: { host: "127.0.0.1", port: 0 }, logLevel: "error",
+  build: { outDir }, preview: { host: "127.0.0.1", port: 0 }, logLevel: "error",
 });
 let browser;
 try {

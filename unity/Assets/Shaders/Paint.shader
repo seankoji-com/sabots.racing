@@ -10,6 +10,7 @@ Shader "TomTom/Paint"
         _Terrain ("Sandstone", Float) = 0
         _Distant ("Hillside", Float) = 0
         _Opacity ("Opacity", Float) = 1
+        [HideInInspector] _Swim ("Swimming", Vector) = (0,0,0,0)
         [HideInInspector] _WriteDepth ("Depth", Int) = 1
         [HideInInspector] _Source ("Source", Int) = 1
         [HideInInspector] _Dest ("Destination", Int) = 0
@@ -28,7 +29,8 @@ Shader "TomTom/Paint"
             #pragma target 3.0
             #pragma multi_compile_instancing
             #include "Lighting.cginc"
-            sampler2D _MainTex;
+            sampler2D _MainTex, _GroundShade;
+            float4 _Swim;
             half _Gloss, _Hull, _Terrain, _Distant, _Opacity;
             half4 _Tint, _Cockpit;
             struct Input
@@ -41,6 +43,14 @@ Shader "TomTom/Paint"
             {
                 Varying o;
                 UNITY_SETUP_INSTANCE_ID(v);
+                if (_Swim.x != 0 || _Swim.y != 0)
+                {
+                    // Two quadrature phases make a bend that travels down the fish, as ../../../src/render/fish.ts.
+                    float s = (.24+v.p.z/1.48)/.58;
+                    float2 wave = float2(sin(5*s),cos(5*s));
+                    v.p.x += 1.48*.049*s*s*dot(_Swim.xy,wave);
+                    v.n.z -= .049*s/.58*v.n.x*dot(_Swim.xy,2*wave+5*s*float2(wave.y,-wave.x));
+                }
                 o.pos = UnityObjectToClipPos(v.p);
                 o.p = mul(unity_ObjectToWorld,v.p).xyz;
                 o.n = UnityObjectToWorldNormal(v.n);
@@ -56,7 +66,8 @@ Shader "TomTom/Paint"
                 float3 n = normalize(i.n);
                 float3 view = ray / max(.01, dist);
                 float3 albedo = tex2D(_MainTex,i.uv).rgb * i.rgb.rgb;
-                if (_Distant > 1.5) return half4(lerp(_Horizon.rgb*.96,albedo,.66),1);
+                // The city was painted in its own mist, for the afternoon.
+                if (_Distant > 1.5) return half4(albedo*lerp(1,float3(1.04,.88,.80),_Hour.z),1);
                 if (_Hull > .5)
                 {
                     if (i.rgb.a < .25)
@@ -69,6 +80,7 @@ Shader "TomTom/Paint"
                 else albedo *= _Tint.rgb;
                 if (_Terrain > .5)
                 {
+                    albedo *= tex2D(_GroundShade,i.p.xz/1280+.5).r;
                     float2 ground = i.p.xz + i.p.y*.72;
                     float grain = tex2D(_Grain,ground*.012).b;
                     float clumps = tex2D(_Grain,ground*.0011).b;
@@ -77,7 +89,7 @@ Shader "TomTom/Paint"
                 float3 rgb = direct(albedo,n,view,_Gloss);
                 if (_Hull > .5) rgb *= lerp(1,float3(.67,.74,.82),fleetShade(i.p));
                 rgb *= lerp(1,.9,_Distant);
-                return half4(mist(rgb, dist), _Opacity);
+                return half4(mist(rgb, ray), _Opacity);
             }
             ENDCG
         }

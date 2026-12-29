@@ -1,0 +1,14 @@
+/* Until Unity can draw, a still of the river stands where the scene will be: #scene's own places, in game.css, dock.css
+   and boatyard.css. */
+#river-still { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 40%; pointer-events:none;
+  transition:opacity .4s }
+body.docked:not(.choosing) #river-still { left:auto; width:calc(100% - var(--menu)); height:var(--stage-height) }
+.choosing #river-still { width:calc(100% - var(--loft)) }
+body:not(.rigging) #river-still { opacity:0 }
+
+#rigging { position:fixed; left:50%; bottom:max(9vh,84px); transform:translateX(-50%); z-index:6; display:flex; align-items:center;
+  gap:18px; padding:14px 24px; border:1px solid var(--line); border-radius:var(--sheet-radius); background:var(--solid);
+  color:var(--text); box-shadow:var(--soft); font-weight:900 }
+#rigging p { margin:0; font-variant-numeric:tabular-nums }
+#rigging button { padding:8px 16px; border-radius:var(--button-radius); background:var(--button-fill); box-shadow:inset 0 0 0 1px var(--line) }
+.choosing #rigging { left:calc((100% - var(--loft)) / 2) }

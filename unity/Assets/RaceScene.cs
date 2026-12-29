@@ -18,6 +18,9 @@ namespace TomTom
         River river;
         Wakes wakes;
         BowSpray spray;
+        Splashes splashes;
+        Wildlife wildlife;
+        Quads quads;
         Breeze breeze;
         Mesh sail, cord;
         int frames, previousCount, preset = -1;
@@ -56,6 +59,9 @@ namespace TomTom
             river = new River(art);
             wakes = new Wakes(art);
             spray = new BowSpray(art);
+            splashes = new Splashes(art);
+            wildlife = new Wildlife(art);
+            quads = new Quads(art);
             breeze = new Breeze(art);
             sail = Sabot.Sail(art);
             cord = Sabot.MakeCord(art);
@@ -115,6 +121,9 @@ namespace TomTom
             cove.Update(frame, lens, frames);
             wakes.Update(frame, boats);
             spray.Update(frame, boats);
+            splashes.Update(frame);
+            wildlife.Update(frame);
+            quads.Update(frame);
             breeze.Update(frame);
             river.Update(frame, lens, frames);
             frames++;
@@ -155,7 +164,7 @@ namespace TomTom
             var q = Quaternion.LookRotation(new Vector3(0,1.6f,0) - frame.Eye);
             f[7] = q.x; f[8] = q.y; f[9] = q.z; f[10] = q.w; f[11] = 50;
             f[12] = 30; f[13] = 9; f[14] = 1;
-            f[FleetFrame.FirstRower+3] = f[FleetFrame.FirstRower+7] = -1;
+            f[FleetFrame.Sunlight] = -.68f; f[FleetFrame.Sunlight+1] = .62f; f[FleetFrame.Sunlight+2] = .39f;
             int k = FleetFrame.FirstBoat;
             f[k+4] = 6; f[k+6] = 26; f[k+10] = -.7f; f[k+12] = -1; f[k+15] = 1;
             f[k+14] = System.Array.FindIndex(regatta.fleet,b => b.name == "Tom Tom");

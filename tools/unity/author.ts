@@ -1,14 +1,16 @@
 // Asset pipeline only. The Unity player draws its own meshes, materials and water.
 import {
-  BufferAttribute, Color, InstancedMesh, Matrix3, Matrix4, Mesh, Object3D, Scene, SkinnedMesh, Texture, Vector3,
-  type MeshStandardMaterial,
+  BufferAttribute, BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, InstancedMesh, Matrix3, Matrix4, Mesh,
+  MeshStandardMaterial, Object3D, Scene, SkinnedMesh, Texture, TextureLoader, Vector3, WebGLRenderer,
 } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createBoatModel, fleetLivery } from "../../src/render/boat";
 import { createEnvironment } from "../../src/render/environment";
+import { northSydney } from "../../src/render/world";
 import { lightingFor } from "../../src/render/environment/sun";
 import { FLEET, TOM_TOM } from "../../src/sim/fleet";
 import { RIVER_COURSE } from "../../src/sim/boat";
-import { buildHull, STERN_SHEET } from "../../src/render/sabot/hull";
+import { buildHull, GRP, STERN_SHEET } from "../../src/render/sabot/hull";
 import { createRace } from "../../src/sim/race";
 import { kitTexture, loadSailorAsset } from "../../src/render/sabot/sailor-asset";
 import { sailorModel } from "../../src/render/sabot/sailor";
@@ -20,6 +22,10 @@ import { speedboat } from "../../src/render/craft/speedboat";
 import { cruiser } from "../../src/render/craft/cruiser";
 import { riverCat } from "../../src/render/craft/rivercat";
 import { createSculls } from "../../src/render/craft/sculls";
+import { CREW, crewParts, HAIR, PLAIN, SHIRT, SKIN } from "../../unity/Web/crew";
+import { silverGull } from "../../src/render/silver-gull";
+import { jellyfish } from "../../src/render/jellyfish";
+import type { GroundShade } from "../../src/render/environment/surface";
 import { createFish } from "../../src/render/fish";
 import { ClubRib } from "../../src/render/club-rib";
 import { createChallengeProps } from "../../src/render/challenge-props";
@@ -51,6 +57,14 @@ async function append(bytes: Uint8Array) {
   }
 }
 
+/** Paints out the timber, and the stern lettering, that share the bottom of the hull's picture. */
+function whitewash(shell: Texture) {
+  const canvas = shell.image as HTMLCanvasElement, ctx = canvas.getContext("2d")!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#" + new Color(GRP).getHexString();
+  ctx.fillRect(0, canvas.height * .75, canvas.width, canvas.height * .25);
+}
+
 async function paint(map: Texture | null, name: string, limit = 2048): Promise<number> {
   if (!map) return -1;
   if (images.has(map)) return images.get(map)!;
@@ -61,7 +75,7 @@ async function paint(map: Texture | null, name: string, limit = 2048): Promise<n
   canvas.width = Math.round(image.width * scale);
   canvas.height = Math.round(image.height * scale);
   // Power-of-two atlases keep every mip level in block-compressed GPU storage.
-  if (/^(house-walls|riverside-scrub|trees-atlas)/.test(name)) {
+  if (/^(house-walls|riverside-scrub|trees-atlas|ground-tufts)/.test(name)) {
     canvas.width = 2 ** Math.round(Math.log2(canvas.width));
     canvas.height = 2 ** Math.round(Math.log2(canvas.height));
   }
@@ -125,7 +139,7 @@ async function geometry(mesh: Mesh, name: string, kind: string, origin: Object3D
     if (instanced?.instanceColor && !placement) instanced.getColorAt(n, base);
     if (m.color) base.multiply(m.color);
     const e = transform.elements;
-    const span = Math.hypot(e[0],e[1],e[2]);
+    const span = Math.hypot(e[0],e[1],e[2]), tall = Math.hypot(e[4],e[5],e[6]);
     const turns = !!a.bush && Math.hypot(e[8],e[9],e[10]) > 1.5;
     const across = transform.determinant() < 0 ? -span : span;
     const style = Math.floor(4 * frac(transform.elements[12] * .137 + transform.elements[14] * .291));
@@ -133,6 +147,8 @@ async function geometry(mesh: Mesh, name: string, kind: string, origin: Object3D
       const at = (n * verts + i) * 9;
       mesh.getVertexPosition(i, vector);
       let u = a.uv?.getX(i) ?? 0, v = a.uv?.getY(i) ?? 0;
+      // How far a gust carries this part of a tree, squared up from its foot. The trunk stays fixed.
+      const flex = a.corner || a.bush ? Math.max(0, vector.y + (a.corner?.getY(i) ?? 0)) ** 2 * tall : 0;
       // Leaves use the normal slot for the distance from their pivot and
       // their cutout coordinates. The tree follows the camera in Unity.
       if (a.corner) {
@@ -141,12 +157,12 @@ async function geometry(mesh: Mesh, name: string, kind: string, origin: Object3D
         u = a.tile.getX(i) + u * a.tile.getZ(i);
         v = a.tile.getY(i) + v * a.tile.getW(i);
       } else if (turns) {
-        normal.set(vector.x*across,0,0);
+        normal.set(vector.x*across,flex,0);
         vector.set(0,vector.y,0);
-      } else if (kind === "canopy") normal.set(0,0,0);
+      } else if (kind === "canopy") normal.set(0,flex,0);
       else if (a.normal) normal.fromBufferAttribute(a.normal, i).applyNormalMatrix(norm);
       else normal.set(0, 1, 0);
-      if (mesh.name === "house-walls") {
+      if (mesh.name.startsWith("house-walls")) {
         u = ((style % 2) + .012 + u * .976) * .5;
         v = (Math.floor(style / 2) + .012 + v * .976) * .5;
       }
@@ -161,7 +177,8 @@ async function geometry(mesh: Mesh, name: string, kind: string, origin: Object3D
       colour.convertLinearToSRGB();
       const c = at * 4 + 32;
       b[c] = rgb(colour.r); b[c + 1] = rgb(colour.g); b[c + 2] = rgb(colour.b);
-      b[c + 3] = kind === "canopy" ? a.corner ? 0 : turns ? 128 : 255 :
+      b[c + 3] = kind === "jelly" ? rgb(a.color.getW(i)) :
+        kind === "canopy" ? a.corner ? Math.min(60, Math.round(flex * 1.5)) : turns ? 128 : 255 :
         a.region ? a.region.getX(i) : a.tint ? rgb(a.tint.getX(i)) : 255;
     }
     for (let k = 0; k < count; k++) indices[n * count + k] = n * verts + (g.index ? g.index.getX(k) : k);
@@ -189,14 +206,20 @@ function components(group: Object3D) {
 
 async function river() {
   const scene = new Scene();
-  const world = createEnvironment(scene, "high", lightingFor("afternoon"), true);
+  // Only the sunlight on the banks is drawn with this, once, as the scenery is built.
+  const renderer = new WebGLRenderer({ stencil: true });
+  const world = createEnvironment(scene, renderer, "high", lightingFor("afternoon"), true);
   await world.ready;
   world.update(0, 30);
+  renderer.dispose();
+  const city = northSydney();
+  city.name = "north-sydney";
+  scene.add(city);
   scene.updateMatrixWorld(true);
   console.log("Lane Cove", JSON.stringify(world.stats));
   for (const mesh of components(scene)) {
     const name = mesh.name;
-    if (name === "piling-rings" || name === "jetty-shade" || name === "far-water") continue;
+    if (["piling-rings", "jetty-shade", "far-water", "jetties-mirrored"].includes(name)) continue;
     if (name.startsWith("yachts-")) {
       if (name.endsWith("-far")) continue;
       const far = scene.getObjectByName(name + "-far") as Mesh;
@@ -208,6 +231,26 @@ async function river() {
       : name.startsWith("terrain") ? "ground" : "bank";
     await geometry(mesh, name, kind, null);
   }
+  return groundShade(world.assets!.shade!);
+}
+
+/** Where trees, houses and jetties darken the ground, as one picture of the river from above, 1280 m a side. */
+async function groundShade({ broad }: GroundShade) {
+  const { data, width, height } = broad.image as { data: Uint8Array; width: number; height: number };
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!, picture = ctx.createImageData(width, height);
+  for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+    const k = 4 * (j * width + i), at = 4 * ((height - 1 - j) * width + i);
+    // The edge is carried on past the picture, so leave it clear.
+    const edge = !i || !j || i === width - 1 || j === height - 1;
+    const light = edge ? 1 : (1 - .72 * data[k] / 255) * (1 - .36 * data[k + 2] / 255);
+    picture.data[at] = picture.data[at+1] = picture.data[at+2] = rgb(light ** (1 / 2.2));
+    picture.data[at+3] = 255;
+  }
+  ctx.putImageData(picture, 0, 0);
+  return paint(new CanvasTexture(canvas), "Ground shade");
 }
 
 // Ask the hull builder to identify the outside and the cockpit with two marker
@@ -293,6 +336,8 @@ async function sabot() {
   for (const entry of FLEET) {
     const own = entry === TOM_TOM;
     const shell = own ? view.hullMap : hullLiveryTexture(entry);
+    // Only Tom Tom has timber. One hull is drawn for them all, so the rest have theirs painted over in white.
+    if (!own) whitewash(shell);
     const cloth = own ? view.sailMap : sailTexture({ number: entry.sail, full: false, study: true,
       rig: entry.livery.rig, cloth: shadeHex(entry.livery.sail, .8) });
     const max = own ? 2048 : 512;
@@ -315,36 +360,82 @@ async function sabot() {
   return { farOffset, farCount: far.length };
 }
 
-// The original sculling animation solves every arm and leg for the oar handles.
-// Bake its four stroke quarters in shell space, leaving Unity to interpolate them.
+// The original sculling animation solves every arm and leg for the oar handles, and the page goes on doing so. Unity has
+// one rower, whose parts each carry the number of the joint they move with and what they are dyed with.
 async function rowers() {
   const scene = new Scene(), pose = createSculls(scene);
-  const group = scene.getObjectByName("rowing-quads")!;
-  const batches = components(group) as InstancedMesh[];
-  if (batches.length !== 7) throw Error("Unexpected rowing quad");
-  const base = new Object3D(), matrix = new Matrix4(), colour = new Color();
-  for (let lane = 0; lane < 2; lane++) {
-    for (let q = 0; q < 4; q++) {
-      pose((q * Math.PI / 2 - (lane ? -1 : 1)) / 2.9, true);
-      batches[0].getMatrixAt(lane, base.matrixWorld);
-      for (const [i, source] of batches.entries()) {
-        if (i < 3 && q > 0) continue;
-        const count = source.count / 2;
-        const sample = new InstancedMesh(source.geometry, source.material, count);
-        for (let j = 0; j < count; j++) {
-          source.getMatrixAt(lane * count + j, matrix);
-          sample.setMatrixAt(j, matrix);
-          if (source.instanceColor) {
-            source.getColorAt(lane * count + j, colour);
-            sample.setColorAt(j, colour);
-          }
-        }
-        const name = "quad" + lane + "_" + i + (q ? "-" + q : "");
-        await geometry(sample, name, i < 3 ? "shell" : "stroke", base, -1);
-        sample.dispose();
+  const { hull, oars, trunks, heads, parts } = crewParts(scene);
+  pose(0, true);
+  const dyed = new Color(), base = new Object3D(), dyes: string[] = [];
+  for (let lane = 0; lane < hull[0].count; lane++) {
+    hull[0].getMatrixAt(lane, base.matrixWorld);
+    for (const [i, source] of hull.entries()) {
+      const shape = source.geometry.clone(), { color } = shape.attributes;
+      if (!i) {
+        // Only the white parts of the hull carry the club colour.
+        source.getColorAt(lane, dyed);
+        for (let v = 0; v < color.count; v++) if (color.getY(v) > .999) color.setXYZ(v, dyed.r, dyed.g, dyed.b);
       }
+      const mesh = new Mesh(shape, source.material);
+      mesh.matrixWorld.copy(base.matrixWorld);
+      await geometry(mesh, "quad" + lane, "prop", base, -1);
+    }
+    trunks.getColorAt(lane * CREW, dyed);
+    dyes.push("#" + dyed.getHexString());
+    for (let seat = 0; seat < CREW; seat++) {
+      heads.getColorAt(lane * CREW + seat, dyed);
+      dyes.push("#" + dyed.getHexString());
+      const hair = .7 + 2 * dyed.r;
+      dyes.push("#" + dyed.setRGB(hair / 2, hair / 2, hair / 2).getHexString());
     }
   }
+  const jointed = (part: (typeof parts)[number], side: number) => {
+    const { mesh, joint } = part;
+    const shape = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    const { position, tinted, region } = shape.attributes, marks = new Float32Array(position.count * 2);
+    for (let i = 0; i < position.count; i++) {
+      marks[2*i] = joint + side;
+      marks[2*i+1] = mesh === oars ? PLAIN : mesh === trunks ? tinted.getX(i) ? SHIRT : PLAIN :
+        region ? [PLAIN, SKIN, HAIR][region.getX(i)] : tinted && part.joint === 6 && !tinted.getX(i) ? PLAIN : SKIN;
+    }
+    const bare = new BufferGeometry();
+    for (const name of ["position", "normal", "color"]) bare.setAttribute(name, shape.attributes[name]);
+    bare.setAttribute("uv", new Float32BufferAttribute(marks, 2));
+    return bare;
+  };
+  const figure = async (name: string, chosen: typeof parts) => {
+    const shape = mergeGeometries(chosen.flatMap(part => Array.from({ length: part.each }, (_, side) => jointed(part, side))));
+    await geometry(new Mesh(shape, new MeshStandardMaterial({ vertexColors: true, roughness: .75 })), name, "rower", null, -1);
+  };
+  // The river shows the shirts upside down, and only them. The oars are drawn again where they dip under it.
+  await figure("rower-trunk", parts.filter(part => part.mesh === trunks));
+  await figure("rower", parts.filter(part => part.mesh !== trunks));
+  await figure("rower-oars", parts.filter(part => part.mesh === oars));
+  return dyes;
+}
+
+/** One gull, each wing in ribs that turn about their own place on the spar, and one moon jelly. */
+async function wildlife() {
+  const { points, normals, colours, index, wings } = silverGull();
+  const position = points.flatMap(p => p.toArray()), ribs = new Float32Array(points.length * 2);
+  for (const { side, ribs: wing } of wings) for (const [n, { start, end, pivot }] of wing.entries()) {
+    for (let i = start; i < end; i++) {
+      position[3*i] -= pivot.x; position[3*i+1] -= pivot.y; position[3*i+2] -= pivot.z;
+      ribs[2*i] = side * (n + 1);
+      ribs[2*i+1] = -pivot.z;
+    }
+  }
+  const gull = new BufferGeometry();
+  gull.setAttribute("position", new Float32BufferAttribute(position, 3));
+  gull.setAttribute("normal", new Float32BufferAttribute(normals.flatMap(n => n.toArray()), 3));
+  gull.setAttribute("color", new Float32BufferAttribute(colours, 4));
+  gull.setAttribute("uv", new BufferAttribute(ribs, 2));
+  gull.setIndex(index);
+  await geometry(new Mesh(gull, new MeshStandardMaterial({ vertexColors: true, roughness: .93 })), "gull", "gull", null, -1);
+  const pond = new Scene();
+  jellyfish(pond);
+  const bells = pond.getObjectByName("moon-jellies") as InstancedMesh;
+  await geometry(new Mesh(bells.geometry, new MeshStandardMaterial({ vertexColors: true })), "jelly", "jelly", null, -1);
 }
 
 // Capture the same coloured marks used by the ladder, one reusable prefab per style.
@@ -383,9 +474,10 @@ async function targets() {
 }
 
 export async function author() {
-  await river();
+  const shade = await river();
   const crew = await sabot();
-  await rowers();
+  const dyes = await rowers();
+  await wildlife();
   await targets();
   const pond = new Scene();
   createFish(pond);
@@ -393,8 +485,6 @@ export async function author() {
   fish.visible = true;
   fish.updateMatrixWorld(true);
   for (const part of components(fish)) await geometry(part,"mullet","prop",null);
-  const ring = pond.children.find(child => child !== fish) as Mesh;
-  await geometry(ring,"splash","prop",null);
   const props: [string, Object3D][] = [
     ["start", startBuoy(24, START_FLAG, true)], ["finish", startBuoy(24, FINISH_FLAG, true)],
     ["speedboat", speedboat()], ["cruiser", cruiser()], ["rivercat", riverCat()],
@@ -408,5 +498,8 @@ export async function author() {
   }
   const ripples = await field(createRippleTexture(4), "Wave slopes");
   const foam = await field(createFoamTexture(), "Foam");
-  return { version: 6, ...crew, ripples, foam, meshes, maps, fleet, size };
+  const sky = await new TextureLoader().loadAsync("environment/river-clouds.webp");
+  sky.flipY = false;
+  const clouds = await paint(sky, "River clouds", 4096);
+  return { version: 7, ...crew, ripples, foam, shade, clouds, dyes, meshes, maps, fleet, size };
 }

@@ -2,13 +2,25 @@
 
 For the separate iPad comparison product and its 17-trial rehearsal, see [River Check](RiverCheck/README.md).
 
-Open **Tom Tom.html** in Chrome for the full Lane Cove game. The file contains the Unity Web player, terrain, fonts, rules and controls. It works offline. Keep the file name and location stable if you want the browser to remember local progress.
+[tomtom.seankoji.com](https://tomtom.seankoji.com) draws the Lane Cove River with this Unity player in desktop browsers. The rules, menus, sound, coach and saved progress are the same code as before. Only the 3D picture comes from Unity.
 
-For a native window on an Apple silicon Mac, unzip **Tom-Tom-Mac.zip** and open **Tom Tom.app**. This is a local ad hoc build. It has no Developer ID signature or notarisation. If macOS blocks a transferred copy, use the offline Web edition or build a local copy from source.
+The original Three.js player is still part of the website and draws:
+
+* phones and tablets
+* Free sail, because Sydney Harbour is not in Unity yet
+* connections with Data Saver on, or too slow for the bigger download
+* any browser where Unity can't start, including after it fails once in a visit
+* the iPad and Windows apps, Tom Tom Studio and the art checks
+
+`src/engine.ts` makes that choice. **Settings → River** switches between New (Unity) and Classic (Three.js) and remembers it. Add `?engine=unity` or `?engine=three` to the address to try one without changing the setting.
+
+The menu works at once, while Unity is fetched behind a still picture of the river. A race started before Unity is ready waits on its first tick and shows how much has arrived. After six seconds it also offers the classic river.
+
+The native Mac player in `.artifacts/unity-port/Tom Tom.app` is a test build for measurements. It has no sound, lessons, ladder, boat choice, two-player mode, replay or Free sail.
 
 ## Sailing
 
-Choose Sprint for four boats, Full river for 21 or Free sail to explore. Easy puts a second sailor aboard to trim. Normal adds the mainsheet. Hard adds gusts, lulls and wind shifts.
+The keys on the website and in the native Mac test build:
 
 | Action | Web | Mac app |
 | --- | --- | --- |
@@ -22,17 +34,15 @@ Choose Sprint for four boats, Full river for 21 or Free sail to explore. Easy pu
 | Sound | M | Silent |
 | Return to the dock | Pause and choose Home | M |
 
-The Web edition keeps the browser game's lessons, ladder, boat selection, audio, replay, review and local two-player mode. Two Players uses the original 2D view and suspends the Unity camera. The Mac app has its own dock, race instruments and results. It covers the three sailing modes, with one player, one boat selection and a 9-knot free sail. It omits the Web edition's audio, lessons, ladder, boat selection, two-player mode and replay tools. Both editions sail Lane Cove. Changes to Sydney Harbour that were in progress during this work are outside the comparison.
-
 ## How it works
 
 The Unity scene uses the built-in render pipeline. C# draws the shore, boats, rigging, crew, course marks, traffic, wind, waves, reflections, shadows, wakes and spray. A binary asset bake runs the game's existing geometry and paint builders with Canvas and the local 3D models. The Unity importer packs the result into meshes and textures under `unity/Assets/Generated`.
 
-The rules still run at 60 simulation ticks per second. The Web host uses the existing TypeScript simulation, camera, interface and Web Audio code. The Mac host runs a local bundle of the same rules in macOS JavaScriptCore and draws a Unity interface. Both use some Three.js maths and scene data. Unity owns the 3D renderer on both platforms. The Web build rejects a bundled Three.js WebGL renderer.
+The rules still run at 60 simulation ticks per second. The Web host uses the existing TypeScript simulation, camera, interface and Web Audio code. The Mac host runs a local bundle of the same rules in macOS JavaScriptCore and draws a Unity interface. Both use some Three.js maths and scene data. Unity owns the 3D renderer on both platforms.
 
-`unity/Web/packet.ts` and `unity/Assets/FleetFrame.cs` define the versioned buffer shared by the two hosts. On Web, a C# update reads the buffer from the browser through the WebGL plug-in. On Mac, the game copies a typed array out of JavaScriptCore. A reset flag clears the previous pose after a jump or restart. The packet includes the eight wave components, each helm's local wind and sheet position, the powerboat crossing and the gust field.
+`unity/Web/packet.ts` and `unity/Assets/FleetFrame.cs` define the versioned buffer shared by the two hosts. On Web, a C# update reads the buffer from the browser through the WebGL plug-in. On Mac, the game copies a typed array out of JavaScriptCore. A reset flag clears the previous pose after a jump or restart. The packet includes the eight wave components, each helm's local wind and sheet position, the powerboat crossing, the gust field, the gulls, the fish, the jellyfish and the rowing crews.
 
-While a race is paused, the Web edition stops drawing the 3D scene but still refreshes its instruments every frame. This wastes a little power. It was found after the measurements, so it stays as it is in the measured player.
+While a race is paused, the Web edition stops drawing the 3D scene but still refreshes its instruments every frame.
 
 ### Graphics settings
 
@@ -44,22 +54,27 @@ While a race is paused, the Web edition stops drawing the 3D scene but still ref
 
 Balanced keeps about 18% of the full reflection pixels. The main view stays at the selected drawing size. The Web edition chooses its initial scale from the window size and device pixel ratio, with a 1.5 cap and a 0.5 floor. Balanced targets up to 1920 × 1080 pixels, Fast targets 1280 × 720. Menu changes adjust effects. To choose the initial pixel budget as well, load the game with `?preset=balanced`, `?preset=reference` or `?preset=fast`. The measurement harness uses `fixedDpr=1` for equal-size runs.
 
-## Build from source
+## Changing the player
 
-Start at the repository root, one level above this file. The source archive contains the host files used for the comparison, including the audio and main-loop edits present when the baseline was frozen. The regular Three.js entry point stays in place.
+GitHub and Vercel have no Unity editor, so the finished player is kept in `unity/Player` and the website build copies it. A test fails if anything it was built from has changed since: the C#, shaders and packages, the packet layout or `tools/unity/author.ts`. Artwork that `author.ts` borrows from `src/render` is not covered by that test. **After changing how the boats, houses, trees, yachts or crew look in Three.js, build the player again** or the two will drift apart.
 
-Use Node 24, installed Chrome and a licensed Unity 6000.3.31f1 editor with Web Build Support. The build script locates the default macOS Hub installation. Set `UNITY_EDITOR` to the editor executable for a different installation. Build the Mac target on Apple silicon. Close any editor instance holding this project before a batch build.
+Each build adds about 23 MB to the repository for good. Try changes with `--quick` and commit a finished player once.
+
+You need Node 24, Chrome, `cwebp` and a licensed Unity 6000.3.31f1 editor with Web Build Support. Close any editor holding this project first. The script finds the default macOS Hub installation. Set `UNITY_EDITOR` to use another.
 
 ```sh
 npm ci
-node_modules/.bin/tsc --noEmit
-node_modules/.bin/tsc -p tools/unity/tsconfig.json
-node tools/unity/release.mjs web mac
+node tools/unity/release.mjs web
+npm run test:site
 ```
 
-Use just `web` or `mac` as the final argument to build one target. All build output goes into `.artifacts/unity-port/`. The important results are `Tom Tom.html`, the hosted Web folder `player/`, and `Tom Tom.app`. Serve the entire hosted folder together, including the Build directory and environment files. The single HTML file needs no server.
+That bakes the artwork, builds with Unity, packs the player into `unity/Player` with fresh pictures for the menu, and builds the website into `.artifacts/unity-port/site`. Packing takes several minutes. To look at a change sooner, run `node tools/unity/pack.mjs --quick` after a Unity build, then `npm run build:site -- --outDir .artifacts/unity-port/site`. Pack it again without `--quick` before committing.
 
-For Play mode, run `node tools/unity/bake.mjs` and `node tools/unity/native.mjs`. Open the `unity` directory in the editor and choose **Tom Tom → Open sailing scene**. On Mac, Play mode uses the native controls. Other editor platforms have a visual preview. Regenerate the bake after changing artwork or terrain and regenerate the native bundle after changing the rules or packet layout. Leave Library, Temp and the generated scene and assets out of source control.
+`npm run test:site` checks the build in `dist`, so run `npm run build:site` first if you skipped it. `node tools/unity/start.mjs` reports how soon the menu and river appear and how long the page stops while Unity starts. Give it a speed in megabits a second to imitate a slower connection.
+
+`node tools/unity/release.mjs mac` builds the native test player on Apple silicon.
+
+For Play mode, run `node tools/unity/bake.mjs` and `node tools/unity/native.mjs`. Open the `unity` directory in the editor and choose **Tom Tom → Open sailing scene**. On Mac, Play mode uses the native controls. Leave Library, Temp and the generated scene and assets out of source control.
 
 ## Verify gameplay
 
@@ -68,13 +83,12 @@ node --test tools/unity/metrics.test.mjs
 python3 -B tools/unity/visual_test.py
 node tools/unity/helm-test.mjs
 node tools/unity/inspection.mjs
-node tools/unity/playtest.mjs --offline
 node tools/unity/playtest.mjs --quick
 node tools/unity/mac-test.mjs native01
 codesign --verify --deep --strict ".artifacts/unity-port/Tom Tom.app"
 ```
 
-The inspection checks hard wind, course and outing markers, rendering on pause and resume, Two Players, graphics settings and the default 1440p drawing buffer. The playtest steers by keyboard, drags the tiller and sheet in Chrome touch emulation, completes First sail and checks menus. Without `--quick` it also sails two complete recorded races, checks their finish times and enters review and practice. The offline run rejects network requests. The Mac test opens a real Metal window and checks five scenes, steering, pause and clean exit. Give each native check a fresh output name.
+The inspection and playtest use the website build in `.artifacts/unity-port/site`. The inspection checks hard wind, course markers, rendering on pause and resume, Two Players, graphics settings and the default 1440p drawing buffer. The playtest steers by keyboard, drags the tiller and sheet in Chrome touch emulation, completes First sail and checks menus. Without `--quick` it also sails two complete recorded races, checks their finish times and enters review and practice. The Mac test opens a real Metal window and checks five scenes, steering, pause and clean exit. Give each native check a fresh output name.
 
 The separate helm test needs the macOS JavaScriptCore command at `/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc`. It sends Sprint and Full river steering events to the native rules bundle right through the finish. It checks the finish tick, time, place, course progress and return to the dock. The Mac player test covers the actual Unity window and Metal rendering.
 
@@ -83,7 +97,7 @@ The separate helm test needs the macOS JavaScriptCore command at `/System/Librar
 The image checks need Python with NumPy and Pillow, Tesseract 5 with English data, and FFmpeg and FFprobe with H.264 encoding. The tests open one hardware-accelerated Chrome instance or one native player at a time. Run them on a quiet Mac once other builds and graphics workloads finish.
 
 ```sh
-node_modules/.bin/vite build --outDir .artifacts/unity-port/web
+npm run build:site -- --outDir .artifacts/unity-port/site
 node tools/unity/scenario.mjs
 node tools/unity/suite.mjs release stills time auto tune gpu motion motion2x
 node tools/unity/mac-bench.mjs release measure 1280x720
@@ -95,6 +109,8 @@ node tools/unity/clips.mjs release
 node tools/unity/report.mjs release
 node tools/unity/report-test.mjs release
 ```
+
+Both players are measured in the same website build. [RESULTS.md](RESULTS.md) holds the comparison made before the two were joined.
 
 Open `.artifacts/unity-port/results/release-comparison.html` for an offline report. It includes the original 720p captures, a four-second replay, measurements and trial tables. Use A and B to switch players without changing the race instant. Choose Full river to compare Unity's two reflection settings. Use Reveal players to see which image is which. The last test checks the report offline in Chrome at widths from 320 to 1440 pixels.
 

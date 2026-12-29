@@ -14,12 +14,13 @@ namespace TomTom
     {
         private const string Source = "../.artifacts/unity-port/regatta.bin";
         private const string Target = "Assets/Generated/Regatta.asset";
-        private const int Version = 6;
+        private const int Version = 7;
 
 #pragma warning disable CS0649 // JsonUtility fills the manifest fields.
         [Serializable] class Manifest
         {
-            public int version, size, ripples, foam, farOffset, farCount;
+            public int version, size, ripples, foam, shade, clouds, farOffset, farCount;
+            public string[] dyes;
             public Geometry[] meshes;
             public Paint[] maps;
             public Livery[] fleet;
@@ -79,6 +80,7 @@ namespace TomTom
                         name = item.name, wrapMode = TextureWrapMode.Clamp,
                         anisoLevel = 4, filterMode = FilterMode.Trilinear
                     };
+                    if (i == catalog.clouds) texture.wrapModeU = TextureWrapMode.Repeat;
                     if (!texture.LoadImage(reader.ReadBytes(item.length)))
                         throw new InvalidDataException("Invalid map " + item.name);
                     // An A14 cannot sample DXT5, and Unity will not write it to an iOS player.
@@ -97,6 +99,9 @@ namespace TomTom
 
                 regatta.ripples = regatta.maps[catalog.ripples];
                 regatta.foam = regatta.maps[catalog.foam];
+                regatta.shade = regatta.maps[catalog.shade];
+                regatta.clouds = regatta.maps[catalog.clouds];
+                regatta.dyes = catalog.dyes;
                 // A referenced material also retains the instancing shader variant in players.
                 regatta.mooring = new Material(Shader.Find("TomTom/Paint"))
                     { name = "Moored boats", enableInstancing = true };
@@ -107,7 +112,7 @@ namespace TomTom
                 {
                     reader.BaseStream.Position = start + item.offset;
                     var mesh = ReadMesh(reader, item);
-                    if (item.kind == "sailor" || item.kind == "stroke")
+                    if (item.kind == "sailor")
                     {
                         int split = item.name.IndexOf('-');
                         if (split < 0) poses[item.name] = mesh;
@@ -116,8 +121,7 @@ namespace TomTom
                             // Keep the posed vertex positions in spare UV sets for the vertex shader.
                             var body = poses[item.name.Substring(0, split)];
                             if (body.vertexCount != mesh.vertexCount) throw new InvalidDataException("Pose mismatch");
-                            int channel = item.kind == "stroke" ? int.Parse(item.name.Substring(split+1))
-                                : item.name.EndsWith("-hike") ? 1 : 2;
+                            int channel = item.name.EndsWith("-hike") ? 1 : 2;
                             body.SetUVs(channel, mesh.vertices);
                             var bounds = body.bounds;
                             bounds.Encapsulate(mesh.bounds);
@@ -258,7 +262,7 @@ namespace TomTom
             // The source scenery builder emits triangle lists. Share only exact
             // duplicates, preserving every UV seam, hard edge and paint boundary.
             // Morph targets and moving crew depend on the original vertex IDs.
-            if (item.kind == "bank" || item.kind == "ground" || item.kind == "prop" || item.kind == "canopy")
+            if (item.kind == "bank" || item.kind == "ground" || item.kind == "prop" || item.kind == "canopy" || item.kind == "rower")
             {
                 var known = new Dictionary<(Vector3,Vector3,Vector2,Color32),int>();
                 var remap = new int[count];

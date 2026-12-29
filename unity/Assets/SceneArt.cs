@@ -27,6 +27,8 @@ namespace TomTom
             Shader.SetGlobalTexture("_Grain", noise);
             Shader.SetGlobalTexture("_Ripples", data.ripples);
             Shader.SetGlobalTexture("_Lace", data.foam);
+            Shader.SetGlobalTexture("_GroundShade", data.shade);
+            Shader.SetGlobalTexture("_Clouds", data.clouds);
             mask = Material("Cockpit");
             rope = Material("Paint");
             sky = Material("Sky");

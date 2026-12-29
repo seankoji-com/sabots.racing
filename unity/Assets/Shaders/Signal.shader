@@ -1,12 +1,15 @@
 Shader "TomTom/Signal"
 {
-    Properties { _Colour ("Signal", Color) = (1,.75,.15,1) _Line ("Line", Float) = 0 }
+    Properties { _Colour ("Signal", Color) = (1,.75,.15,1) _Line ("Line", Float) = 0
+        [HideInInspector] _Where ("Water only", Int) = 8 }
     SubShader
     {
         Tags { "Queue"="Transparent+10" }
         Pass
         {
             Cull Off ZWrite Off
+            // A line is lifted clear of the waves, and lights only the water that can be seen: River marks that with bit 1.
+            Stencil { ReadMask 2 WriteMask 0 Ref 2 Comp [_Where] }
             Blend SrcAlpha OneMinusSrcAlpha
             CGPROGRAM
             #pragma vertex vert
@@ -42,7 +45,8 @@ Shader "TomTom/Signal"
                 {
                     float d = abs(i.uv.x-.5)*2;
                     float3 tint = _Line > 1.5 ? lerp(float3(.09,.15,.28),1,fmod(floor(i.uv.y*46)+step(.5,i.uv.x),2)) : float3(1,.92,.36);
-                    return half4(tint, .19*(1-d) + .74*(1-smoothstep(.07,.15,d)));
+                    // The bright core is never thinner than a pixel, or it would come and go with the distance.
+                    return half4(tint, .19*saturate(1-d) + .74*(1-smoothstep(.07,max(.15,3*fwidth(i.uv.x)),d)));
                 }
                 float u = i.uv.x + abs(.5-i.uv.y)*.156;
                 float stripe = _Line < 0 ? smoothstep(.30,.314,u) - smoothstep(.389,.40,u) +

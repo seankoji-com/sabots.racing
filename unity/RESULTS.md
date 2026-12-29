@@ -1,5 +1,7 @@
 # Unity and Three.js on Lane Cove
 
+> Measured on 28 December 2026 on an earlier copy of the game, before Unity joined the website. The website's Unity player has since gained the gulls, rowers, jellyfish, fish and new sky, haze and water, and Three.js has changed too.
+
 Unity was faster in 2 of the four fixed-size tests. Both reached the 60 FPS ceiling in 2 tests.
 
 With normal settings both games run near 60 FPS. At 1440p, each game reaches that rate by drawing fewer pixels than the window has. In Sprint, Three.js draws 77% of them and Unity 56%, so Three.js draws 1.4 times as many. In Full river, Three.js draws 29% of them and Unity 56%, so Unity draws 1.9 times as many.

@@ -34,5 +34,8 @@ for (const target of platforms) {
   const built = readFileSync(log,"utf8").split("\n").find(line=>line.startsWith(web?"Tom Tom Web built":"Tom Tom Mac built"));
   assert.ok(built,"Unity did not report a successful build. Check "+log);
   console.log(built);
-  if (web) { tool("build"); tool("package"); }
+  if (web) {
+    tool("pack");
+    run("npm","run","build:site","--","--outDir",".artifacts/unity-port/site");
+  }
 }

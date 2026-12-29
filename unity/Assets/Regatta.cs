@@ -26,7 +26,9 @@ namespace TomTom
         public Part[] parts;
         public Texture2D[] maps;
         public Livery[] fleet;
-        public Texture2D ripples, foam;
+        public Texture2D ripples, foam, shade, clouds;
+        /// <summary>For each quad, its shirt and then each rower's skin and hair. Hair is stored at half strength.</summary>
+        public string[] dyes;
         public Material mooring;
 
         public Part Find(string name)

@@ -58,10 +58,10 @@ Shader "TomTom/Sail"
                 wrinkle *= .024 * saturate(1-2*length(clew));
                 float weave = (tex2D(_Grain,uv*1.6).b-.5)*.029;
                 float sun = dot(n,_Sun.xyz);
-                float3 light = .924 + _Sunlight.rgb * (.17*saturate(sun) + .20*saturate(-sun)) + weave + wrinkle;
+                float3 light = .924*_Skylight.rgb + _Sunlight.rgb*_Sunlight.a * (.17*saturate(sun) + .20*saturate(-sun)) + weave + wrinkle;
                 float rim = pow(1-saturate(dot(view,n)),5);
                 float3 rgb = cloth * light + rim*.055 + .032;
-                return half4(mist(rgb,length(eye)), (.936 + ink.a*.06)*_Opacity);
+                return half4(mist(rgb,eye), (.936 + ink.a*.06)*_Opacity);
             }
             ENDCG
         }

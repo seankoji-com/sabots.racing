@@ -14,6 +14,8 @@ The game is built for a 10-year-old who is learning to sail. The breeze is a nor
 
 GitHub Actions deploys [Tom Tom](https://tomtom.seankoji.com) after the build and tests pass on `main`. The deploy job uploads the checkout directly to Vercel. Pull requests skip deployment.
 
+Desktop browsers get a Unity picture of the Lane Cove River. Phones, tablets, Free sail, slow connections and browsers that can't run Unity get the original Three.js one, and **Settings → River** switches between them. Vercel builds the site with `npm run build:site` and the finished Unity player kept in `unity/Player`. [unity/README.md](unity/README.md) covers changing it. `npm run build` leaves Unity out and is what the iPad and Windows apps use.
+
 Set the GitHub Actions secret `VERCEL_TOKEN` to a token with access to the `tom-tom` project on the `seankoji` team. To retry, open **Actions → Game checks** for the latest push to `main` and rerun the failed job. Older runs skip deployment once `main` advances.
 
 ## Analytics

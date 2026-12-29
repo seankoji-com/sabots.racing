@@ -64,6 +64,7 @@ import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/ser
 import { adaptForNativeApp, endLoading, inNativeApp } from "./native-app";
 import { loadingScreenDrawn } from "./loading-screen";
 import { startAnalytics } from "./analytics";
+import { bindEngineChoice, chooseEngine, HAS_UNITY, handOver, surroundings, takeLaunch } from "./engine";
 import { createCruise } from "./cruise";
 
 
@@ -232,6 +233,8 @@ if (qualityButton) {
     location.assign(url.href);
   });
 }
+
+const resetEngineConfirm = bindEngineChoice("three", () => docked);
 
 const sharpButton = document.querySelector<HTMLButtonElement>("#sharp-toggle")!;
 function labelSharp() {
@@ -676,6 +679,8 @@ function pause() {
   cueMore();
 }
 function home() {
+  // Only here for a sail on the harbour: the menu belongs to the other player.
+  if (visiting) return handOver("unity");
   restart(undefined, { startMode: "learn" }, true);
   showDock(true);
   document.querySelector<HTMLButtonElement>("#sail")!.focus({ preventScroll: true });
@@ -728,6 +733,7 @@ document.querySelector("#retry")!.addEventListener("click", () => {
 });
 optionsPanel.addEventListener("close", () => {
   resetQualityConfirm();
+  resetEngineConfirm();
   // Give Space back to the helm on resume. Home and Settings keep their dock focus.
   document.querySelector<HTMLButtonElement>("#pause")!.blur();
 });
@@ -1735,6 +1741,13 @@ window.__tomtom = {
     gpu: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries },
   }),
 };
+
+// Unity draws the river but not Free sail, which is sailed here.
+const launch = takeLaunch("three");
+/** Here for this one sail: the next visit to the menu would have the Unity player. */
+const visiting = HAS_UNITY && !!launch && chooseEngine(surroundings()) === "unity";
+if (launch?.freeFrom !== undefined) void openHarbour().then(() => restart(undefined, launch), () => {});
+else if (launch) restart(undefined, launch);
 
 // Last, so that if anything in the set-up or the first frame fails, the iPad app's loading screen stays up to say so.
 requestAnimationFrame((now) => { frame(now); endLoading(); });

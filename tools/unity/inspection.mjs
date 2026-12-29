@@ -4,11 +4,13 @@
 import { chromium, expect } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { preview } from "vite";
 
 const root = resolve(".artifacts/unity-port");
 const out = resolve(root,"inspection");
 mkdirSync(out,{recursive:true});
+process.env.TOMTOM_UNITY = "1";
+const server = await preview({ build:{ outDir:resolve(root,"site") }, preview:{ host:"127.0.0.1",port:0 }, logLevel:"error" });
 const browser = await chromium.launch({ channel:"chrome", args:process.platform === "darwin"
   ? ["--use-angle=metal","--enable-gpu"] : ["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"] });
 const errors = [], record = {};
@@ -19,7 +21,6 @@ try {
     if (m.type()==="error" || /exception:|shader error|failed to compile/i.test(m.text()))
       errors.push(m.text().slice(0,350));
   });
-  await page.context().setOffline(true);
   page.setDefaultTimeout(60000);
   await page.addInitScript(()=>{
     const gl = WebGL2RenderingContext.prototype;
@@ -40,9 +41,9 @@ try {
       };
     }
   });
-  const game = pathToFileURL(resolve(root,"Tom Tom.html")).href;
+  const game = server.resolvedUrls.local[0];
   async function open(params) {
-    await page.goto(game+"?touch=0&telemetry=0&"+params);
+    await page.goto(game+"?engine=unity&touch=0&telemetry=0&"+params);
     await page.waitForFunction(()=>window.__tomtom?.frames()>5,null,{timeout:180000});
     await page.evaluate(()=>{
       const send = window.tomTomUpdate;
@@ -89,7 +90,7 @@ try {
   record.course = await page.evaluate(()=>{
     const f = window.packet, pins = 64 + 22*26;
     const marks = Array.from({length:f[15]},(_,i)=>({x:f[pins+4*i], z:f[pins+4*i+2], type:f[pins+4*i+3]}));
-    const gust = pins+16*4+8+3+1+120*6;
+    const gust = pins+16*4+3+1+120*6;
     const field = f.slice(gust+2,gust+2+64*64);
     return {marks,level:window.__tomtom.state().assistance, strength:f[gust], tile:f[gust+1],
       min:Math.min(...field),max:Math.max(...field)};
@@ -134,26 +135,6 @@ try {
     // Some drivers resolve the old framebuffer with one full-screen draw.
     expect(record[k].calls).toBeLessThanOrEqual(record[k].callbacks);
   }
-  await open("fixedDpr=1");
-  await page.click("#free-open");
-  await capture("free-menu");
-  await page.click('#outing button[data-wind="9"]');
-  await page.waitForFunction(()=>window.__tomtom.state().freeSail && window.packet?.[30]>10);
-  record.free = await page.evaluate(()=>{
-    const f = window.packet, pins = 64 + 22*26;
-    const marks = Array.from({length:f[15]},(_,i)=>({x:f[pins+4*i], z:f[pins+4*i+2], type:f[pins+4*i+3]}));
-    const {buoys} = window.__tomtom.state();
-    return {marks, collisions:buoys.map(({x,z})=>[x,z])};
-  });
-  expect(record.free.marks.map(m=>m.type)).toEqual([0,0,1,2,3,4,-6,-6,-7,-7,-7,-7,-11]);
-  expect(record.free.collisions).toHaveLength(6);
-  for (const [i,[x,z]] of record.free.collisions.entries()) {
-    expect(record.free.marks[i].x).toBeCloseTo(x,4);
-    expect(record.free.marks[i].z).toBeCloseTo(z,4);
-  }
-  await inspectMark(record.free.marks[5]);
-  await inspectMark(record.free.marks[6],3);
-  await inspectMark(record.free.marks.at(-1),3);
   await page.setViewportSize({width:2560,height:1440});
   await open("time=evening");
   await capture("evening");
@@ -167,4 +148,5 @@ try {
 } finally {
   if (errors.length) console.log("Player errors",errors.slice(0,5));
   await browser.close();
+  await server.close();
 }

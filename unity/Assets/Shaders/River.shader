@@ -17,7 +17,9 @@ Shader "TomTom/River"
             sampler2D _Mirror, _Gusts;
             float4 _Mirror_TexelSize;
             float _WindPower, _GustRange, _GustTile;
-            float2 _Breeze;
+            float2 _Breeze, _Shutter;
+            float4 _Hits[10];
+            int _HitCount;
             struct Varying { float4 pos:SV_POSITION; float4 screen:TEXCOORD0; float3 p:TEXCOORD1; float3 wave:TEXCOORD2; float2 wash:TEXCOORD3; };
             Varying vert(float4 p:POSITION)
             {
@@ -37,6 +39,12 @@ Shader "TomTom/River"
                 float2 slopes = (tex2D(_Ripples,uv).rg-.5)*7.2;
                 return dir*slopes.x + side*slopes.y;
             }
+            // Motion blur, as water/fragment.ts: the finest ripples drawn where they were when the shutter opened and closed.
+            float2 exposed(float2 p, float2 travel, float2 dir, float span, float drift)
+            {
+                if (dot(travel,travel) == 0) return capillary(p,dir,span,drift);
+                return .5*(capillary(p-travel,dir,span,drift)+capillary(p+travel,dir,span,drift));
+            }
             half4 frag(Varying i) : SV_Target
             {
                 float3 ray = _WorldSpaceCameraPos-i.p;
@@ -53,29 +61,54 @@ Shader "TomTom/River"
                 float lull = smoothstep(.08,.65,-gust-.24*(pull-.5))*nearWater;
                 float2 rough = capillary(p,normalize(_Breeze+.95*crosswind),7.9,drift*.95)*lerp(.045,.079,1-draw);
                 rough += capillary(p-3.1,normalize(_Breeze-1.1*crosswind),33,drift*1.7)*lerp(.023,.058,1-draw);
-                rough += capillary(p,normalize(_Breeze-.55*crosswind),2.9,drift*.52)*.071;
-                rough += capillary(p+1.7,normalize(_Breeze-.8*crosswind),1.13,drift*.31)*.072*draw;
+                float2 travel = _Shutter*(1-smoothstep(5,20,dist));
+                rough += exposed(p,travel,normalize(_Breeze-.55*crosswind),2.9,drift*.52)*.071;
+                rough += exposed(p+1.7,travel,normalize(_Breeze-.8*crosswind),1.13,drift*.31)*.072*draw;
                 rough *= _WindPower*(.75 + .82*pull + .63*i.wash.x)*(1+_GustRange*gust+.38*paw);
+                // Rings where an oar or a fish has just broken the surface.
+                float ringing = 0;
+                if (_HitCount > 0 && dist < 40)
+                {
+                    float2 broken = tex2Dlod(_Lace,float4(p*.9,0,0)).rg;
+                    for (int j = 0; j < 10; j++)
+                    {
+                        if (j >= _HitCount) break;
+                        float4 hit = _Hits[j];
+                        float2 from = p-hit.xy;
+                        float radius = length(from);
+                        if (radius > hit.z+.3) continue;
+                        float crest = radius-hit.z+.21*rough.x+.17*(broken.r-.5);
+                        float strength = hit.w*smoothstep(.25,.69,.6*broken.g+.4*pull+.36*rough.y);
+                        float3 offsets = (crest+float3(0,.135,.246))/(.024+.0008*dist);
+                        float crests = dot(float3(1,.64,.38),exp(-offsets*offsets));
+                        float core = (1-smoothstep(.12,.37,hit.z))*(1-smoothstep(.055,.24,radius+.19*(broken.r-.5)));
+                        rough += strength*(.39*crests*from/max(radius,.02)+core*rough);
+                        float eddy = smoothstep(.18,.78,broken.r+.5*rough.x+.17*sin(dot(from,float2(18,28))));
+                        ringing = max(ringing,max((.24+.76*eddy)*.31*strength*crests,core*hit.w*(.44+.83*broken.g)));
+                    }
+                }
                 float2 slope = i.wave.xy * (.87+.45*i.wave.z) + rough;
                 float3 n = normalize(float3(-slope.x,1,-slope.y));
                 float incidence = saturate(max(.034, dot(n,view)));
                 float3 reflected = reflect(-view,n);
                 float grazing = 1-incidence;
-                float fresnel = .036 + .92*grazing*grazing*grazing*(.16+.84*grazing);
+                float fresnel = .022 + .95*grazing*grazing*grazing*grazing*(.2+.8*grazing);
                 float2 mirrorUv = i.screen.xy / i.screen.w;
                 float2 normalView = mul((float3x3)UNITY_MATRIX_V, float3(n.x,0,n.z)).xy;
                 float2 offset = float2(normalView.x*.58, dot(n.xz,view.xz)*1.22) * (.15+.25*draw);
                 float2 sampleUv = mirrorUv + offset;
                 float margin = min(min(sampleUv.x, 1-sampleUv.x),min(sampleUv.y,1-sampleUv.y));
-                float3 reflectedSky = skyColour(float3(reflected.x,max(.04,reflected.y),reflected.z),0)*.79;
+                // Bright clouds are held back a little, as they are in the original's water, and never sharp: every face is
+                // crinkled finer than it is drawn, and would show a cloud's edge as torn paper.
+                float3 reflectedSky = skyColour(normalize(float3(reflected.x,max(.04,reflected.y),reflected.z)),3.7+1.2*(1-draw))*.86;
                 // Filter subpixel highlights where ripples stretch a single reflected
                 // sail across many texels. Limit blur so the sail colours stay legible.
                 float2 spread = fwidth(sampleUv)*_Mirror_TexelSize.zw;
                 float level = clamp(.5*log2(max(1,dot(spread,spread)))-1.75,.35,2.8);
-                float3 scene = tex2Dlod(_Mirror,float4(clamp(sampleUv,.003,.997),0,level)).rgb;
-                scene *= float3(.84,.90,.985);
-                scene = lerp(reflectedSky, scene, smoothstep(-.003,.033,margin));
-                float3 deep = lerp(float3(.019,.083,.092),float3(.061,.228,.229),saturate(.30+3.4*i.p.y+pull*.51));
+                float4 mirrored = tex2Dlod(_Mirror,float4(clamp(sampleUv,.003,.997),0,level));
+                float3 scene = mirrored.rgb*float3(.84,.90,.985);
+                scene = lerp(reflectedSky, scene, smoothstep(-.003,.033,margin)*smoothstep(0,.55,mirrored.a));
+                float3 deep = lerp(float3(.022,.096,.104),float3(.069,.258,.256),saturate(.30+3.4*i.p.y+pull*.51));
                 deep *= .93+.78*dot(_Sun.xz,n.xz);
                 float glint = saturate(dot(_Sun.xyz,reflected));
                 // Gamma output needs the two light contributions mixed in
@@ -87,14 +120,17 @@ Shader "TomTom/River"
                 rgb *= lerp(1,float3(.80,.95,1.14),paw);
                 rgb += _Sunlight.rgb*(1.6*pow(glint,850) + .29*pow(glint,65));
                 rgb *= lerp(1,float3(.58,.71,.81),fleetShade(i.p));
-                float2 lace = tex2D(_Lace,p*1.42 + .113*rough).rg;
+                float2 threads = p*1.42+.113*rough;
+                float2 lace = tex2D(_Lace,threads).rg;
+                if (dot(travel,travel) > 0)
+                    lace = (lace+tex2D(_Lace,threads-1.42*travel).rg+tex2D(_Lace,threads+1.42*travel).rg)/3;
                 float surge = saturate(1.06*i.wash.x+.74*i.wash.y);
                 float torn = tex2D(_Ripples,p*.122+rough*.035).b;
                 float white = .31*smoothstep(.45,.69,i.wave.z + .13*pull + rough.x);
                 float froth = smoothstep(1.01,1.59,surge*.83 + lace.x*.4 + torn*.62 + rough.x*.48);
                 float scatter = (.17+surge)*smoothstep(.65,.89,torn*.52+lace.x*.41+abs(rough.y));
-                rgb = lerp(rgb,float3(.86,.93,.95),saturate(white + froth*.74 + .097*surge*lace.y + scatter*.64));
-                return half4(mist(rgb,dist),1);
+                rgb = lerp(rgb,float3(.86,.93,.95),saturate(white + ringing + froth*.74 + .097*surge*lace.y + scatter*.64));
+                return half4(mist(rgb,ray),1);
             }
             ENDCG
         }

@@ -9,9 +9,10 @@ import { bearingTo, difference, distance } from "../../src/sim/math";
 import { ChaseCamera } from "../../src/render/camera";
 import { Glide } from "../../src/render/glide";
 import { wreckView } from "../../src/render/wreck";
+import { lightingFor } from "../../src/render/environment/sun";
 import { Packet, PACKET_LENGTH } from "../Web/packet";
 
-const packet = new Packet(), camera = new ChaseCamera(16/9);
+const packet = new Packet(), sun = lightingFor("afternoon").direction, camera = new ChaseCamera(16/9);
 // Supplied by tools/unity/native.mjs from the same two height grids the Web
 // player loads. The native rules run in JavaScriptCore, which has no fetch().
 declare const tomTomHeights: {section:GridSection;values:number[]}[];
@@ -106,7 +107,7 @@ export function render(dt:number, aspect:number, keys:number, command:number, le
     state:race, boats, selected:TOM_TOM, twoUp:race.assistance==="fun",
     camera:lens, preview:!mode,lesson:false,targets:mode ? race.outing : undefined,
     dt,showWind:!!mode && !boat.finished,still:false,time:elapsed,tick,preset:quality,jump,
-    daylight:0,line,
+    daylight:0,sun,line,
   });
   hud[0]=mode; hud[1]=race.countdown; hud[2]=boat.finishTime ?? boat.time;
   hud[3]=boat.speed*1.944; hud[4]=racePlace(race); hud[5]=boat.phase;

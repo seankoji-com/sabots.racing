@@ -1,13 +1,13 @@
 // Free sail is lazy-loaded. A failed chart never creates a half-navigable
 // outing. The existing club scenery can finish loading independently.
 import { Group, InstancedMesh, Mesh, Vector3, type BufferGeometry, type Camera, type MeshLambertMaterial } from "three";
-import { readChart, type HarbourChart } from "../../harbour/chart";
+import type { HarbourChart } from "../../harbour/chart";
+import { loadChart } from "../../harbour/load";
 import { launchVoyage, type Voyage } from "../../harbour/voyage";
 import type { Point } from "../../sim/math";
 import type { RaceState } from "../../sim/race";
 import type { Quality } from "../frame";
 import { mooredFleet, type Yachts } from "../environment/yachts";
-import { fetchBinaryAsset } from "../gzip";
 import type { ShoreMask, WaterView } from "../water";
 import type { World } from "../world";
 import { city, districts } from "./scenery";
@@ -15,16 +15,8 @@ import { landmarks } from "./structures";
 import { buildMask, buildTerrain, distantWater, Ground, headlands, terrainMaterial } from "./terrain";
 import { harbourTraffic } from "./traffic";
 
-declare const __HARBOUR_ASSET_HASH__: string | undefined;
-
 export async function prepareHarbour(world: World, water: WaterView, quality: Quality) {
-  let chart: HarbourChart | undefined;
-  const version = typeof __HARBOUR_ASSET_HASH__ === "string" ? "?v=" + __HARBOUR_ASSET_HASH__ : "";
-  const data = await fetchBinaryAsset("environment/port-jackson.bin" + version, "Sydney Harbour", buffer => {
-    chart = readChart(buffer);
-    return true;
-  });
-  return new HarbourView(chart ?? readChart(data), world, water, quality);
+  return new HarbourView(await loadChart(), world, water, quality);
 }
 
 export class HarbourView {

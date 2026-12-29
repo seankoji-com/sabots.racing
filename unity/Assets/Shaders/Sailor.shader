@@ -45,7 +45,7 @@ Shader "TomTom/Sailor"
                 float3 n = normalize(i.n);
                 float light = smoothstep(.12,.55,i.p.y) * .23+.93;
                 float rim = pow(1-saturate(dot(n,normalize(ray))),3);
-                return half4(mist(direct(rgb,n,normalize(ray),.15)*light+.037+rim*.066,length(ray)),_Opacity);
+                return half4(mist(direct(rgb,n,normalize(ray),.15)*light+.037+rim*.066,ray),_Opacity);
             }
             ENDCG
         }

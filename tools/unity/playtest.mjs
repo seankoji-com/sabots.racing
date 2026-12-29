@@ -1,17 +1,16 @@
 #!/usr/bin/env node
-// Exercise real controls and render both complete recorded races in the release Web player.
+// Exercise real controls and render both complete recorded races in the website's Unity player.
 import { chromium, expect } from "@playwright/test";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { preview } from "vite";
 
 const root = resolve(".artifacts/unity-port");
-const outDir = resolve(root,"player");
-const offline = process.argv.includes("--offline");
-const shots = resolve(root,offline ? "offline-test" : "playtest");
+const outDir = resolve(root,"site");
+const shots = resolve(root,"playtest");
+process.env.TOMTOM_UNITY = "1";
 mkdirSync(shots, { recursive: true });
-const server = offline ? null : await preview({ configFile:false, build: { outDir },
+const server = await preview({ build: { outDir },
   preview: { host:"127.0.0.1",port:0 }, logLevel:"error" });
 let browser;
 const errors = [];
@@ -20,12 +19,6 @@ try {
   browser = await chromium.launch({ channel:"chrome", args: process.platform === "darwin"
     ? ["--use-angle=metal","--enable-gpu"] : ["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"] });
   const page = await browser.newPage({ viewport:{ width:1280,height:720 }, deviceScaleFactor:1, hasTouch:true });
-  if (offline) {
-    await page.context().setOffline(true);
-    page.on("request", r => {
-      if (r.url().startsWith("http")) errors.push("Network request from standalone: " + r.url());
-    });
-  }
   page.setDefaultTimeout(16000);
   page.on("pageerror", e => { console.error(e.message); errors.push(e.message); });
   page.on("console", m => {
@@ -40,8 +33,7 @@ try {
   const control = selector => page.locator(selector);
   const click = selector => control(selector).click();
   const open = async (extra = "", touch = false) => {
-    const url = server ? server.resolvedUrls.local[0] : pathToFileURL(resolve(root,"Tom Tom.html")).href;
-    await page.goto(url + "?fixedDpr=1&touch="+Number(touch)+"&telemetry=0" + extra);
+    await page.goto(server.resolvedUrls.local[0] + "?engine=unity&fixedDpr=1&touch="+Number(touch)+"&telemetry=0" + extra);
     await page.waitForFunction(() => window.__tomtom?.unity && window.__tomtom.frames() > 4, null, { timeout:90000 });
     await expect(control("#dock")).toBeVisible();
   };
@@ -53,18 +45,6 @@ try {
       finished:s.boat.finished, fleet:s.rivals.length+1, draw:g.renderInfo(), free:!!s.freeSail, version:g.unity().version };
   });
   await capture("dock");
-  const notices = await page.evaluate(async()=>{
-    const href = document.querySelector("#credits-link").href;
-    const page = new DOMParser().parseFromString(await (await fetch(href)).text(),"text/html");
-    const link = page.querySelector('[download="three-license.txt"], [href="three-license.txt"]');
-    const target = link?.getAttribute("href");
-    return {
-      unity:page.body.textContent.includes("Unity renders Lane Cove"),
-      three:!!target && (await (await fetch(new URL(target,href))).text()).includes("Permission is hereby granted"),
-    };
-  });
-  expect(notices).toEqual({unity:true,three:true});
-  checks.credits = notices;
   await click("#choose-boat");
   const original = await control("#fleet-count").textContent();
   await click("#fleet-next");
@@ -114,12 +94,6 @@ try {
   const full = await game();
   expect(full.fleet).toBe(21);
   await capture("full-river");
-  await click("#pause"); await click("#home");
-  await click("#free-open");
-  await control("#outing button[data-wind]").first().click();
-  await page.waitForFunction(() => window.__tomtom.state().freeSail && window.__tomtom.state().tick > 5);
-  expect((await game()).draw.boats).toBe(1);
-  await capture("free");
   await click("#pause"); await click("#home");
   await click("#ladder-open"); await expect(control("#river-dialog")).toBeVisible();
   await click("[data-course=points]");
@@ -181,7 +155,7 @@ try {
   await session.detach();
   await capture("phone-race");
   checks.controls = { start, steered, full, mobile:await game(), tiller, sheet };
-  console.log("Passed dock, selection, helm, pause, resume, retry, Full river, free sail, ladder, First sail and touch controls");
+  console.log("Passed dock, selection, helm, pause, resume, retry, Full river, ladder, First sail and touch controls");
   await page.setViewportSize({ width:1024, height:640 });
   const races = process.argv.includes("--quick") ? [] : [["learn",337.800981],["club",384.479330]];
   for (const [id, time] of races) {
@@ -218,4 +192,4 @@ try {
   const page = browser?.contexts()[0]?.pages()[0];
   await page?.screenshot({path:resolve(shots,"failure.png")}).catch(()=>{});
   throw e;
-} finally { await browser?.close(); await server?.close(); }
+} finally { await browser?.close(); await server.close(); }

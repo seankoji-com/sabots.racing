@@ -1,10 +1,10 @@
-import { Scene as View, type PerspectiveCamera } from "three";
+import { Euler, type InstancedMesh, Matrix4, type Mesh, Quaternion, Scene as View, Vector3, type PerspectiveCamera } from "three";
 import { coursePoint, finishLine, finishPin, lineEnds, markPoint, startLine, type Boat } from "../../src/sim/boat";
 import { FLEET, TOM_TOM, type FleetBoat } from "../../src/sim/fleet";
 import { difference, unit, wrap, type Point } from "../../src/sim/math";
 import { washAt, type Pass } from "../../src/sim/wash";
 import { RIDGE } from "../../src/render/water/wash";
-import { ROWING_LANES, rowingPose } from "../../src/sim/rowers";
+import { ROWING_LANES } from "../../src/sim/rowers";
 import { castsShadows, TICK, type RaceState } from "../../src/sim/race";
 import { GUST_RANGE, GUST_TILE, patchState, type PatchState } from "../../src/sim/gusts";
 import { drawGusts, GUST_TEXELS } from "../../src/render/water/gust-map";
@@ -12,18 +12,30 @@ import { offset, type Target } from "../../src/challenges/course";
 import { createWindArrows, WIND_ARROWS } from "../../src/render/wind-arrows";
 import { createChop } from "../../src/render/water/surface";
 import { createFish } from "../../src/render/fish";
+import { beatWing, BIRDS, createFlock, gullFade, gullPose } from "../../src/render/gulls";
+import { silverGull } from "../../src/render/silver-gull";
+import { jellyfish } from "../../src/render/jellyfish";
+import { createSculls } from "../../src/render/craft/sculls";
+import { IMPACTS } from "../../src/render/water/fragment";
+import type { SurfaceImpact } from "../../src/render/water";
+import { toWorld } from "../../src/render/frame";
+import { CREW, crewParts, JOINTS } from "./crew";
 import { hullPose, wreckOrigin } from "../../src/render/wreck";
 import { capsizeRoll, inWater } from "../../src/render/sabot/sailor-pose";
 
 // Keep in sync with FleetFrame.cs. One view over WebAssembly memory is valid for
 // one Update only, since the player can grow its heap afterwards.
-export const VERSION = 7;
+export const VERSION = 8;
 const BOATS = 22, STRIDE = 26, MARKS = 16;
-const FIRST = 64, PINS = FIRST + BOATS * STRIDE, ROWERS = PINS + MARKS * 4;
-const BURST = ROWERS + 8, WIND = BURST + 3;
+const FIRST = 64, PINS = FIRST + BOATS * STRIDE;
+const BURST = PINS + MARKS * 4, WIND = BURST + 3;
 const PATCHES = WIND + 1 + WIND_ARROWS * 6;
 const FISH = PATCHES + 2 + GUST_TEXELS ** 2;
-export const PACKET_LENGTH = FISH + 16;
+const LIGHT = FISH + 10, HITS = LIGHT + 5;
+const FLOCK = HITS + 1 + IMPACTS * 6, RIBS = 29, GULL = 8 + RIBS * 4;
+const JELLIES = FLOCK + 1 + BIRDS * GULL, BELLS = 16;
+const QUADS = JELLIES + 1 + BELLS * 12, QUAD = 8 + CREW * JOINTS * 12;
+export const PACKET_LENGTH = QUADS + ROWING_LANES.length * QUAD;
 const degrees = 180 / Math.PI;
 const port = coursePoint(startLine.along, -startLine.halfWidth);
 const starboard = coursePoint(startLine.along, startLine.halfWidth);
@@ -44,6 +56,10 @@ interface Scene {
   tick: number;
   preset: number;
   daylight: number;
+  /** Toward the sun, in Three space. */
+  sun: { x: number; y: number; z: number };
+  /** Motion blur: half the metres sailed while the shutter is open. */
+  shutter?: number;
   jump: boolean;
   goal?: Point | null;
   line: number;
@@ -51,16 +67,30 @@ interface Scene {
 }
 
 export class Packet {
-  readonly chop = createChop("high", true);
+  readonly chop = createChop("high");
   // Reuse the original gust, waterline and lee calculations. Only the sampled
   // positions, strengths and phases cross into Unity's single wind mesh.
   readonly breeze = createWindArrows(new View());
   private readonly pond = new View();
   private readonly fish = createFish(this.pond);
+  private readonly follow = createFlock();
+  private readonly ribs = silverGull().wings[0].ribs;
+  private readonly drift = jellyfish(this.pond);
+  private readonly bells = this.pond.getObjectByName("moon-jellies") as InstancedMesh;
+  private readonly river = new View();
+  private readonly row = createSculls(this.river);
+  private readonly crew = crewParts(this.river);
+  private readonly impacts: SurfaceImpact[] = [];
+  private readonly at = new Vector3();
+  private readonly turn = new Quaternion();
+  private readonly angles = new Euler(0, 0, 0, "YZX");
+  private readonly size = new Vector3();
+  private readonly placed = new Matrix4();
   private onWater = (_x:number,_z:number) => true;
   setLand(test:(x:number,z:number)=>boolean) {
     this.breeze.setLand(test);
-    this.onWater = (x,z)=>!test(x,z);
+    // The whole leap needs water under it.
+    this.onWater = (x,z)=>!test(x,z) && !test(x+3,z) && !test(x-3,z) && !test(x,z+3) && !test(x,z-3);
   }
   private lastCourse?: Scene["targets"];
   private reached = 0;
@@ -217,11 +247,6 @@ export class Packet {
     }
     f[BURST+2] = time - this.burstAt < .85 ? time - this.burstAt : 0;
     f[15] = markers;
-    for (let i = 0; i < ROWING_LANES.length; i++) {
-      const p = rowingPose(s.tick * TICK, ROWING_LANES[i]), k = ROWERS + 4*i;
-      f[k] = p.x; f[k+1] = p.z; f[k+2] = p.heading;
-      f[k+3] = s.preview || s.lesson ? -1 : (s.tick * TICK * 2.9 + ROWING_LANES[i] + 2*Math.PI) % (2*Math.PI);
-    }
     this.breeze.update({ time, camera, boats, wind, dt:s.dt, gusts:state.gusts,
       raceSeconds:s.tick*TICK, lees:!s.lesson && castsShadows(state) },s.showWind,s.still);
     const mesh = this.breeze.mesh;
@@ -241,22 +266,91 @@ export class Packet {
     f[PATCHES] = gusts ? GUST_RANGE : 0;
     f[PATCHES+1] = GUST_TILE;
     if (gusts) drawGusts(patchState(gusts,s.tick*TICK,this.patches),f.subarray(PATCHES+2,FISH));
-    this.fish.update(time,state.boat,!s.preview && !s.still,this.onWater);
-    const [fish, first, second] = this.pond.children;
+    f[LIGHT] = s.sun.x; f[LIGHT+1] = s.sun.y; f[LIGHT+2] = -s.sun.z;
+    const way = unit(state.boat.heading), travel = s.shutter ?? 0;
+    f[LIGHT+3] = way.x * travel; f[LIGHT+4] = way.z * travel;
+    this.wildlife(f, s);
+    this.quads(f, s);
+    const hits = this.impacts;
+    f[HITS] = Math.min(IMPACTS, hits.length);
+    for (let i = 0; i < f[HITS]; i++) {
+      const hit = hits[i], k = HITS + 1 + 6 * i;
+      f[k] = hit.x; f[k+1] = hit.z; f[k+2] = hit.radius; f[k+3] = hit.strength; f[k+4] = hit.spray;
+      f[k+5] = this.heightAt(hit.x, hit.z, time);
+    }
+    hits.length = 0;
+    return VERSION;
+  }
+
+  /** The leaping fish, the gulls overhead and the jellyfish under the keel. */
+  private wildlife(f: Float32Array, { state: { boat }, camera, time, dt, preview, lesson, still }: Scene) {
+    const height = (x: number, z: number, t: number) => this.heightAt(x, z, t);
+    this.fish.update(time, boat, !preview && !still, this.onWater, this.impacts, height);
+    const fish = this.pond.getObjectByName("fish") as Mesh;
     f[FISH] = +fish.visible;
     if (fish.visible) {
       f[FISH+1] = fish.position.x; f[FISH+2] = fish.position.y; f[FISH+3] = -fish.position.z;
       const q = fish.quaternion;
       f[FISH+4] = -q.x; f[FISH+5] = -q.y; f[FISH+6] = q.z; f[FISH+7] = q.w;
+      const [beat, sway] = fish.morphTargetInfluences!;
+      f[FISH+8] = beat; f[FISH+9] = sway;
     }
-    for (let i=0; i<2; i++) {
-      const ring = i ? second : first, at = FISH+8+4*i;
-      f[at] = ring.visible ? ring.scale.x : 0;
-      if (ring.visible) {
-        f[at+1] = ring.position.x; f[at+2] = water.heightAt(ring.position.x,-ring.position.z,time)+.032;
-        f[at+3] = -ring.position.z;
+
+    const flying = !preview && !still;
+    f[FLOCK] = +flying;
+    if (flying) {
+      const centre = this.follow(dt, boat);
+      for (let bird = 0; bird < BIRDS; bird++) {
+        const pose = gullPose(bird, time, centre), k = FLOCK + 1 + bird * GULL;
+        toWorld(pose.x, pose.z, pose.y, this.at);
+        const q = this.turn.setFromEuler(this.angles.set(0, -pose.heading * Math.PI / 180, -pose.bank));
+        f[k] = this.at.x; f[k+1] = this.at.y; f[k+2] = -this.at.z;
+        f[k+3] = -q.x; f[k+4] = -q.y; f[k+5] = q.z; f[k+6] = q.w;
+        f[k+7] = gullFade(this.at.distanceTo(camera.position));
+        let n = k + 8;
+        beatWing(this.ribs, pose, (_, reach, lift, angle, twist) => {
+          f[n++] = reach; f[n++] = lift; f[n++] = angle; f[n++] = twist;
+        });
       }
     }
-    return VERSION;
+
+    this.drift(time, height, !preview && !lesson, boat);
+    let bells = 0;
+    const m = this.bells.instanceMatrix.array;
+    for (let i = 0; this.bells.visible && i < this.bells.count && bells < BELLS; i++) {
+      // Past 16 m the river's own reflection hides them.
+      if (Math.hypot(m[16*i+12] - camera.position.x, m[16*i+14] - camera.position.z) > 16) continue;
+      writeMatrix(f, JELLIES + 1 + 12 * bells++, m, i);
+    }
+    f[JELLIES] = bells;
+  }
+
+  private quads(f: Float32Array, { camera, time, tick, preview, lesson }: Scene) {
+    const visible = !preview && !lesson, { hull, parts } = this.crew;
+    this.row(tick * TICK, visible, camera, (x, z, t) => this.heightAt(x, z, t), time, this.impacts);
+    const drawn = this.river.getObjectByName("rowing-quads")!.visible;
+    for (let lane = 0; lane < ROWING_LANES.length; lane++) {
+      const k = QUADS + lane * QUAD, m = hull[0].instanceMatrix.array;
+      // A crew out of the picture is left as nothing, far under the river.
+      const shown = drawn && m[16*lane+5] !== 0;
+      f[k] = +shown;
+      if (!shown) continue;
+      hull[0].getMatrixAt(lane, this.placed).decompose(this.at, this.turn, this.size);
+      const q = this.turn;
+      f[k+1] = this.at.x; f[k+2] = this.at.y; f[k+3] = -this.at.z;
+      f[k+4] = -q.x; f[k+5] = -q.y; f[k+6] = q.z; f[k+7] = q.w;
+      for (let seat = 0; seat < CREW; seat++) for (const { mesh, each, joint } of parts) {
+        for (let side = 0; side < each; side++) {
+          writeMatrix(f, k + 8 + 12 * (seat * JOINTS + joint + side), mesh.instanceMatrix.array, (lane * CREW + seat) * each + side);
+        }
+      }
+    }
+  }
+}
+
+/** The top three rows of a matrix, turned from Three's hand to Unity's: z changes sign on the way in and on the way out. */
+function writeMatrix(f: Float32Array, at: number, from: ArrayLike<number>, index: number) {
+  for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) {
+    f[at++] = from[16 * index + 4 * col + row] * ((row === 2) !== (col === 2) ? -1 : 1);
   }
 }

@@ -11,6 +11,10 @@ namespace TomTom
         readonly Vector4[] waves = new Vector4[8];
         readonly Mesh fine, coarse;
         readonly Texture2D breeze;
+        readonly Vector4[] hits = new Vector4[FleetFrame.MaxHits];
+        readonly RenderTexture dome;
+        readonly Material painter;
+        Vector4 painted;
         readonly byte[] gusts = new byte[FleetFrame.Grid * FleetFrame.Grid];
         float lastShadow = -1;
         RenderTexture mirror;
@@ -22,6 +26,13 @@ namespace TomTom
             breeze = art.Own(new Texture2D(FleetFrame.Grid,FleetFrame.Grid,TextureFormat.R8,false,true)
                 { name = "Gusts and lulls", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear });
             art.wave.SetTexture("_Gusts",breeze);
+            // The whole sky, painted once, for the river to mirror and the hills to fade into.
+            painter = art.Material("SkyMap");
+            dome = art.Own(new RenderTexture(1024,256,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear)
+                { name = "Painted sky", wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Trilinear, useMipMap = true, autoGenerateMips = true });
+            dome.Create();
+            Shader.SetGlobalTexture("_Dome",dome);
             // A small orthographic map follows the helm. Only the nearby dinghies
             // cast into it. The hillside and its thousands of trees stay out.
             sun = SceneArt.Group("Sun over the fleet", art.root).gameObject.AddComponent<Camera>();
@@ -96,9 +107,23 @@ namespace TomTom
             }
             Shader.SetGlobalVectorArray("_Waves", waves);
             float daylight = f[28];
-            float lowSun = Mathf.Abs(daylight);
-            var dir = new Vector3(-.59f + Mathf.Max(0,-daylight)*1.41f,.81f-lowSun*.49f,.065f-daylight*.37f).normalized;
+            float lowSun = Mathf.Max(0,daylight);
+            var dir = frame.Sun.normalized;
             Shader.SetGlobalVector("_Sun", new Vector4(dir.x,dir.y,dir.z,0));
+            var look = new Vector4(dir.x,dir.y,dir.z,daylight);
+            if (look != painted || !dome.IsCreated())
+            {
+                painted = look;
+                PaintSky(dir,daylight);
+            }
+            art.wave.SetVector("_Shutter",frame.Shutter);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                int k = FleetFrame.Hits+1+6*i;
+                hits[i] = i < f[FleetFrame.Hits] ? new Vector4(f[k],f[k+1],f[k+2],f[k+3]) : Vector4.zero;
+            }
+            art.wave.SetVectorArray("_Hits",hits);
+            art.wave.SetInt("_HitCount",(int)f[FleetFrame.Hits]);
             Shader.SetGlobalFloat("_SunShade",frame.Preset == 2 ? 0 : 1);
             if (frame.Preset != 2 && (frame.Reset || frame.Clock < lastShadow || frame.Clock-lastShadow >= 1f/31))
             {
@@ -109,9 +134,11 @@ namespace TomTom
                 Shader.SetGlobalMatrix("_SunMatrix",sun.projectionMatrix*sun.worldToCameraMatrix);
                 sun.RenderWithShader(art.DepthShader,"TomCaster");
             }
-            Shader.SetGlobalColor("_Sunlight", Color.Lerp(new Color(1.04f,1,.96f),new Color(1.14f,.82f,.62f),lowSun));
-            Shader.SetGlobalColor("_Horizon", Color.Lerp(new Color(.78f,.83f,.89f),new Color(1,.79f,.65f),lowSun));
-            Shader.SetGlobalColor("_Zenith", Color.Lerp(new Color(.18f,.42f,.72f),new Color(.21f,.35f,.57f),lowSun));
+            // Alpha is how strongly the sun tells against the light of the sky.
+            Shader.SetGlobalVector("_Sunlight", Vector4.Lerp(new Vector4(1.04f,1,.96f,1),new Vector4(1.14f,.82f,.62f,1.45f),lowSun));
+            Shader.SetGlobalVector("_Skylight", Vector4.Lerp(new Vector4(.99f,.995f,1.02f,1),new Vector4(.82f,.77f,.83f,1),lowSun));
+            // As ../../src/render/world.ts and environment/sun.ts.
+            Shader.SetGlobalFloat("_HazeDensity",daylight > 0 ? .00054f : daylight < 0 ? .00048f : .00075f);
             var motor = Vector4.zero;
             if (frame.Traffic != 0)
             {
@@ -122,6 +149,7 @@ namespace TomTom
             Shader.SetGlobalVector("_Motor", motor);
             float wind = (frame.Wind+180) * Mathf.Deg2Rad;
             art.wave.SetVector("_Breeze", new Vector4(Mathf.Sin(wind),Mathf.Cos(wind),0,0));
+            Shader.SetGlobalVector("_Leeward", new Vector4(Mathf.Sin(wind),Mathf.Cos(wind),0,0));
             art.wave.SetFloat("_WindPower", Mathf.Clamp(frame.Speed/9,.18f,1.15f));
             int start = FleetFrame.Gusts;
             art.wave.SetFloat("_GustRange", f[start]);
@@ -158,6 +186,45 @@ namespace TomTom
             reflection.projectionMatrix = camera.projectionMatrix;
             reflection.Render();
             Reflections++;
+        }
+
+        // As ../../src/render/environment/sky.ts and haze.ts: the sky for the hour, and the light just over the horizon
+        // toward the sun and away from it, which is what the far banks fade into.
+        void PaintSky(Vector3 sun, float daylight)
+        {
+            Shader.SetGlobalVector("_Hour",new Vector4(daylight < 0 ? 1 : 0,daylight == 0 ? 1 : 0,daylight > 0 ? 1 : 0,
+                daylight < 0 ? .55f : daylight > 0 ? .76f : .66f));
+            Graphics.Blit(null,dome,painter);
+            const int bearings = 64;
+            var low = new RenderTexture(bearings,1,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear);
+            painter.SetFloat("_Low",1);
+            Graphics.Blit(null,low,painter);
+            painter.SetFloat("_Low",0);
+            var before = RenderTexture.active;
+            RenderTexture.active = low;
+            var strip = new Texture2D(bearings,1,TextureFormat.RGBA32,false,true);
+            strip.ReadPixels(new Rect(0,0,bearings,1),0,0);
+            RenderTexture.active = before;
+            var flat = new Vector2(sun.x,sun.z).normalized;
+            Vector4 sum = Vector4.zero, across = Vector4.zero;
+            float middle = 0, square = 0;
+            for (int i = 0; i < bearings; i++)
+            {
+                float bearing = 2*Mathf.PI*(i+.5f)/bearings-Mathf.PI;
+                float glow = Mathf.Pow(Mathf.Max(0,Mathf.Sin(bearing)*flat.x+Mathf.Cos(bearing)*flat.y),3);
+                Vector4 light = strip.GetPixel(i,0);
+                sum += light/bearings; across += light*(glow/bearings);
+                middle += glow/bearings; square += glow*glow/bearings;
+            }
+            // Least squares: light = away + glow × (sunward − away).
+            var slope = (across-sum*middle)/Mathf.Max(.0001f,square-middle*middle);
+            var away = sum-slope*middle;
+            Shader.SetGlobalVector("_Horizon",new Vector4(Mathf.Clamp01(away.x),Mathf.Clamp01(away.y),Mathf.Clamp01(away.z),1));
+            Shader.SetGlobalVector("_HorizonGlow",slope);
+            Shader.SetGlobalVector("_SunBearing",flat);
+            Object.Destroy(strip);
+            low.Release();
+            Object.Destroy(low);
         }
 
         public void Release()
@@ -241,7 +308,7 @@ namespace TomTom
                         float u = j/12f;
                         var centre = pos+bow*(1.12f-2.03f*u)+normal*(.12f+.56f*Mathf.Sin(2.05f*u));
                         float width = .09f + u*.23f;
-                        var froth = White; froth.a = (.17f+.72f*speed)*Mathf.Sin(Mathf.PI*u);
+                        var froth = White; froth.a = (.1f+.55f*speed)*Mathf.Sin(Mathf.PI*u);
                         Pair(centre-normal*width,centre+normal*width,u,froth);
                     }
                     for (int j = 0; j < count[i]; j++)
@@ -253,7 +320,7 @@ namespace TomTom
                         var axis = Vector3.Cross(Vector3.up,heading)*sign;
                         var centre = old - .72f*heading + axis*(.52f + 2.17f*u*speed);
                         float width = .16f+u*.61f;
-                        var froth = White; froth.a = Mathf.Clamp01(1.58f*speed)*(1-u)*(1-.24f*u);
+                        var froth = White; froth.a = .85f*speed*(1-u)*(1-.24f*u);
                         Pair(centre-axis*width, centre+axis*width,u,froth);
                     }
                 }
@@ -266,7 +333,7 @@ namespace TomTom
                     var axis = Vector3.Cross(Vector3.up,heading);
                     var centre = trail[i,j] - 1.16f*heading + axis*(.034f*Mathf.Sin(63*u+frame.Clock*4));
                     float width = .11f+u*.47f;
-                    var foam = White; foam.a = .72f*speed*(1-u)*(1-u);
+                    var foam = White; foam.a = .55f*speed*(1-u)*(1-u);
                     Pair(centre-axis*width,centre+axis*width,u,foam);
                 }
             }

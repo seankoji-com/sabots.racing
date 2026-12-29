@@ -88,32 +88,16 @@ namespace TomTom
         }
 #endif
 
-        // A minimal Web player also exercises IL2CPP, the platform module and shader compilation.
-        public static void Smoke()
-        {
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            var camera = new GameObject("Test camera").AddComponent<Camera>();
-            camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color32(26, 78, 112, 255);
-            camera.transform.position = new Vector3(0, 0, -4);
-            var mesh = new Mesh();
-            mesh.vertices = new[] { new Vector3(-1, -1), new Vector3(-1, 1), new Vector3(.7f, -1) };
-            mesh.triangles = new[] { 0, 1, 2 };
-            var sail = new GameObject("Test sail");
-            sail.AddComponent<MeshFilter>().sharedMesh = mesh;
-            sail.AddComponent<MeshRenderer>().sharedMaterial = new Material(Shader.Find("Unlit/Color"));
-            Directory.CreateDirectory("Assets/Generated");
-            const string path = "Assets/Generated/Smoke.unity";
-            if (!EditorSceneManager.SaveScene(scene, path)) throw new IOException(path);
-            BuildWeb(path, "smoke");
-        }
-
         private static void BuildWeb(string scene, string name)
         {
             PlayerSettings.companyName = "Tom Tom";
             PlayerSettings.productName = "Tom Tom";
             PlayerSettings.SplashScreen.show = false;
-            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
+            // Gzip only for the way out: tools/unity/pack.mjs undoes it, and packs the files harder. That does better on
+            // scenery Unity has not already packed loosely, hence UncompressedAssetBundle.
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            PlayerSettings.WebGL.decompressionFallback = false;
+            PlayerSettings.SplashScreen.showUnityLogo = false;
             PlayerSettings.WebGL.dataCaching = false;
             PlayerSettings.runInBackground = false;
             PlayerSettings.colorSpace = ColorSpace.Gamma;
@@ -123,7 +107,7 @@ namespace TomTom
                 scenes = new[] { scene },
                 locationPathName = location,
                 target = BuildTarget.WebGL,
-                options = BuildOptions.None
+                options = BuildOptions.UncompressedAssetBundle
             });
             var summary = report.summary;
             if (summary.result != BuildResult.Succeeded)

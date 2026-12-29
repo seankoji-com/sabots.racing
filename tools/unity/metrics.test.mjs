@@ -64,7 +64,7 @@ function fixture() {
     activity:Array(17).fill({idle:.55}),
     ...task, gpu:"Metal Renderer: M1", expected:4, runtime:"unity", requested:[1280,720],
     width:1280, height:720, dpr:1, ratio:1, startTick:300, endTick:2100, loadedBytes:32, readyMs:301,
-    resources:[{body:32,decoded:60}], params:"quality=high&sharp=1&fixedDpr=1&touch=0&telemetry=0&preset=balanced",
+    resources:[{body:32,decoded:60}], params:"quality=high&sharp=1&fixedDpr=1&touch=0&telemetry=0&engine=unity&preset=balanced",
     config:{preset:"balanced",samples:4,boats:4,reflections:1},
     buildHash:"a".repeat(64),indexHash:"b".repeat(64),replayHash:race.digest,startLoad:[1],endLoad:[1],
   };

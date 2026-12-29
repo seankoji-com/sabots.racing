@@ -23,7 +23,7 @@ export function verify({ meta:m, frames }, task, race, exploratory = false) {
   assert.equal(m.expected,task.id === "fleet" ? 21 : 4,label+" fleet");
   assert.equal(m.startTick,300,label+" warm-up");
   assert.equal(m.endTick,300 + 60*task.seconds,label+" window");
-  assert.equal(m.params,(task.action === "auto" ? "touch=0&telemetry=0" : fixed) +
+  assert.equal(m.params,(task.action === "auto" ? "touch=0&telemetry=0" : fixed) + "&engine="+task.engine +
     (task.preset && task.action !== "auto" ? "&preset="+task.preset : ""),label+" settings");
   for (const key of hashes) assert.match(m[key],/^[a-f0-9]{64}$/,label+" "+key);
   assert.equal(m.replayHash,race.digest,label+" replay");
