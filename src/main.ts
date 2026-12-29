@@ -28,6 +28,7 @@ import { RouteLog } from "./route/log";
 import { bindInputMode, bindKeyboard, bindTouch, controlNames, type InputSink } from "./input";
 import { bindFeelMode, spinHud, syncHud } from "./hud";
 import { createBoatModel, fleetLivery, showWrecksStill, type BoatView } from "./render/boat";
+import { ClearView } from "./render/clear-view";
 import { ChaseCamera, debugView, frameSabot, overheadView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
 import { PoseTrack } from "./render/pose-track";
@@ -420,7 +421,10 @@ const reviewMap = bindReviewMap(() => groundAt);
 const confetti = createConfetti(document.querySelector<HTMLCanvasElement>("#confetti")!);
 /** The most skill stars earned on the course just raced, this race included; undefined for a scripted replay. */
 let courseStars: number | undefined;
-views.push(createBoatModel(fleetLivery(selected), quality, { player: true, riverStudy }));
+/** The way ahead, seen through the player's own sail. */
+const clearView = new ClearView();
+// Two-up, as on Easy, where new sailors start. Another choice changes her before she is drawn.
+views.push(createBoatModel(fleetLivery(selected), quality, { player: true, twoUp: true, riverStudy, ahead: clearView.ahead }));
 world.scene.add(views[0].group);
 /** Sail numbers/names of the rival models currently in the scene. */
 let rivalKey = "";
@@ -443,12 +447,13 @@ const randomLook = (): SailorLook => ({ ponytail: Math.random() < 0.5 });
 function pickSailors(view: BoatView, player: boolean) {
   view.setLooks(player ? null : randomLook(), randomLook());
 }
+pickSailors(views[0], true);
 
 function showBoat(boat: FleetBoat, twoUp = race.assistance === "fun") {
   if (boat === ownDressed && !!views[0].crew === twoUp) return;
   ownDressed = boat;
   labelBoat(boat);
-  const view = createBoatModel(fleetLivery(boat), quality, { player: true, twoUp, riverStudy });
+  const view = createBoatModel(fleetLivery(boat), quality, { player: true, twoUp, riverStudy, ahead: clearView.ahead });
   pickSailors(view, true);
   world.scene.remove(views[0].group);
   views[0].dispose();
@@ -1216,6 +1221,8 @@ function frame(now: number) {
     debugView(debugCam, chase.camera, framed ?? shown.boat, drawnTick * TICK);
   }
   studio?.cameraOffset();
+  const lookingAhead = !preview && !review.state && heading === undefined && !overhead && !debugCam && wreckAt === null && !shown.boat.recover && !shown.boat.finished;
+  clearView.update(chase.camera.position, lookingAhead ? shown.boat : null, chase.viewOffset, dt, jump || preview);
   // Mark the actual aiming point on the water. The bearing remains useful when it goes off screen.
   const racing = !shown.freeSail && !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
   const route = racing ? sailorGuide(shown) : null;

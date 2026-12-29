@@ -1,4 +1,4 @@
-import { startRiver } from "./start";
+import { onNormal, startRiver } from "./start";
 // Wind clock, feel mode and the side-panned wind sound.
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
@@ -9,6 +9,7 @@ const referenceScript = JSON.parse(readFileSync("tests/fixtures/learn-script.jso
 const off = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 
 test("racing shows downwind wisps, a live course and the sheet input in words", async ({ page }, info) => {
+  await onNormal(page);
   await page.goto("/?quality=" + info.project.name);
   await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
@@ -226,6 +227,7 @@ test("short desktop and phone keep the dial and pause menu readable", async ({ p
 });
 
 test("ideal trim lights the boom and easing clears the cue", async ({ page }, info) => {
+  await onNormal(page);
   await page.goto("/?quality=" + info.project.name);
   await startRiver(page);
   await page.evaluate(() => {
@@ -405,6 +407,7 @@ test("wind clock tracks the point of sail; feel mode hides instruments; wind is 
 });
 
 test("Holding Q and E glances round while the wind clock stays bow-up", async ({ page }, info) => {
+  await onNormal(page);
   await page.goto("/?quality=" + info.project.name);
   await startRiver(page);
   await expect(page.locator("#wind-card")).toHaveCount(0);

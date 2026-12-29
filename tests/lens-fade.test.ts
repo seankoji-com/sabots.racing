@@ -1,5 +1,5 @@
 // A rival at the lens fades as one boat, and is left alone at any ordinary distance.
-import { AlwaysDepth, BoxGeometry, Color, EqualStencilFunc, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, ShaderChunk, Texture, Vector3 } from "three";
+import { AlwaysDepth, BoxGeometry, Color, EqualStencilFunc, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, ShaderChunk, Texture, Vector2, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { WATER_STENCIL } from "../src/render/frame";
 import { fadingLid, hideInside, lensFade, rivalShare, SOLID_FAR, SOLID_NEAR } from "../src/render/sabot/lens-fade";
@@ -63,6 +63,16 @@ describe("a rival close to the lens", () => {
     const both = compiled(rival);
     expect(both.uniforms.helmAt.value).toBe(position);
     expect(both.uniforms.lensShare.value).toBe(1);
+  });
+
+  it("thins only the player's own sail toward the way ahead", () => {
+    const ahead = new Vector2(0, -1), texture = new Texture();
+    const own = sailMaterial(texture, .13, false, undefined, false, undefined, ahead);
+    const other = sailMaterial(texture, .13, false, undefined, false);
+    expect(own.customProgramCacheKey()).not.toBe(other.customProgramCacheKey());
+    expect(compiled(own).uniforms.clearAhead.value).toBe(ahead);
+    expect(compiled(own).fragmentShader).toContain("uniform vec2 clearAhead");
+    expect(compiled(other).fragmentShader).not.toContain("clearAhead");
   });
 
   it("fades between the lens and the player's boat, not beside or beyond her", () => {

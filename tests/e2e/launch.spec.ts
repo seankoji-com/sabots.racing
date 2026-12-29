@@ -1,5 +1,19 @@
-import { startRiver } from "./start";
+import { onNormal, startRiver } from "./start";
 import { test, expect } from "@playwright/test";
+
+test("sailing starts on Easy, until the sailor chooses otherwise", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name);
+  const level = (name: string) => page.locator("#difficulty").getByRole("button", { name, exact: true });
+  await expect(level("Easy")).toHaveAttribute("aria-pressed", "true");
+  await expect(level("Normal")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#difficulty-note")).toContainText("Your crew trims the sail");
+  await startRiver(page);
+  expect(await page.evaluate(() => window.__tomtom.state().assistance)).toBe("fun");
+  await page.reload();
+  await level("Normal").click();
+  await page.reload();
+  await expect(level("Normal"), "the choice is kept").toHaveAttribute("aria-pressed", "true");
+});
 
 test("the start screen keeps the boat, sailing choices and sound controls in reach", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name);
@@ -174,6 +188,7 @@ test("Coach lessons keeps the river banner and leaves the race and stars alone",
 test("preview, cancel and choose a Sabot for lessons and races", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
+  await onNormal(page);
   await page.goto("/?quality=" + info.project.name + "&touch=1");
   const open = page.locator("#choose-boat");
   const dialog = page.getByRole("dialog", { name: "Choose your Sabot" });

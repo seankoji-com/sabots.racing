@@ -37,7 +37,7 @@ These steps need the repository owner.
 4. **Answer the privacy questions.** Data Not Collected: the app has no analytics, accounts or adverts. The website's page counts don't run in it.
 5. **Submit for review** once the build appears.
 
-The upload step has not been run yet. The app has been checked in the web view macOS gives it, inside the sandbox, but not yet installed from TestFlight. Game controllers have not been tried in it, so the listing does not promise them. They may need the USB and Bluetooth entitlements.
+Version 1.0.0 was uploaded this way on 29 December 2026. The app has been checked in the web view macOS gives it, inside the sandbox, but not yet installed from TestFlight. Game controllers have not been tried in it, so the listing does not promise them. They may need the USB and Bluetooth entitlements.
 
 ## Listing text
 

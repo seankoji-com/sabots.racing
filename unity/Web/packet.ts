@@ -25,16 +25,18 @@ import { capsizeRoll, inWater } from "../../src/render/sabot/sailor-pose";
 
 // Keep in sync with FleetFrame.cs. One view over WebAssembly memory is valid for
 // one Update only, since the player can grow its heap afterwards.
-export const VERSION = 8;
+export const VERSION = 9;
 const BOATS = 22, STRIDE = 26, MARKS = 16;
 const FIRST = 64, PINS = FIRST + BOATS * STRIDE;
 const BURST = PINS + MARKS * 4, WIND = BURST + 3;
 const PATCHES = WIND + 1 + WIND_ARROWS * 6;
 const FISH = PATCHES + 2 + GUST_TEXELS ** 2;
-const LIGHT = FISH + 10, HITS = LIGHT + 5;
+const LIGHT = FISH + 10, HITS = LIGHT + 7;
 const FLOCK = HITS + 1 + IMPACTS * 6, RIBS = 29, GULL = 8 + RIBS * 4;
 const JELLIES = FLOCK + 1 + BIRDS * GULL, BELLS = 16;
 const QUADS = JELLIES + 1 + BELLS * 12, QUAD = 8 + CREW * JOINTS * 12;
+/** Where the way ahead is written, x and north, for the player's sail. */
+export const AHEAD = LIGHT + 5;
 export const PACKET_LENGTH = QUADS + ROWING_LANES.length * QUAD;
 const degrees = 180 / Math.PI;
 const port = coursePoint(startLine.along, -startLine.halfWidth);
@@ -60,10 +62,13 @@ interface Scene {
   sun: { x: number; y: number; z: number };
   /** Motion blur: half the metres sailed while the shutter is open. */
   shutter?: number;
+  /** Where the player looks past her own sail, as `ClearView.ahead`. */
+  ahead?: { x: number; y: number };
   jump: boolean;
   goal?: Point | null;
   line: number;
-  ghost?: { boat: Boat; entry: FleetBoat };
+  /** The best race: she carries the crew she was sailed with, whatever the level now. */
+  ghost?: { boat: Boat; entry: FleetBoat; twoUp: boolean };
 }
 
 export class Packet {
@@ -181,7 +186,7 @@ export class Packet {
       f[k+12] = b.tack === "port" ? -1 : 1;
       f[k+13] = b.trimState === "flapping" ? 1 : b.trimState === "into wind" ? -1 : 0;
       f[k+14] = entryIndex.get(paint.name) ?? 0;
-      f[k+15] = +s.twoUp;
+      f[k+15] = +(ghost ? s.ghost!.twoUp : s.twoUp);
       f[k+16] = inWater(b.recover);
       f[k+17] = b.wreck ? s.still ? 60 : Math.max(0,s.tick-b.wreck.tick)*TICK : 0;
       f[k+18] = +ghost;
@@ -269,6 +274,7 @@ export class Packet {
     f[LIGHT] = s.sun.x; f[LIGHT+1] = s.sun.y; f[LIGHT+2] = -s.sun.z;
     const way = unit(state.boat.heading), travel = s.shutter ?? 0;
     f[LIGHT+3] = way.x * travel; f[LIGHT+4] = way.z * travel;
+    f[AHEAD] = s.ahead?.x ?? 0; f[AHEAD+1] = -(s.ahead?.y ?? 0);
     this.wildlife(f, s);
     this.quads(f, s);
     const hits = this.impacts;

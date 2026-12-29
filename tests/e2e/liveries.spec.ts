@@ -1,4 +1,4 @@
-import { startRiver } from "./start";
+import { onNormal, startRiver } from "./start";
 // Club liveries: every rival model is painted as its club boat (sail cloth, hull, name art, life jackets),
 // the two-up boat carries two sailors, painted textures are shared between races and freed, and the cost
 // stays within the budget. Saves close-ups under .artifacts/screens/liveries/.
@@ -291,6 +291,8 @@ test.describe("club liveries", () => {
 
   test("painted textures are shared between races and freed when boats leave", async ({ page }, info) => {
     const errors = watchErrors(page);
+    // Easy's crews double the kits, past the number kept for the next race.
+    await onNormal(page);
     await page.goto("/?quality=" + info.project.name);
     await startRiver(page);
     await page.waitForFunction(() => window.__tomtom.environment().ready, undefined, { timeout: 60_000 });

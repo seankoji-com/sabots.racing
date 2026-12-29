@@ -1,8 +1,11 @@
 // The website's Unity player is built by hand and kept in unity/Player. These catch one that no longer fits the game.
 import { existsSync, readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
+import { PerspectiveCamera } from "three";
 import { describe, expect, it } from "vitest";
-import { PACKET_LENGTH, VERSION } from "../unity/Web/packet";
+import { TOM_TOM } from "../src/sim/fleet";
+import { createRace } from "../src/sim/race";
+import { Packet, PACKET_LENGTH, VERSION } from "../unity/Web/packet";
 import { sourceStamp } from "../tools/unity/stamp.mjs";
 
 const reader = readFileSync("unity/Assets/FleetFrame.cs", "utf8");
@@ -26,6 +29,20 @@ describe("the kept Unity player", () => {
     expect(known.Version).toBe(VERSION);
     expect(reader).toContain("new float[Quads + Lanes * Quad]");
     expect(known.Quads + known.Lanes * known.Quad).toBe(PACKET_LENGTH);
+  });
+
+  it("is told that a best race sailed alone was, though the sailor now has a crew", () => {
+    const state = createRace({ assistance: "fun" }), f = new Float32Array(PACKET_LENGTH);
+    const { boat } = createRace({ assistance: "club" });
+    new Packet().send(f, {
+      state, boats: [state.boat], selected: TOM_TOM, twoUp: true, ghost: { boat, entry: TOM_TOM, twoUp: false },
+      camera: new PerspectiveCamera(), preview: false, lesson: false, dt: 0, showWind: false, still: true, time: 0, tick: 0,
+      preset: 0, daylight: 0, sun: { x: 0, y: 1, z: 0 }, jump: true, line: 0,
+    });
+    const at = (name: string) => Number(reader.match(new RegExp(name + " = (\\d+)"))![1]);
+    const [own, ghost] = [0, 1].map(i => f.subarray(at("FirstBoat") + i * at("Stride")));
+    expect([own[18], ghost[18]]).toEqual([0, 1]);
+    expect([own[15], ghost[15]]).toEqual([1, 0]);
   });
 
   it("is whole", () => {

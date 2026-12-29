@@ -7,7 +7,7 @@ const shot = (name: string, project: string) => `.artifacts/screens/${project}-$
 async function race(page: import("@playwright/test").Page, project: string, course: "sprint" | "river" = "sprint", easy = false) {
   await page.goto("/?quality=" + project);
   await page.waitForFunction(() => window.__tomtom.environment().ready, undefined, { timeout: 60_000 });
-  if (easy) await page.locator('[data-level="fun"]').click();
+  await page.locator('[data-level="' + (easy ? "fun" : "club") + '"]').click();
   await page.locator("#sail").click();
   await page.locator("#" + course).click();
   await page.locator("#brief-start").click();

@@ -8,13 +8,15 @@ namespace TomTom
     internal sealed class SceneArt
     {
         public const int Water = 4, Overlay = 8, Detail = 9, Fleet = 10;
+        // The sails are at -10 and hide what is drawn after them. These show through the player's where it thins.
+        public const int BehindSails = (int)RenderQueue.Transparent - 12;
         public Shader DepthShader => shaders["TomTom/SunDepth"];
         public readonly Regatta data;
         public readonly Transform root;
         public readonly Texture2D noise;
         public readonly Material mask, rope, wave, foam, sky, arrow;
         readonly Dictionary<(int, string, int), Material> materials = new Dictionary<(int, string, int), Material>();
-        readonly Dictionary<Material, Material> translucent = new Dictionary<Material, Material>();
+        readonly Dictionary<(Material, bool), Material> translucent = new Dictionary<(Material, bool), Material>();
         readonly Dictionary<string, Shader> shaders = new Dictionary<string, Shader>();
         readonly List<Object> made = new List<Object>();
 
@@ -35,6 +37,8 @@ namespace TomTom
             wave = Material("River");
             foam = Material("Wake");
             arrow = Material("Signal");
+            arrow.renderQueue = BehindSails;
+            arrow.SetInt("_WriteDepth", 1);
         }
 
         public T Own<T>(T item) where T : Object
@@ -82,14 +86,14 @@ namespace TomTom
 
         // Keep depth writes for the ordinary fleet. Only the ghost and a boat passing
         // through the lens need the transparent variant, which leaves the helm visible.
-        public Material Faded(Material paint)
+        public Material Faded(Material paint, bool beyond)
         {
-            if (translucent.TryGetValue(paint, out var found)) return found;
-            var mat = Own(new Material(paint) { renderQueue = (int)RenderQueue.Transparent - 5 });
+            if (translucent.TryGetValue((paint, beyond), out var found)) return found;
+            var mat = Own(new Material(paint) { renderQueue = beyond ? BehindSails : (int)RenderQueue.Transparent - 5 });
             mat.SetInt("_Source", (int)BlendMode.SrcAlpha);
             mat.SetInt("_Dest", (int)BlendMode.OneMinusSrcAlpha);
             mat.SetInt("_WriteDepth", 0);
-            translucent.Add(paint, mat);
+            translucent.Add((paint, beyond), mat);
             return mat;
         }
 

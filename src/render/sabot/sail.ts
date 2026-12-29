@@ -1,10 +1,11 @@
 // Sail cloth: a deforming grid that fills to leeward, twists, luffs and flogs,
 // plus the red and green telltales. All positions are in the boom pivot's frame
 // (+Z along the boom from the mast, +Y up), so the sail swings with the boom.
+import { CLEAR_AHEAD } from "../clear-view";
 import { asShown } from "../picture";
 import {
   BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  Sphere, Vector3, type Texture,
+  Sphere, Vector3, type Texture, type Vector2,
 } from "three";
 import type { Boat } from "../../sim/boat";
 import { clothNormals } from "../cloth-normals";
@@ -18,6 +19,8 @@ export interface SailOptions {
   opaqueNumbers?: boolean;
   /** A rival's sail: thinned where it stands between the camera and the player's boat. */
   sightline?: Vector3;
+  /** The player's sail: thinned where it stands between the lens and the way ahead, as `ClearView.ahead` points. */
+  ahead?: Vector2;
   /** Creases, weave and the far side's ink showing through; left out on low quality. */
   creases?: boolean;
   /** Columns along the chord and rows up the luff. */
@@ -30,6 +33,7 @@ export interface SailOptions {
 /** Sailcloth: nearly opaque, glowing where the sun is behind it, creased along the lines its load runs. */
 export function sailMaterial(
   texture: Texture, showThrough = 0.13, study = false, load = { value: 0.6 }, creases = true, sightline?: Vector3,
+  ahead?: Vector2,
 ) {
   const material = new MeshStandardMaterial({
     map: texture,
@@ -63,6 +67,11 @@ export function sailMaterial(
         float across = length(gap * vec2(1., .89));
         diffuseColor.a *= 1. - .953 * ahead * (1. - smoothstep(1.12, 2.42, across));
         #include <opaque_fragment>`);
+    }
+    if (ahead) {
+      shader.uniforms.clearAhead = { value: ahead };
+      shader.fragmentShader = "uniform vec2 clearAhead;\n"
+        + shader.fragmentShader.replace("#include <opaque_fragment>", CLEAR_AHEAD + "\n#include <opaque_fragment>");
     }
     if (ink) {
       // The front face of the mesh is the one seen from port, whose ink is on the right half of the sheet.
@@ -116,7 +125,7 @@ export function sailMaterial(
       #endif`,
     );
   };
-  material.customProgramCacheKey = () => "sabot-sail" + (ink ? "-ink" : "") + (creases ? "" : "-plain") + (sightline ? "-rival" : "");
+  material.customProgramCacheKey = () => "sabot-sail" + (ink ? "-ink" : "") + (creases ? "" : "-plain") + (sightline ? "-rival" : "") + (ahead ? "-own" : "");
   return material;
 }
 
@@ -231,7 +240,8 @@ export class Sail {
     // Fixed, generous bounds: cheaper than recomputing them every frame.
     this.geometry.boundingSphere = new Sphere(new Vector3(0, SAIL.tackY + SAIL.luff / 2, SAIL.foot / 2), 2.4);
     this.mesh = new Mesh(this.geometry,
-      sailMaterial(options.texture, options.opaqueNumbers ? 0 : 0.13, options.study, this.load, options.creases, options.sightline));
+      sailMaterial(options.texture, options.opaqueNumbers ? 0 : 0.13, options.study, this.load, options.creases, options.sightline,
+        options.ahead));
     this.mesh.castShadow = true;
     // Keep every sail in one depth-sorted group. A fixed order between
     // boats would erase distant cloth behind a nearer transparent window.

@@ -1,4 +1,4 @@
-import { startRiver } from "./start";
+import { onNormal, startRiver } from "./start";
 // Scenery checks for the Lane Cove River environment (docs/PLAN.md M4): the baked banks load,
 // nothing logs an error, the frame stays inside the draw-call budget, and screenshots are saved
 // from the chase camera and the fixed scenery cameras at each time of day.
@@ -108,6 +108,7 @@ test("far water stays out of a heeled cockpit", async ({ page }, testInfo) => {
 test("credit links lead to the licence and the full credits", async ({ page, context }, testInfo) => {
   test.skip(testInfo.project.name.includes("low"), "the page furniture is the same at both quality levels");
   const errors = watchErrors(page);
+  await onNormal(page);
   await open(page, "quality=low");
 
   const osm = page.locator('#credit a[href="https://www.openstreetmap.org/copyright"]');
