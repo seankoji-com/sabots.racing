@@ -3,6 +3,7 @@ import {
   RingGeometry, Vector3,
 } from "three";
 import type { HarbourChart } from "../../harbour/chart";
+import { clubGround } from "../../harbour/clubs";
 import { CROSSINGS } from "../../harbour/crossings";
 import { clamp, mix, unit, type Point } from "../../sim/math";
 import { hash, type EnvironmentData } from "../environment/data";
@@ -31,6 +32,12 @@ export class Ground {
   constructor(readonly chart: HarbourChart) {}
 
   height(x: number, z: number, inland = -this.chart.distance(x, z), kind = this.chart.landUse(x, z)) {
+    const h = this.natural(x, z, inland, kind);
+    // A clubhouse and its rigging deck stand on level ground.
+    return h > 1 && inland < 145 && clubGround(x, z, 12) ? 1 : h;
+  }
+
+  private natural(x: number, z: number, inland: number, kind: number) {
     // Seaward of the data extent the terrain must continue under water.
     if (x > this.chart.data.extent.east - 64) return -6;
     const local = this.river && x * x + z * z < 1650 ** 2 ? this.river : undefined;

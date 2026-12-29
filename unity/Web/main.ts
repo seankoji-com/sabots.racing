@@ -8,6 +8,9 @@ import { bindSwipeGlance } from "../../src/swipe-glance";
 import { bindTouchHelm } from "../../src/touch-helm";
 import { sailingOptions } from "../../src/sailing-options";
 import { loadChart } from "../../src/harbour/load";
+import { bindClubPicker } from "../../src/harbour/picker";
+import { HOME } from "../../src/harbour/clubs";
+import { saveClub } from "../../src/harbour/selection";
 import { startAnalytics } from "../../src/analytics";
 import { bindEngineChoice, giveUpOnUnity, handedOver, handOver, takeLaunch, type Launch } from "../../src/engine";
 import { AutoSharp } from "../../src/render/auto-sharp";
@@ -385,6 +388,18 @@ const boatyard = bindBoatyard(selected, showBoat, boat => {
   selected = boat;
   clubSeries = loadSeries();
   home();
+});
+// Unity draws Lane Cove only. The Three.js player sails from the other clubs.
+bindClubPicker({
+  home: () => HOME,
+  chart: loadChart,
+  async choose(club) {
+    await loadChart();
+    if (!saveClub(club)) return "Can’t change club. Allow storage on this device first.";
+    handOver("three");
+    // Until the page goes.
+    return `Heading to ${club.name}…`;
+  },
 });
 document.querySelector("#course-map")!.addEventListener("click", () => brief(race.wind, race.startMode === "club", undefined, race));
 document.querySelector("#pause")!.addEventListener("click", pause);

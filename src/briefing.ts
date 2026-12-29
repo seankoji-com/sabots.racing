@@ -1,8 +1,9 @@
 import {
-  capitalised, coursePoint, DEFAULT_SPRINT_LAPS, finishLine, isSprint, lapCourse, lineCentre, lineEnds, markPoint, RIVER_COURSE, roundings,
+  atClub, capitalised, coursePoint, DEFAULT_SPRINT_LAPS, finishLine, isSprint, lapCourse, lineCentre, lineEnds, markPoint, RIVER_COURSE, roundings,
   sprintCourse, SPRINT_LAPS, startLine, type Course, type Wind,
 } from "./sim/boat";
 import { storageKey } from "./clubhouse/profiles";
+import { clubById, HOME } from "./harbour/clubs";
 import { bearingText, compassPoint, type Point } from "./sim/math";
 import { START_HEADING, startPosition } from "./sim/helm";
 import { CLUB_LAPS, LEARN_LAPS, type RaceState } from "./sim/race";
@@ -178,12 +179,14 @@ function chart(course: Course, wind: Wind, race?: RaceState) {
   </svg>`;
 }
 
-export function brief(wind: Wind, club: boolean, start?: (course: Course) => void, race?: RaceState) {
+export function brief(wind: Wind, club: boolean, start?: (course: Course) => void, race?: RaceState, from = HOME) {
+  const home = race ? clubById(race.boat.course.venue) : from, away = home !== HOME;
   // A club race sails the club course; the boatshed offers the sprint, sailed one to three times round, and the
   // long course up the river and back.
-  const full = club ? lapCourse(CLUB_LAPS) : RIVER_COURSE;
+  const full = atClub(club ? lapCourse(CLUB_LAPS) : RIVER_COURSE, home), several = atClub(RIVER_LAPS, home);
+  const short = () => atClub(sprintCourse(laps), home);
   let laps = savedLaps();
-  let course = race?.boat.course ?? (club ? full : sprintCourse(laps));
+  let course = race?.boat.course ?? (club ? full : short());
   const lapButtons = [...byId("lap-choice").querySelectorAll<HTMLButtonElement>("button")];
   // The most skill stars earned on each course so far: a reason to sail it again.
   function label(button: HTMLElement, name: string, route: Course) {
@@ -196,30 +199,32 @@ export function brief(wind: Wind, club: boolean, start?: (course: Course) => voi
   }
   function choose(next: Course) {
     course = next;
-    const short = isSprint(next);
-    sprint.setAttribute("aria-pressed", String(short));
+    const sprinting = isSprint(next);
+    sprint.setAttribute("aria-pressed", String(sprinting));
     river.setAttribute("aria-pressed", String(next === full));
-    riverLapsButton.setAttribute("aria-pressed", String(!short && next !== full));
-    byId("lap-choice").hidden = !!race || club || !short;
+    riverLapsButton.setAttribute("aria-pressed", String(!sprinting && next !== full));
+    byId("lap-choice").hidden = !!race || club || !sprinting;
     for (const button of lapButtons) button.setAttribute("aria-pressed", String(Number(button.dataset.laps) === laps));
-    label(sprint, "Sprint", sprintCourse(laps));
+    label(sprint, "Sprint", short());
     chart(next, wind, race);
   }
   byId("brief-title").textContent = race ? "Course map" : club ? "Club briefing" : "Boatshed briefing";
+  byId("brief-club").textContent = `${home.name} · ${home.water}`;
+  byId("brief-club").hidden = !away;
   byId("start-tip").hidden = !!race;
   byId("assist").parentElement!.hidden = !!race;
   byId("assist-note").hidden = !!race;
   byId("course-choice").hidden = !!race || club;
-  label(river, "Full river", full);
-  label(riverLapsButton, "River laps", RIVER_LAPS);
-  sprint.onclick = () => choose(sprintCourse(laps));
+  label(river, away ? "Long course" : "Full river", full);
+  label(riverLapsButton, away ? "Local laps" : "River laps", several);
+  sprint.onclick = () => choose(short());
   river.onclick = () => choose(full);
-  riverLapsButton.onclick = () => choose(RIVER_LAPS);
+  riverLapsButton.onclick = () => choose(several);
   for (const button of lapButtons) {
     button.onclick = () => {
       laps = Number(button.dataset.laps);
       try { localStorage.setItem(lapsKey(), String(laps)); } catch { /* This visit only. */ }
-      choose(sprintCourse(laps));
+      choose(short());
     };
   }
   choose(course);

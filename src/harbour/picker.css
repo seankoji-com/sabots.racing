@@ -1,0 +1,57 @@
+#clubs { width:min(960px,96vw); max-height:94dvh; padding:0; overflow:hidden }
+#clubs[open] { display:grid; grid-template-columns:minmax(220px,.62fr) 1fr; grid-template-rows:auto minmax(0,1fr); height:min(660px,94dvh) }
+#clubs header { grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 20px;
+  border-bottom:1px solid var(--line) }
+#clubs header h2 { margin:0 }
+#clubs-back { min-height:44px; padding:8px 18px }
+#club-list { overflow-y:auto; overscroll-behavior:contain; padding:10px; border-right:1px solid var(--line); scrollbar-width:thin;
+  scrollbar-color:#ffffff55 transparent; display:grid; gap:4px; align-content:start; scroll-padding:10px }
+#club-list button { display:grid; grid-template-columns:16px 1fr; column-gap:12px; align-items:center; text-align:left; min-height:52px;
+  padding:7px 12px; background:none; border-color:transparent; font-size:17px; line-height:1.15 }
+/* The club's flag. */
+#club-list button::before { content:""; grid-row:1/3; height:17px; background:var(--flag); clip-path:polygon(0 0,100% 32%,13% 64%,13% 100%,0 100%) }
+#club-list span { font-weight:900 }
+#club-list small { color:var(--muted); font-size:var(--small) }
+#club-list button[aria-pressed=true] { border-color:var(--gold); background:#ffc94a1f; box-shadow:inset 0 0 0 1px var(--gold) }
+#club-list button[aria-pressed=true] small { color:var(--gold) }
+#club-list button:focus-visible { outline-offset:0 }
+#club-detail { display:flex; flex-direction:column; min-height:0; overflow-y:auto; padding:16px 20px 18px }
+.club-chart { position:relative; flex:1 1 220px; min-height:130px }
+.club-chart canvas { position:absolute; inset:0; width:100%; height:100%; background:#0c4262; border-radius:14px; outline:1px solid var(--line);
+  outline-offset:-1px }
+#club-chart-status:not([hidden]) { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap;
+  font-weight:800; padding:10px }
+.club-chart:has(#club-chart-status:not([hidden])) .chart-credit { visibility:hidden }
+#club-water { margin:14px 0 2px; color:var(--mint); font-weight:900; font-size:15px }
+#club-name { margin:0; font:400 clamp(24px,2.8vw,32px)/1.1 var(--display) }
+#club-story { margin:6px 0 0; line-height:1.38; min-height:2.76em }
+#club-status { margin:8px 0 0; color:var(--gold); font-weight:800 }
+#club-status:empty { margin:0 }
+#clubs #club-confirm { flex:none; margin-top:12px; min-height:52px; font:400 22px/1 var(--display) }
+@media(hover:hover) { #club-list button[aria-pressed=false]:hover { background:var(--button-fill) } }
+@media(max-width:680px) and (orientation:portrait) {
+  #clubs[open] { grid-template-columns:100%; grid-template-rows:auto minmax(120px,1fr) auto; height:min(860px,94dvh) }
+  #clubs header { padding:9px 14px }
+  #clubs header h2 { font-size:24px }
+  #club-list { border-right:0; padding:6px }
+  #club-list button { min-height:46px; font-size:16px; padding:4px 10px }
+  #club-detail { border-top:1px solid var(--line); padding:10px 14px 14px; overflow:visible }
+  .club-chart { flex:none; height:clamp(104px,21dvh,220px); min-height:0 }
+  #club-water { margin-top:9px }
+  #club-story { font-size:15px; line-height:1.3; min-height:3.9em }
+  #clubs #club-confirm { margin-top:8px; min-height:48px }
+}
+@media(max-height:560px) and (orientation:landscape) {
+  #clubs[open] { height:96dvh; max-height:96dvh; grid-template-columns:minmax(180px,.55fr) 1fr }
+  #clubs header { padding:5px 12px }
+  #clubs header h2 { font-size:21px }
+  #clubs-back { min-height:40px; padding:4px 14px }
+  #club-list { padding:5px }
+  #club-list button { min-height:44px; padding:3px 8px; font-size:15px; column-gap:9px }
+  #club-detail { padding:8px 12px 10px }
+  .club-chart { min-height:84px; flex-basis:84px }
+  #club-water { margin-top:6px; font-size:13px }
+  #club-name { font-size:21px }
+  #club-story { font-size:14px; line-height:1.25; margin-top:3px; min-height:0 }
+  #clubs #club-confirm { min-height:44px; margin-top:7px; font-size:19px }
+}

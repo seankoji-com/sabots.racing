@@ -8,11 +8,14 @@ import { bindTouchHelm } from "./touch-helm";
 import { sailingOptions } from "./sailing-options";
 import type { HarbourView } from "./render/harbour";
 import { openChart, sailed } from "./harbour/navigation";
+import { clubById, HOME, onHarbour } from "./harbour/clubs";
+import { bindClubPicker, showClub } from "./harbour/picker";
+import { savedClub, saveClub } from "./harbour/selection";
 import { Playback } from "./replay/playback";
-import { brief } from "./briefing";
+import { brief, RIVER_LAPS } from "./briefing";
 import { createConfetti } from "./celebrate";
 import { saveStars } from "./stars";
-import { courseSave, finishLine, finishPin, markPoint, PROTOTYPE_COURSE, steadyWind } from "./sim/boat";
+import { atClub, coursePoint, courseSave, finishLine, finishPin, markPoint, PROTOTYPE_COURSE, startLine, steadyWind } from "./sim/boat";
 import { bindAudio } from "./audio/control";
 import { bindBoatyard, savedBoat } from "./boatyard";
 import { bindLadder } from "./challenges/ladder";
@@ -66,7 +69,7 @@ import { adaptForNativeApp, endLoading, inNativeApp } from "./native-app";
 import { loadingScreenDrawn } from "./loading-screen";
 import { startAnalytics } from "./analytics";
 import { bindEngineChoice, chooseEngine, HAS_UNITY, handOver, surroundings, takeLaunch, handedOver } from "./engine";
-import { createCruise } from "./cruise";
+import { AWAY_REACH, createCruise, CRUISE_REACH } from "./cruise";
 import { Rigging } from "./render/rigging";
 import "./rigging.css";
 
@@ -354,14 +357,15 @@ function awaitFor(arrival: Promise<unknown>) {
   awaited++;
   void arrival.catch(() => {}).then(() => { awaited--; });
 }
-const rigDue = (now: number) => rig.wanted && (!awaited || now > PATIENCE);
+/** Nothing can be drawn of a club but Lane Cove until the harbour is here. */
+const rigDue = (now: number) => rig.wanted && (!awaited || now > PATIENCE) && (harbour || venue() === HOME);
 rig.want();
 awaitFor(world.environment.ready);
 if (sailorModel.url) awaitFor(loadSailorAsset(sailorModel.url));
 world.environment.ready.then(
   (data) => {
     const mask = data.manifest.sections.shoreMask;
-    if (!race.voyage) water.setShore({
+    if (!harbour?.active) water.setShore({
       data: data.shoreMask, width: mask.width, height: mask.height, west: mask.west, south: mask.south, cell: mask.cell,
       distanceRange: mask.distanceRange,
     });
@@ -381,11 +385,13 @@ if (sailorModel.url) {
 }
 
 let selected = savedBoat();
+/** Where the sailor races from and Free sail begins. */
+let homeClub = savedClub();
 // Settle the sail and helm on a reach without advancing the player's race.
 const showcase = createRace({ assistance: "fun", freeWind: 11 });
 for (let i = 0; i < 120; i++) stepRace(showcase);
-/** Then she sails slowly down the river for as long as the home screen is up. */
-const cruise = createCruise(showcase);
+/** Then she sails slowly past the club for as long as the home screen is up. The river's stretch is a long one. */
+const cruise = createCruise(showcase, () => homeClub === HOME ? CRUISE_REACH : AWAY_REACH);
 let cruiseClock = 0;
 let race: RaceState = createRace({ player: liveryKey(selected) });
 const views: BoatView[] = [];
@@ -406,6 +412,9 @@ const review = bindReview(canvas, chase, () => restart(), () => {
   resume: poses.replay.resume,
 });
 const displayedRace = (): RaceState => ladder?.run?.state ?? review.state ?? race;
+/** The club whose water is on show, and whose start the boats are measured from. Free sail is measured from Lane Cove's. */
+const clubOf = ({ voyage, boat }: RaceState) => voyage ? HOME : clubById(boat.course.venue);
+const venue = () => docked || boatyard.open ? homeClub : clubOf(displayedRace());
 const sound = bindAudio(quality, displayedRace);
 const voice = bindVoice(document.querySelector("#voice")!);
 const ghost = bindGhost(world.scene, quality, document.querySelector("#ghost")!);
@@ -414,10 +423,18 @@ let moments = new MomentLog(race);
 /** Every boat's track through the race being sailed, for the finish card's map and the replay's corner map. */
 let routeLog = new RouteLog();
 /** The river's ground height, once the banks have loaded, so the route maps can draw them. */
-let groundAt: ((x: number, z: number) => number) | undefined;
-const routeCard = bindRouteCard(() => groundAt);
+let riverGround: ((x: number, z: number) => number) | undefined;
+function groundAt() {
+  const club = clubOf(race);
+  if (club === HOME) return riverGround;
+  return harbour && ((x: number, z: number) => {
+    const at = onHarbour(club, { x, z });
+    return harbour!.ground.height(at.x, at.z);
+  });
+}
+const routeCard = bindRouteCard(groundAt);
 const resultCard = document.getElementById("result")!;
-const reviewMap = bindReviewMap(() => groundAt);
+const reviewMap = bindReviewMap(groundAt);
 const confetti = createConfetti(document.querySelector<HTMLCanvasElement>("#confetti")!);
 /** The most skill stars earned on the course just raced, this race included; undefined for a scripted replay. */
 let courseStars: number | undefined;
@@ -434,8 +451,9 @@ let dressed: FleetBoat[] | null = null;
 let artBoat: FleetBoat | undefined;
 let ownDressed = selected;
 function labelBoat(boat: FleetBoat) {
-  const waterway = race.voyage ? "Sydney Harbour" : "the Lane Cove River";
-  canvas.setAttribute("aria-label", `${boat.name}, sail ${boat.sail}, sailing on ${waterway}`);
+  const club = docked ? homeClub : clubOf(race);
+  const waters = race.voyage ? "on Sydney Harbour" : club === HOME ? "on the Lane Cove River" : "at " + club.name;
+  canvas.setAttribute("aria-label", `${boat.name}, sail ${boat.sail}, sailing ${waters}`);
 }
 labelBoat(selected);
 
@@ -519,7 +537,12 @@ let finishTick = Infinity;
 let harbour: HarbourView | undefined;
 let opening: Promise<HarbourView> | undefined;
 let onRiverBank = (_x: number, _z: number) => false;
-const onBank = (x: number, z: number) => race.voyage ? race.voyage.chart.distance(x, z) < .3 : onRiverBank(x, z);
+function onBank(x: number, z: number) {
+  const club = venue();
+  if (!harbour || club === HOME && !race.voyage) return onRiverBank(x, z);
+  const at = onHarbour(club, { x, z });
+  return harbour.chart.distance(at.x, at.z) < .3;
+}
 async function openHarbour() {
   try {
     opening ??= import("./render/harbour").then(({ prepareHarbour }) => prepareHarbour(world, water, quality));
@@ -534,7 +557,20 @@ const sailing = sailingOptions(assistance => {
   if (!docked && !ladder.run && !review.state && !replaying && race.mode === "sailing") {
     pending.push({ type: "assist", assistance, tick: race.tick });
   }
-}, (freeWind, freeFrom) => restart(undefined, { startMode: "learn", freeWind, freeFrom }), openHarbour);
+}, (freeWind, freeFrom) => restart(undefined, { startMode: "learn", freeWind, freeFrom }), openHarbour, () => homeClub);
+if (homeClub !== HOME) {
+  // The menu shows the sailor's own club, so the first picture waits for it.
+  const opened = openHarbour();
+  awaitFor(opened);
+  opened.catch(error => {
+    console.warn("Unable to open Sydney Harbour", error);
+    // For this visit only: the choice is still saved for the next.
+    homeClub = HOME;
+    showClub(HOME);
+    cruise.restart();
+    if (docked || race.boat.course.venue) home();
+  });
+}
 
 // Keep scores and ghosts separate for each route and the pre-wash game. The sprint's moved to -31 with its own finish
 // line; each number of laps and the long river course keep their own.
@@ -581,8 +617,10 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   const startMode = options?.startMode ?? race.startMode;
   const series = script ? { results: race.series?.results.slice(0, race.raceNumber - 1) ?? [] } : clubSeries;
   const player = options?.player === undefined ? selected : fleetBoat(options.player);
-  const course = script || options ? options?.course : raceOptions.course;
-  const riverCat = script ? options?.riverCat : !!course && Math.random() < 1 / 6;
+  const chosen = script || options ? options?.course : raceOptions.course;
+  const riverCat = script ? options?.riverCat : !!chosen && Math.random() < 1 / 6;
+  // Away from Lane Cove even the usual course has to be laid for the water there.
+  const course = chosen ?? (script || homeClub === HOME ? undefined : atClub(RIVER_LAPS, homeClub));
   practice = false;
   finishTick = Infinity;
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
@@ -596,7 +634,7 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   race = createRace(raceOptions);
   if (race.outing) {
     if (!script && freeFrom !== undefined) {
-      harbour!.launch(race, freeFrom);
+      harbour!.launch(race, freeFrom, homeClub);
       rig.want();
     }
     try {
@@ -722,7 +760,7 @@ window.addEventListener("keydown", e => {
 
 function launchRace(club: boolean) {
   const wind = club ? seriesWind(clubSeries.results.length === SERIES_WINDS.length ? createSeries() : clubSeries) : steadyWind;
-  brief(wind, club, course => restart(undefined, { startMode: club ? "club" : "learn", course }));
+  brief(wind, club, course => restart(undefined, { startMode: club ? "club" : "learn", course }), undefined, homeClub);
 }
 
 // A phone held sideways has no room for the help under the settings: there it waits to be opened.
@@ -756,6 +794,7 @@ function home() {
   if (visiting) return handOver("unity");
   restart(undefined, { startMode: "learn" }, true);
   showDock(true);
+  labelBoat(ownDressed);
   document.querySelector<HTMLButtonElement>("#sail")!.focus({ preventScroll: true });
 }
 /** R sits beside the glance keys. Never let a stray press erase the
@@ -765,7 +804,7 @@ function endVoyage(startAgain: boolean) {
   if (!race.voyage || dialog.open) return;
   dialog.querySelector("h2")!.textContent = startAgain ? "Start a new sail?" : "End this sail?";
   dialog.querySelector("p")!.textContent = "You’ve sailed " + sailed(race.voyage.metres) +
-    ". This trip will end. Every new sail starts at Lane Cove Sailing Club.";
+    `. This trip will end. Every new sail starts at ${homeClub.name}.`;
   dialog.querySelector<HTMLButtonElement>("[value=end]")!.textContent = startAgain ? "Start over" : "End sail";
   // Form submission is synchronous. Waiting for a queued close event
   // would let the next key go to the old trip or its pause menu.
@@ -784,6 +823,22 @@ const boatyard = bindBoatyard(selected, boat => showBoat(boat, sailing.assistanc
   selected = boat;
   clubSeries = loadSeries();
   home();
+});
+bindClubPicker({
+  home: () => homeClub,
+  chart: openHarbour,
+  async choose(club) {
+    if (club !== HOME) await openHarbour();
+    saveClub(club);
+    // Unity draws Lane Cove, where it can be used at all.
+    if (HAS_UNITY && chooseEngine(surroundings()) === "unity") return handOver("unity");
+    homeClub = club;
+    showClub(club);
+    resetEngineConfirm();
+    cruise.restart();
+    jump = true;
+    home();
+  },
 });
 document.querySelector("#course-map")!.addEventListener("click", () => {
   if (race.voyage) openChart(race);
@@ -920,6 +975,7 @@ let boatMs = 0;
 /** Rolling average of the CPU time spent in renderer.render: handing the frame's draws to the GPU, in milliseconds. */
 let renderMs = 0;
 let lastDrawnTick = 0;
+let drawnClub = HOME;
 let graphicsLost = false;
 canvas.addEventListener("webglcontextlost", event => {
   event.preventDefault();
@@ -947,7 +1003,7 @@ const gulls = createGulls(world.scene);
 const fish = createFish(world.scene);
 world.environment.ready.then((data) => {
   onRiverBank = (x, z) => data.ground(x, z) > -0.3;
-  groundAt = (x, z) => data.ground(x, z);
+  riverGround = (x, z) => data.ground(x, z);
   windArrows.setLand(onBank);
 }, () => {});
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -981,6 +1037,8 @@ blurButton.addEventListener("click", () => {
 showWrecksStill(reducedMotion.matches);
 reducedMotion.addEventListener("change", () => showWrecksStill(reducedMotion.matches));
 const projected = new Vector3();
+/** The buoys at the ends of the start line, in the order the race numbers them. */
+const LINE_PINS = [-1, 1].map(side => coursePoint(startLine.along, side * startLine.halfWidth));
 let studio: ReturnType<typeof import("./studio").mountStudio> | undefined;
 if (import.meta.env.DEV || params.has("studio")) {
   async function toggleStudio() {
@@ -1248,10 +1306,11 @@ function frame(now: number) {
       guide.style.top = (50 - projected.y * 50) + "%";
     }
   }
-  // The rowing quads are on the water whenever ./render/traffic.ts draws them, positioned on sim time so
+  // The rowing quads are on the Lane Cove River whenever ./render/traffic.ts draws them, positioned on sim time so
   // visuals, audio shouts and hull collisions line up exactly.
   const rowerTime = drawnTick * TICK;
-  rowingTime = !preview && !ladder.run ? rowerTime : null;
+  const club = venue(), away = club !== HOME;
+  rowingTime = !preview && !ladder.run && !away ? rowerTime : null;
   sound.update(chase.camera, rowingTime, docked);
   // The ghost is a learn-mode best race; it doesn't line up with a club start.
   const ghostVisible = !race.freeSail && !preview && !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
@@ -1274,15 +1333,20 @@ function frame(now: number) {
     voyage: shown.voyage,
     pass: preview || ladder.run ? null : shown.pass, rowingTime,
     floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))),
-      ...(shown.voyage ? harbour!.moored : world.environment.moored()),
+      ...(harbour && (shown.voyage || away) ? harbour.moored : world.environment.moored()),
       ...(rowingTime === null ? [] : ROWING_LANES.map(lane => ({ ...rowingPose(rowerTime, lane), length: 5, beam: .24 }))),
       // A capsized or wrecked hull lies in the water as a buoy does, and the ripples lap round it.
       ...boats.filter(boat => boat.wreck || boat.recover > 0).map(({ x, z, heading }) => ({ x, z, heading, length: 1.25, beam: 0.7 }))],
     gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK, lees: !preview && !ladder.run && castsShadows(shown),
   };
   chase.camera.updateMatrixWorld();
-  traffic.update(shown.voyage ? null : waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime, chase.camera, impacts);
-  harbour?.update(shown.voyage, shown.boat, sceneTime, chase.camera);
+  traffic.update(shown.voyage ? null : waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowingTime, chase.camera, impacts);
+  harbour?.update(shown.voyage, shown.boat, sceneTime, chase.camera, club);
+  if (club !== drawnClub) {
+    // Another club's water: have it all made ready before it is shown.
+    drawnClub = club;
+    rig.want();
+  }
   if (studio) {
     waterFrame.waveScale = studio.waveScale;
     studio.styleBoat(views[0]);
@@ -1361,7 +1425,8 @@ function frame(now: number) {
     const buoy = index < 2 ? index : mark ? index : finishBob && pin ? 2 + marks.length : -1;
     bob.mesh.visible = !preview && !ladder.run && buoy >= 0;
     if (bob.mesh.visible) bob.mesh.userData.fly?.(reducedMotion.matches ? 0 : sceneTime + bob.phase, shown.wind.from);
-    const at = mark ? markPoint(mark) : finishBob ? pin : null;
+    // The start line's own two move only for Free sail from another club.
+    const at = mark ? markPoint(mark) : finishBob ? pin : shown.voyage ? shown.buoys[index] : LINE_PINS[index];
     if (at) toWorld(at.x, at.z, 0, bob.mesh.position);
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
     if (riverStudy && bob.mesh.visible) {

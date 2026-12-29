@@ -1,5 +1,6 @@
 // The race time sheet pinned up after a race, as the club prints one, and the season's pointscore beside it.
 import { storageKey } from "./clubhouse/profiles";
+import { clubById } from "./harbour/clubs";
 import { isSprint, type Boat, type Course } from "./sim/boat";
 import { FLEET, liveryKey } from "./sim/fleet";
 import { bearingText, compassPoint } from "./sim/math";
@@ -24,8 +25,11 @@ export interface SheetRow {
 
 /** The course's name as the sheet gives it. A club race's laps of the four marks are the club course. */
 export function courseName(course: Course, club = false) {
-  if (isSprint(course)) return course.laps === 1 ? "Sprint" : `Sprint ×${course.laps}`;
-  return course.id === "river-long" || course.id === "river-long-2" ? "Full river" : club ? "Club course" : "River laps";
+  const away = course.venue && clubById(course.venue).name;
+  const name = isSprint(course) ? course.laps === 1 ? "Sprint" : `Sprint ×${course.laps}`
+    : course.id === "river-long" || course.id === "river-long-2" ? away ? "Long course" : "Full river"
+    : club ? "Club course" : away ? "Local laps" : "River laps";
+  return away ? `${name}, ${away}` : name;
 }
 
 const sailOf = (boat: Boat) => boat.entry?.number ?? FLEET.find((entry) => entry.name === boat.playerName)?.sail ?? "7000";

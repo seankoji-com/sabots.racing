@@ -2,7 +2,8 @@ import { markPoint } from "../sim/boat";
 import { bearingText, clamp, distance, radians, type Point } from "../sim/math";
 import { swing } from "../sim/mooring";
 import type { RaceState } from "../sim/race";
-import { CLUB, type HarbourChart } from "./chart";
+import type { HarbourChart } from "./chart";
+import { CLUBS, HOME, type Club } from "./clubs";
 import { CROSSINGS, LIGHTS } from "./crossings";
 
 export const places: readonly [string, number, number][] = [
@@ -76,7 +77,7 @@ const sea = "#0c4262", land = "#63977e", ink = "#062640", mint = "#81ffd0", gold
 type Size = "local" | "preview" | "chart";
 
 /** The map owns only a view centre and scale. It never writes to the boat. */
-function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, size: Size, race?: RaceState) {
+function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, size: Size, race?: RaceState, club = race?.voyage?.club ?? HOME) {
   const mini = size === "local", preview = size === "preview";
   const w = mini ? 200 : Math.max(1, canvas.clientWidth), h = mini ? 160 : Math.max(1, canvas.clientHeight);
   const pixel = mini ? 2 : Math.min(2, window.devicePixelRatio);
@@ -222,12 +223,12 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
       label(name, left, top, fontSize, colour);
     };
     const compact = preview && w < 290;
-    pointName(compact ? "Club" : "Lane Cove SC", CLUB.x, CLUB.z, -17, mint);
+    pointName(club.name, club.launch.x, club.launch.z, -17, mint);
     pointName(compact ? "Heads" : "Sydney Heads", (nx + sx) / 2, (nz + sz) / 2, compact ? -10 : -19, "#ffdfb0");
     pointName("Harbour Bridge", 3753, -1676, -12);
     pointName("Opera House", 4185, -2212, 17);
     pointName("Manly", 10539, 4069, -6);
-    if (!compact) pointName("Watsons Bay", 9784, -862, 16);
+    if (!compact && club.name !== "Watsons Bay") pointName("Watsons Bay", 9784, -862, 16);
     if (!preview) {
       for (const span of CROSSINGS) {
         if (span.length * scale > 40 && span.name !== "Harbour Bridge") pointName(span.name, span.x, span.z, -12);
@@ -241,7 +242,7 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
       pointName("South Head", sx, sz, 19);
     }
   }
-  const cx = x(CLUB.x), cy = y(CLUB.z);
+  const cx = x(club.launch.x), cy = y(club.launch.z);
   ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI * 2);
   ctx.fillStyle = mint; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.stroke();
   if (race) {
@@ -267,14 +268,35 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
 
 export function harbourInset(canvas: HTMLCanvasElement, state: RaceState) {
   const { boat, voyage } = state;
-  const range = Math.hypot(boat.x, boat.z);
+  const range = distance(boat.x, boat.z, voyage!.club.start);
   const span = 430 + clamp((range - 160) / 625, 0, 1) * 526;
   paint(canvas, voyage!.chart, { x: boat.x, z: boat.z, span }, "local", state);
   canvas.setAttribute("aria-label", locality(boat) + ". North up. Heading " + Math.round(boat.heading) + "°.");
 }
 
-export function chartPreview(canvas: HTMLCanvasElement, chart: HarbourChart) {
-  paint(canvas, chart, mainHarbour, "preview");
+export function chartPreview(canvas: HTMLCanvasElement, chart: HarbourChart, club?: Club) {
+  paint(canvas, chart, mainHarbour, "preview", undefined, club);
+}
+
+/** Every club on one chart, with `picked` named. Returns the club whose dot is under a place on the canvas. */
+export function clubChart(canvas: HTMLCanvasElement, chart: HarbourChart, picked: Club) {
+  const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
+  const frame: Frame = { x: 1800, z: 0, span: Math.max(20200, 9600 * w / h) };
+  paint(canvas, chart, frame, "preview", undefined, picked);
+  const ctx = canvas.getContext("2d")!;
+  const dots = CLUBS.map(club => ({
+    club, x: w / 2 + (club.launch.x - frame.x) * w / frame.span, y: h / 2 - (club.launch.z - frame.z) * w / frame.span,
+  }));
+  for (const dot of [...dots].sort((a, b) => Number(a.club === picked) - Number(b.club === picked))) {
+    const chosen = dot.club === picked;
+    ctx.beginPath(); ctx.arc(dot.x, dot.y, chosen ? 7 : 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = dot.club.colour; ctx.fill();
+    ctx.strokeStyle = chosen ? "#fff" : ink; ctx.lineWidth = chosen ? 2.5 : 1.5; ctx.stroke();
+  }
+  return (left: number, top: number): Club | undefined => {
+    const [closest] = dots.map(({ club, x, y }) => ({ club, away: Math.hypot(x - left, y - top) })).sort((a, b) => a.away - b.away);
+    return closest.away < 24 ? closest.club : undefined;
+  };
 }
 
 export function openChart(race: RaceState) {

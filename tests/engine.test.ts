@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { canChoose, chooseEngine, handedOver, handOver, parseLaunch, takeLaunch, type Surroundings } from "../src/engine";
 
-const desktop: Surroundings = { search: "", saved: null, failed: false, launch: null, coarse: false, webgl2: true, spare: false, small: false };
+const desktop: Surroundings = { search: "", saved: null, failed: false, launch: null, away: false, coarse: false, webgl2: true, spare: false, small: false };
 const pick = (changes: Partial<Surroundings>) => chooseEngine({ ...desktop, ...changes });
 
 describe("which player draws the river", () => {

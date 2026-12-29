@@ -1,6 +1,7 @@
 import { storageKey } from "./clubhouse/profiles";
 import type { Assistance } from "./sim/race";
 import type { HarbourChart } from "./harbour/chart";
+import { HOME } from "./harbour/clubs";
 import { chartPreview } from "./harbour/navigation";
 import { BREEZES } from "./harbour/weather";
 import "./sailing-options.css";
@@ -11,7 +12,7 @@ const notes = {
   expert: "1-up · Tiller & mainsheet. Gusts, lulls and small wind shifts.",
 };
 export function sailingOptions(change: (level: Assistance) => void, free: (wind: number, from: number) => void,
-    prepare: () => Promise<HarbourChart>) {
+    prepare: () => Promise<HarbourChart>, club = () => HOME) {
   const level = document.querySelector<HTMLSelectElement>("#assist")!;
   const settings = document.querySelector("#sailing-settings")!;
   const copy = level.parentElement!.cloneNode(true) as HTMLElement;
@@ -60,7 +61,7 @@ export function sailingOptions(change: (level: Assistance) => void, free: (wind:
     status.hidden = false;
     try {
       chart = await prepare();
-      if (outing.open) chartPreview(canvas, chart);
+      if (outing.open) chartPreview(canvas, chart, club());
       status.hidden = true;
       for (const button of winds) button.disabled = false;
     } catch (error) {
@@ -72,7 +73,7 @@ export function sailingOptions(change: (level: Assistance) => void, free: (wind:
       status.append(retry);
     }
   }
-  const resize = new ResizeObserver(() => { if (chart && outing.open) chartPreview(canvas, chart); });
+  const resize = new ResizeObserver(() => { if (chart && outing.open) chartPreview(canvas, chart, club()); });
   document.querySelector("#free-open")!.addEventListener("click", () => {
     outing.showModal();
     resize.observe(canvas);

@@ -5,7 +5,7 @@ import { controlNames } from "./input";
 import { gybing, tacking, trimBand, wayOut } from "./coach/manoeuvre";
 import { dirtyAirLine } from "./coach/rules";
 import { courseHeading, courseMark, coursePosition, fromLine, markReminder, missedMark, roundings, startLine, type Boat } from "./sim/boat";
-import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
+import { bearingTo, bearingText, compassPoint, difference, distance } from "./sim/math";
 import { courseCue } from "./sim/navigator";
 import { raceGuide } from "./sim/pilot";
 import { CLEAN_ANGLE, crossingRisk, inPathAhead, washTurn, wreckDuration } from "./sim/wash";
@@ -294,11 +294,12 @@ export function roundedTip(state: RaceState, tip: string) {
   const { boat } = state;
   // Nobody is told to ease while she gybes: the sheet is wanted in until the boom is across.
   const steerOnly = state.assistance === "fun" || !!gybing(state);
+  const away = !!boat.course.venue;
   const rounded = /^(Top|Reach|Bottom|Wing|South|Upriver|North) mark rounded\. (Lap (\d))?/.exec(tip);
-  if (rounded?.[1] === "South") return "South mark rounded! Reach up the river to buoy 5.";
+  if (rounded?.[1] === "South") return `South mark rounded! Reach ${away ? "across" : "up the river"} to buoy 5.`;
   if (rounded?.[1] === "Upriver") return "Upriver mark rounded! Beat back across to buoy 6.";
-  if (rounded?.[1] === "North") return "North mark rounded! Fast reach down the river to buoy 1.";
-  if (rounded?.[1] === "Bottom" && courseMark(boat).name === "south mark") return "Bottom mark rounded! Head up the river to buoy 4.";
+  if (rounded?.[1] === "North") return `North mark rounded! Fast reach ${away ? "back" : "down the river"} to buoy 1.`;
+  if (rounded?.[1] === "Bottom" && courseMark(boat).name === "south mark") return `Bottom mark rounded! Head ${away ? "out" : "up the river"} to buoy 4.`;
   if (rounded?.[2]) return roundings(boat.course) - boat.leg === 1 ? "One turn left! Tack back up to buoy 1."
     : `Lap ${rounded[3]}! Tack back up to buoy 1.`;
   if (rounded?.[1] === "Top") return steerOnly ? "Top mark rounded! Turn towards 2." : "Top mark rounded! Ease the sail as you turn towards 2.";
@@ -460,7 +461,7 @@ export function syncHud(
   const advice = challenge ? "" : raceAdvice(state, coachLine);
   const traffic = typeof advice === "string" ? null : advice;
   // The buoys are all by the club. Away from them only a ferry needs the space.
-  byId("bearing").hidden = !!state.voyage && !traffic?.danger && Math.hypot(boat.x, boat.z) >= 215;
+  byId("bearing").hidden = !!state.voyage && !traffic?.danger && distance(boat.x, boat.z, state.voyage.club.start) >= 215;
   document.body.classList.toggle("prestart", prestart);
   if (lesson || (coached && !coached.goal)) course = "";
   else if (boat.wreck && state.mode === "sailing" && (state.tick - boat.wreck.tick) / 60 < wreckDuration(boat)) course = "Race over";

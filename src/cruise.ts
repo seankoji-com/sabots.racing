@@ -11,27 +11,44 @@ import { TICK, type RaceState } from "./sim/race";
 export const CRUISE_SPEED = 1.4;
 /** She sails from this far short of where she was settled to this far past it, metres. */
 export const CRUISE_REACH = 145;
+/** The same off any other club, where there is less open water. */
+export const AWAY_REACH = 95;
 /** Seconds before the end of the stretch at which `ending` turns true, so the picture can be faded out. */
 const FADE = 0.7;
 
 export interface Cruise {
   /** Sails one tick. True when she has just been put back at the start of the stretch, which the picture must not show. */
   step(): boolean;
+  /** Puts her back at the start of the stretch, as when it is a different one. */
+  restart(): void;
   /** She is about to be put back: fade the picture. */
   readonly ending: boolean;
 }
 
-export function createCruise(state: RaceState): Cruise {
+/** `reach` is how far she can sail either side of where she was settled: less where the water is narrower. */
+export function createCruise(state: RaceState, reach = () => CRUISE_REACH): Cruise {
   const boat: Boat = state.boat;
   const { heading, heel, weight, boom, sheet, x, z } = boat;
   const course = unit(heading);
   const windward = Math.sign(weight) || 1;
   let along = 0;
+  function restart() {
+    const dx = x - course.x * reach() - boat.x;
+    const dz = z - course.z * reach() - boat.z;
+    boat.x += dx;
+    boat.z += dz;
+    for (const point of boat.wake) {
+      point.x += dx;
+      point.z += dz;
+    }
+    along = -reach();
+  }
   boat.wake.length = 0;
   boat.speed = CRUISE_SPEED;
   return {
+    restart,
     get ending() {
-      return along > CRUISE_REACH - FADE * CRUISE_SPEED;
+      return along > reach() - FADE * CRUISE_SPEED;
     },
     step() {
       state.tick++;
@@ -55,16 +72,8 @@ export function createCruise(state: RaceState): Cruise {
       boat.z += going.z * CRUISE_SPEED * TICK;
       trailWake(boat, going, going, TICK);
       along = (boat.x - x) * course.x + (boat.z - z) * course.z;
-      if (along < CRUISE_REACH) return false;
-      const dx = x - course.x * CRUISE_REACH - boat.x;
-      const dz = z - course.z * CRUISE_REACH - boat.z;
-      boat.x += dx;
-      boat.z += dz;
-      for (const point of boat.wake) {
-        point.x += dx;
-        point.z += dz;
-      }
-      along = -CRUISE_REACH;
+      if (along < reach()) return false;
+      restart();
       return true;
     },
   };

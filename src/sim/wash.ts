@@ -1,3 +1,4 @@
+import { openWater } from "../harbour/clubs";
 import { courseMark, lineCentre, markPoint, offAxis, type Boat } from "./boat";
 import { bearingTo, clamp, degrees, difference, distance, radians, unit, type Point } from "./math";
 import type { RaceState } from "./race";
@@ -133,6 +134,16 @@ function crossing(
 }
 
 const passDuration = (pass: Pass) => 5 + 76 / pass.speed;
+
+/** Whether a powerboat has open water all the way across. Lane Cove's crossings are laid clear of its banks. */
+export function clearCrossing(pass: Pass, venue: Boat["course"]["venue"]) {
+  if (!venue) return true;
+  const track = unit(pass.heading), length = pass.speed * passDuration(pass) + pass.stern;
+  for (let d = -pass.stern; d <= length; d += 5) {
+    if (!openWater(venue, pass.x + track.x * d, pass.z + track.z * d)) return false;
+  }
+  return true;
+}
 const CROSSING_STRENGTH = 0.5;
 
 /** Turn into the first wave we'll meet within the lookout time on this course.
@@ -370,6 +381,8 @@ export function stepTraffic(state: RaceState, dt: number) {
       }
     }
   }
+  // Off another club a powerboat that would meet the shore stays away.
+  if (state.pass?.age === 0 && !clearCrossing(state.pass, boat.course.venue)) state.pass = null;
   const pass = state.pass;
   if (!pass) return;
   pass.age += dt;

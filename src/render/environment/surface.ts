@@ -1,7 +1,7 @@
 // Surfaces close enough to show their grain: ground, sandstone, block walls and timber. All of it is worked out from
 // world position and one small noise picture made in code, so nothing needs texture coordinates or a download. High
 // quality only: tablets keep the plain vertex colours.
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping, RGBAFormat, type MeshLambertMaterial } from "three";
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping, RGBAFormat, Vector3, type MeshLambertMaterial } from "three";
 import { sceneryShader, tintPatch } from "./build";
 import { clubLayout } from "./club-layout";
 import { hash, type EnvironmentData } from "./data";
@@ -349,23 +349,30 @@ const PAINT: Record<Kind, string> = {
 /** Draw order for ground meshes: after every other solid thing, so hidden ground is never shaded. */
 export const GROUND_ORDER = 0.5;
 
+/**
+ * What to add to a place in the scene to have it measured from Lane Cove's start, as the ground's texture and shadow
+ * maps are. A race at another club has its own start in the middle (../harbour/index.ts).
+ */
+export const groundOrigin = { value: new Vector3() };
+
 /** Scenery material with one of the surfaces above. `shade` is needed where the ground shows. */
 export function surfaceMaterial<T extends MeshLambertMaterial>(material: T, kind: Kind, shade?: GroundShade) {
   const land = kind === "land" || kind === "shore";
   return sceneryShader(material, "surface-" + kind, (shader) => {
     if (kind === "rock") tintPatch(shader);
     shader.uniforms.detail = { value: detailTexture() };
+    shader.uniforms.groundOrigin = groundOrigin;
     if (land && shade) {
       shader.uniforms.shadeMap = { value: shade.broad };
       shader.uniforms.contactMap = { value: shade.contact };
     }
-    shader.vertexShader = "varying vec3 vWorld;\nvarying float vFlat;\n" + (kind === "shore" ? "attribute vec4 surf;\nvarying vec4 vSurf;\n" : "") +
+    shader.vertexShader = "uniform vec3 groundOrigin;\nvarying vec3 vWorld;\nvarying float vFlat;\n" + (kind === "shore" ? "attribute vec4 surf;\nvarying vec4 vSurf;\n" : "") +
       shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
         vec4 place = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
           place = instanceMatrix * place;
         #endif
-        vWorld = (modelMatrix * place).xyz;
+        vWorld = (modelMatrix * place).xyz + groundOrigin;
         vec3 facing = objectNormal;
         #ifdef USE_INSTANCING
           facing = normalize(mat3(instanceMatrix) * (facing / vec3(dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz), dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz), dot(instanceMatrix[2].xyz, instanceMatrix[2].xyz))));
