@@ -837,7 +837,7 @@ bindClubPicker({
     if (!wanted()) return;
     const kept = saveClub(club);
     // Unity draws Lane Cove, where it can be used at all.
-    if (HAS_UNITY && chooseEngine(surroundings()) === "unity") return handOver("unity");
+    if (kept && HAS_UNITY && chooseEngine(surroundings()) === "unity") return handOver("unity");
     homeClub = club;
     showClub(club);
     resetEngineConfirm();

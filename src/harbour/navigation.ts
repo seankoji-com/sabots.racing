@@ -94,9 +94,9 @@ function write(ctx: CanvasRenderingContext2D, title: string, left: number, base:
   ctx.strokeText(title, left, base); ctx.fillStyle = fill; ctx.fillText(title, left, base);
 }
 
-/** `nameOffset` is how far below its place the club's name is written, pixels. */
+/** `nameOffset` is how far below its place the club's name is written, pixels. Left out: above, or below where that has no room. */
 function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, size: Size, race?: RaceState,
-  club = race?.voyage?.club ?? HOME, nameOffset = -17) {
+  club = race?.voyage?.club ?? HOME, nameOffset?: number) {
   const mini = size === "local", preview = size === "preview";
   const w = mini ? 200 : Math.max(1, canvas.clientWidth), h = mini ? 160 : Math.max(1, canvas.clientHeight);
   const pixel = mini ? 2 : Math.min(2, window.devicePixelRatio);
@@ -240,7 +240,7 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
       return true;
     };
     const compact = preview && w < 290;
-    if (!pointName(club.name, club.launch.x, club.launch.z, nameOffset, mint)) pointName(club.name, club.launch.x, club.launch.z, 24, mint);
+    (nameOffset === undefined ? [-17, 24] : [nameOffset]).some(offset => pointName(club.name, club.launch.x, club.launch.z, offset, mint));
     pointName(compact ? "Heads" : "Sydney Heads", (nx + sx) / 2, (nz + sz) / 2, compact ? -10 : -19, "#ffdfb0");
     if (!compact) pointName("Harbour Bridge", 3753, -1676, -12);
     pointName("Opera House", 4185, -2212, 17);
