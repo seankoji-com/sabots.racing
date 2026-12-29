@@ -711,7 +711,7 @@ function update(f: Float32Array) {
       }
     }
   }
-  const lookingAhead = !preview && heading === undefined && !overhead && !shown.boat.wreck && !shown.boat.recover && !shown.boat.finished;
+  const lookingAhead = !preview && !review.state && heading === undefined && !overhead && !shown.boat.wreck && !shown.boat.recover && !shown.boat.finished;
   clearView.update(chase.camera.position, lookingAhead ? shown.boat : null, chase.viewOffset, dt, jump || preview);
   const racing = !shown.freeSail && !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
   chase.camera.updateMatrixWorld();
