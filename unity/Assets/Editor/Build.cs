@@ -10,13 +10,13 @@ namespace TomTom
 {
     public static class Build
     {
-        [MenuItem("Tom Tom/Import Lane Cove")]
+        [MenuItem("sabots.racing/Import Lane Cove")]
         public static void Import()
         {
             ImportRegatta.Load();
         }
 
-        [MenuItem("Tom Tom/Open sailing scene")]
+        [MenuItem("sabots.racing/Open sailing scene")]
         public static void Scene() => CreateScene(false);
 
         internal static void CreateScene(bool native)
@@ -50,7 +50,7 @@ namespace TomTom
             if (!EditorSceneManager.SaveScene(scene, path)) throw new IOException(path);
         }
 
-        [MenuItem("Tom Tom/Build Web player")]
+        [MenuItem("sabots.racing/Build Web player")]
         public static void Web()
         {
             Scene();
@@ -58,40 +58,40 @@ namespace TomTom
         }
 
 #if UNITY_EDITOR_OSX && UNITY_STANDALONE_OSX
-        [MenuItem("Tom Tom/Build Apple silicon app")]
+        [MenuItem("sabots.racing/Build Apple silicon app")]
         public static void Mac()
         {
             CreateScene(true);
-            PlayerSettings.companyName = "Tom Tom";
-            PlayerSettings.productName = "Tom Tom";
+            PlayerSettings.companyName = "sabots.racing";
+            PlayerSettings.productName = "sabots.racing";
             PlayerSettings.SplashScreen.show = false;
             PlayerSettings.colorSpace = ColorSpace.Gamma;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.defaultScreenWidth = 1280;
             PlayerSettings.defaultScreenHeight = 720;
-            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Editor/TomTom.png");
-            if (!icon) throw new InvalidOperationException("Missing Tom Tom application icon");
+            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Editor/SabotsRacing.png");
+            if (!icon) throw new InvalidOperationException("Missing sabots.racing application icon");
             var platform = UnityEditor.Build.NamedBuildTarget.Standalone;
             var sizes = PlayerSettings.GetIconSizes(platform, IconKind.Application);
             PlayerSettings.SetIcons(platform, sizes.Select(_ => icon).ToArray(), IconKind.Application);
             UnityEditor.OSXStandalone.UserBuildSettings.architecture = UnityEditor.Build.OSArchitecture.ARM64;
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
                 scenes = new[] { "Assets/Generated/Mac.unity" },
-                locationPathName = Path.GetFullPath("../.artifacts/unity-port/Tom Tom.app"),
+                locationPathName = Path.GetFullPath("../.artifacts/unity-port/sabots.racing.app"),
                 target = BuildTarget.StandaloneOSX, options = BuildOptions.None
             });
             var result = report.summary;
             if (result.result != BuildResult.Succeeded)
                 throw new InvalidOperationException($"Mac player {result.result} with {result.totalErrors} errors");
-            Debug.Log($"Tom Tom Mac built, {result.totalSize} bytes in {result.totalTime.TotalSeconds:F1} seconds");
+            Debug.Log($"sabots.racing Mac built, {result.totalSize} bytes in {result.totalTime.TotalSeconds:F1} seconds");
         }
 #endif
 
         private static void BuildWeb(string scene, string name)
         {
-            PlayerSettings.companyName = "Tom Tom";
-            PlayerSettings.productName = "Tom Tom";
+            PlayerSettings.companyName = "sabots.racing";
+            PlayerSettings.productName = "sabots.racing";
             PlayerSettings.SplashScreen.show = false;
             // Gzip only for the way out: tools/unity/pack.mjs undoes it, and packs the files harder. That does better on
             // scenery Unity has not already packed loosely, hence UncompressedAssetBundle.
@@ -113,7 +113,7 @@ namespace TomTom
             var summary = report.summary;
             if (summary.result != BuildResult.Succeeded)
                 throw new InvalidOperationException($"Web player {summary.result} with {summary.totalErrors} errors");
-            Debug.Log($"Tom Tom Web built at {location}, {summary.totalSize} bytes, {summary.totalTime.TotalSeconds:F1} s");
+            Debug.Log($"sabots.racing Web built at {location}, {summary.totalSize} bytes, {summary.totalTime.TotalSeconds:F1} s");
         }
     }
 }

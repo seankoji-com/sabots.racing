@@ -1,4 +1,4 @@
-# Tom Tom
+# sabots.racing
 
 Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks and home through a finish line of its own. Pick one, two or three laps in the briefing; two is the default. Full river goes round the top, reach and bottom marks, then sails a clockwise upriver loop round the south, upriver and north marks back to the top mark, before the leg home. It takes about six to seven minutes. The whole club fleet races it, 20 rival Sabots starting in three rows, and a speedboat, a cruiser and the RiverCat ferry all cross it. River laps sails two laps of the top, reach, bottom and wing marks, as Full river did before, and keeps its saved best time, ghost and stars. Club races sail the same laps. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys. A green chevron with its distance hangs over the line or buoy you are sailing for. Close to a buoy, "Pass here" marks the side to pass it on. Miss one and the game says so and shows the way back.
 
@@ -12,15 +12,15 @@ The game is built for a 10-year-old who is learning to sail. The breeze is a nor
 
 ## Production
 
-GitHub Actions deploys [Tom Tom](https://tomtom.seankoji.com) after the build and tests pass on `main`. The deploy job uploads the checkout directly to Vercel. Pull requests skip deployment.
+GitHub Actions deploys [sabots.racing](https://sabots.racing) after the build and tests pass on `main`. The deploy job uploads the checkout directly to Vercel. Pull requests skip deployment.
 
 Desktop browsers get a Unity picture of the Lane Cove River. Phones, tablets, small computers, Free sail, slow connections and browsers that can't run Unity get the original Three.js one, and **Settings → River** switches between them. Vercel builds the site with `npm run build:site` and the finished Unity player kept in `unity/Player`. [unity/README.md](unity/README.md) covers changing it. `npm run build` leaves Unity out and is what the iPad and Windows apps use.
 
-Set the GitHub Actions secret `VERCEL_TOKEN` to a token with access to the `tom-tom` project on the `seankoji` team. To retry, open **Actions → Game checks** for the latest push to `main` and rerun the failed job. Older runs skip deployment once `main` advances.
+Set the GitHub Actions secret `VERCEL_TOKEN` to a token with access to the `sabots-racing` project on the `seankoji` team. To retry, open **Actions → Game checks** for the latest push to `main` and rerun the failed job. Older runs skip deployment once `main` advances.
 
 ## Analytics
 
-[tomtom.seankoji.com](https://tomtom.seankoji.com) counts page views of the game with Google Analytics 4, measurement ID `G-MB898FFD6J`. [`src/analytics.ts`](src/analytics.ts) loads the tag after the page has loaded, and only when the hostname is `tomtom.seankoji.com`, so previews, local builds, tests and the iPad app send nothing. The credits, privacy and support pages are not counted.
+[sabots.racing](https://sabots.racing) counts page views of the game with Google Analytics 4, measurement ID `G-MB898FFD6J`. [`src/analytics.ts`](src/analytics.ts) loads the tag after the page has loaded, and only when the hostname is `sabots.racing`, so previews, local builds, tests and the iPad app send nothing. The credits, privacy and support pages are not counted.
 
 The game sends no custom events, race data or names. The page address and referrer are sent without their query strings. Google also receives browser and device details and the IP address (from which it estimates an approximate location), and sets `_ga` cookies. Google signals and ad personalisation are off. Enhanced measurement is a setting on the GA4 property, not in this code. It was turned off on 23 December 2026, and must stay off to keep to page views only. The tag sends the page view as soon as it reads `js`, so `src/analytics.ts` queues its settings before that. [The privacy page](public/privacy.html) tells players this.
 
@@ -36,9 +36,9 @@ The website's build also runs as a Mac app that works offline. [docs/mac.md](doc
 
 The same game also ships as an iPad app through TestFlight. Push a tag such as `ipad-v1.0.0` on a commit in `main` to build and upload it. [docs/ipad.md](docs/ipad.md) covers the one-time Apple setup, releases and local builds.
 
-## Tom Tom Studio
+## sabots.racing Studio
 
-Open [Tom Tom Studio](https://tomtom.seankoji.com/?studio) or try the [side view](https://tomtom.seankoji.com/?studio&debugCam=abeam). Anyone with the URL can use the controls. Changes stay in your browser. Press backquote to hide or reopen Studio. In development the shortcut also works without `?studio`.
+Open [sabots.racing Studio](https://sabots.racing/?studio) or try the [side view](https://sabots.racing/?studio&debugCam=abeam). Anyone with the URL can use the controls. Changes stay in your browser. Press backquote to hide or reopen Studio. In development the shortcut also works without `?studio`.
 
 Choose **Freeze** to hold the scene while you adjust the river, sky, lighting, boat or camera. **Show original** switches to the starting settings. **Show edits** restores your changes. Hiding Studio resumes play and keeps your edits active.
 

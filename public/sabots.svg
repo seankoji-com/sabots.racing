@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <title>sabots.racing</title>
+  <rect width="100" height="100" fill="#092444"/>
+  <path fill="#fff" d="M18 64Q46 38 66 9L60 56Z"/>
+  <path fill="#ff6846" d="M66 9L63 31L43 38Q56 24 66 9Z"/>
+  <path fill="#ffc84a" d="M42 39L63 32L62 41L31 51Z"/>
+  <path fill="#fff" d="M69 13L66 42L80 35Z"/>
+  <path fill="#ffc84a" d="M14 70Q48 67 89 55L77 70L25 77Z"/>
+  <path fill="#37d7e4" d="M8 86Q37 75 85 75Q66 78 50 86Q33 81 8 86Z"/>
+</svg>

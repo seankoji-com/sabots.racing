@@ -11,7 +11,7 @@ class ProductTests(unittest.TestCase):
                       UIDeviceFamily=[2], CFBundleSupportedPlatforms=["iPhoneOS"],
                       CFBundlePackageType="APPL", CFBundleVersion="1", CFBundleExecutable="River Check")
         validate_info(target)
-        for change in (dict(CFBundleIdentifier="com.seankoji.tomtom"), dict(CFBundleDisplayName="Tom Tom"),
+        for change in (dict(CFBundleIdentifier="com.seankoji.tomtom"), dict(CFBundleDisplayName="sabots.racing"),
                        dict(UIDeviceFamily=[1, 2]), dict(CFBundleSupportedPlatforms=["iPhoneSimulator"]),
                        dict(CFBundleURLTypes=[{}]), dict(UIBackgroundModes=["audio"]),
                        dict(CFBundleExecutable="../SomethingElse")):

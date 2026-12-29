@@ -2,7 +2,7 @@
 // Never send events, race data, sailor names or anything else from the game.
 
 const MEASUREMENT_ID = "G-MB898FFD6J";
-const PRODUCTION_HOST = "tomtom.seankoji.com";
+const PRODUCTION_HOST = "sabots.racing";
 
 type AnalyticsWindow = Pick<Window, "addEventListener"> & {
   location: Pick<Location, "hostname" | "origin" | "pathname">;

@@ -1,4 +1,4 @@
-# Tom Tom 3D sailing race — plan
+# sabots.racing 3D sailing race — plan
 
 ## Boat selection at the start
 
@@ -130,7 +130,7 @@ The owner shared research on how beginner sailing games teach. How it shapes the
 | Finding | Response |
 | --- | --- |
 | The wind clock is the core teaching geometry (no-go zone, port/starboard symmetry, sail easing as you bear away) | Wind clock in the HUD (done) |
-| Blind spot: games ignore 3D balance (hiking, heel, weight, centreboard) | Already central to Tom Tom's sim; keep it a headline skill in the coach and the ladder |
+| Blind spot: games ignore 3D balance (hiking, heel, weight, centreboard) | Already central to the sailing model; keep it a headline skill in the coach and the ladder |
 | Blind spot: HUD dependency | Feel mode and directional wind sound (done); the M6 ladder fades instruments as stars are earned |
 | Blind spot: no consequence for a bad gybe | M5c: crash gybe when the boom crosses on a run with the sheet eased, a heel impulse to the new side, a "Duck!" call, capsize unless weight moves. Learn mode softens it. |
 | Concrete targets beat abstract drills | M6 ladder: short challenges in the same 3D river, not chart drills (the owner rejected drill-style designs on 2026-12-11) |

@@ -1,9 +1,9 @@
 {
-  "name": "tom-tom",
+  "name": "sabots.racing",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Tom Tom: a 3D dinghy race on the Lane Cove River for a young Sabot sailor.",
+  "description": "sabots.racing: a 3D dinghy race on the Lane Cove River for a young Sabot sailor.",
   "scripts": {
     "dev": "vite",
     "dev:telemetry": "TOMTOM_TELEMETRY=1 vite",

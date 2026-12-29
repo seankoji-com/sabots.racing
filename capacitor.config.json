@@ -1,13 +1,13 @@
 {
   "appId": "com.seankoji.tomtom",
-  "appName": "Tom Tom",
+  "appName": "sabots.racing",
   "webDir": "dist",
-  "backgroundColor": "#087eaf",
+  "backgroundColor": "#092444",
   "ios": {
     "scheme": "App",
     "preferredContentMode": "mobile",
     "scrollEnabled": false,
-    "backgroundColor": "#087eaf"
+    "backgroundColor": "#092444"
   },
   "plugins": {
     "SystemBars": {

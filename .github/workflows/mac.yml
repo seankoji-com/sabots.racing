@@ -46,7 +46,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version || '1.0.0' }}
         # Run number and attempt always increase, so a rerun never repeats a build number.
-        run: node tools/mac-archive.mjs "${RUNNER_TEMP}/TomTom.xcarchive" "$VERSION" "${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+        run: node tools/mac-archive.mjs "${RUNNER_TEMP}/SabotsRacing.xcarchive" "$VERSION" "${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
 
       - name: Sign for the App Store and upload
         if: github.event_name == 'workflow_dispatch' && inputs.upload && github.ref == 'refs/heads/main'
@@ -66,7 +66,7 @@ jobs:
           cp ios/ExportOptions.plist "$options"
           plutil -insert teamID -string "$APPLE_TEAM_ID" "$options"
           xcodebuild -exportArchive \
-            -archivePath "${RUNNER_TEMP}/TomTom.xcarchive" \
+            -archivePath "${RUNNER_TEMP}/SabotsRacing.xcarchive" \
             -exportOptionsPlist "$options" \
             -exportPath "${RUNNER_TEMP}/export" \
             -allowProvisioningUpdates \

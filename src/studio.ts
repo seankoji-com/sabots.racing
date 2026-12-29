@@ -17,7 +17,7 @@ export function mountStudio(world: World, renderer: WebGLRenderer, camera: Persp
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = `<style>${css}</style>
     <button id="reopen">Open Studio</button>
-    <header><strong>Tom Tom Studio</strong><button id="close" aria-label="Hide studio">×</button></header>
+    <header><strong>sabots.racing Studio</strong><button id="close" aria-label="Hide studio">×</button></header>
     <small id="stats">Measuring frame time…</small>
     <nav><button id="freeze">Freeze</button><button id="compare">Show original</button><button id="reset">Reset all</button></nav>
     <main></main>
@@ -203,7 +203,7 @@ export function mountStudio(world: World, renderer: WebGLRenderer, camera: Persp
   };
   get("#export").onclick = () => {
     const link = document.createElement("a");
-    link.download = (name.value.trim() || "tom-tom") + ".json";
+    link.download = (name.value.trim() || "sabots.racing") + ".json";
     link.href = URL.createObjectURL(new Blob([JSON.stringify(edits, null, 2)], { type: "application/json" }));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);

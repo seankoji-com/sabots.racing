@@ -75,7 +75,7 @@ namespace TomTom
                     for (int j = 0; j < boats*3; j++) writer.Write(poses[i*boats*3+j]);
                 }
             }
-            Debug.Log("Tom Tom measured "+SystemInfo.graphicsDeviceType+" on "+SystemInfo.graphicsDeviceName);
+            Debug.Log("sabots.racing measured "+SystemInfo.graphicsDeviceType+" on "+SystemInfo.graphicsDeviceName);
             Application.Quit(0);
         }
     }

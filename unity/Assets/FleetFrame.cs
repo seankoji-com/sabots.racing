@@ -47,7 +47,7 @@ namespace TomTom
             var version = TomTomUpdate(data, data.Length);
             if (version == 0) return false;
             if (version != Version || data[0] != Version || Boats < 1 || Boats > MaxBoats || Marks < 0 || Marks > MaxMarks)
-                throw new System.InvalidOperationException("Mismatched Tom Tom Web player and race host");
+                throw new System.InvalidOperationException("Mismatched sabots.racing Web player and race host");
             return true;
 #else
             return false;

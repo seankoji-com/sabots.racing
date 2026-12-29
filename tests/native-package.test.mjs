@@ -25,11 +25,11 @@ describe("Windows package", () => {
     await mkdir(join(dir, "web/assets"), { recursive: true });
     await writeFile(join(dir, "web/index.html"), "<!doctype html>");
     await writeFile(join(dir, "web/assets/game.js"), "1");
-    await writeFile(join(dir, "TomTom.exe"), program());
+    await writeFile(join(dir, "SabotsRacing.exe"), program());
     await writeFile(join(dir, "loader.dll"), "dll");
     await writeFile(join(dir, "licence.txt"), "licence");
     input = {
-      executable: join(dir, "TomTom.exe"), loader: join(dir, "loader.dll"), licence: join(dir, "licence.txt"),
+      executable: join(dir, "SabotsRacing.exe"), loader: join(dir, "loader.dll"), licence: join(dir, "licence.txt"),
       web: join(dir, "web"), output: join(dir, "out"),
     };
   });
@@ -48,18 +48,18 @@ describe("Windows package", () => {
   it("stages the game, and only the package layout carries the GDK files", async () => {
     const files = await stage(input);
     expect(Object.keys(files).sort()).toEqual([
-      "READ ME.txt", "TomTom.exe", "WebView2Loader.dll", "content/assets/game.js", "content/index.html",
+      "READ ME.txt", "SabotsRacing.exe", "WebView2Loader.dll", "content/assets/game.js", "content/index.html",
       "licenses/WebView2-LICENSE.txt",
     ]);
-    await expect(readFile(join(dir, "out/layout/MicrosoftGame.config"), "utf8")).resolves.toContain("TomTom.exe");
-    await expect(readFile(join(dir, "out/TomTom/MicrosoftGame.config"))).rejects.toThrow();
+    await expect(readFile(join(dir, "out/layout/MicrosoftGame.config"), "utf8")).resolves.toContain("SabotsRacing.exe");
+    await expect(readFile(join(dir, "out/SabotsRacing/MicrosoftGame.config"))).rejects.toThrow();
   });
 
   it("leaves no file from an earlier run behind", async () => {
     await stage(input);
     await rm(join(dir, "web/assets/game.js"));
     await stage(input);
-    await expect(readFile(join(dir, "out/TomTom/content/assets/game.js"))).rejects.toThrow();
+    await expect(readFile(join(dir, "out/SabotsRacing/content/assets/game.js"))).rejects.toThrow();
     await expect(readFile(join(dir, "out/layout/content/assets/game.js"))).rejects.toThrow();
   });
 
@@ -70,12 +70,12 @@ describe("Windows package", () => {
 
   it("deletes nothing when an input is missing or would be emptied", async () => {
     await stage(input);
-    const staged = join(dir, "out/TomTom/TomTom.exe");
+    const staged = join(dir, "out/SabotsRacing/SabotsRacing.exe");
     await expect(stage({ ...input, executable: staged })).rejects.toThrow("the stager empties");
     await expect(stage({ ...input, loader: join(dir, "missing.dll") })).rejects.toThrow("ENOENT");
     await expect(stage({ ...input, loader: join(dir, "web") })).rejects.toThrow("not a file");
-    await writeFile(join(dir, "out/TomTom/a:b"), "dll"); // a legal name here that looks like a drive
-    await expect(stage({ ...input, loader: join(dir, "out/TomTom/a:b") })).rejects.toThrow("the stager empties");
+    await writeFile(join(dir, "out/SabotsRacing/a:b"), "dll"); // a legal name here that looks like a drive
+    await expect(stage({ ...input, loader: join(dir, "out/SabotsRacing/a:b") })).rejects.toThrow("the stager empties");
     await expect(readFile(staged)).resolves.toEqual(program());
   });
 

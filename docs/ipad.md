@@ -1,11 +1,11 @@
-# Tom Tom for iPad
+# sabots.racing for iPad
 
 The iPad app wraps the website's production build with [Capacitor](https://capacitorjs.com) 8.7.1. The game runs in a WKWebView, served from `capacitor://localhost` out of the app bundle, so it plays offline and needs no server. Release builds go to TestFlight from GitHub Actions. This follows croo2's release pattern: a tag or manual run, release notes from the tag or the commits since the last release, and a GitHub prerelease for each build.
 
 | Setting | Value |
 | --- | --- |
 | Bundle ID | `com.seankoji.tomtom` |
-| Home-screen name | Tom Tom |
+| Home-screen name | sabots.racing |
 | Devices | iPad only, landscape, full screen or a [large window](#windows-and-orientation) |
 | Minimum iPadOS | 16.4 |
 | SDK | iOS 27 or later (Xcode 27) |
@@ -48,9 +48,9 @@ The repository owner does these steps once. Apple's API cannot create app record
 
 1. **Agreements.** In App Store Connect, the Account Holder accepts the current agreements. The Free Apps agreement is enough for TestFlight.
 2. **Bundle ID.** In Certificates, Identifiers & Profiles, register the App ID `com.seankoji.tomtom` with no extra capabilities.
-3. **App record.** In App Store Connect, create a new iOS app with that bundle ID. The App Store name must be unique and must not suggest the TomTom navigation brand, so use something like "Tom Tom Sabot Sailing". The home-screen name stays "Tom Tom".
+3. **App record.** In App Store Connect, create a new iOS app with that bundle ID. Use “sabots.racing” for the App Store and the home screen.
 4. **API key.** Under Users and Access → Integrations → App Store Connect API → Team Keys, create a key with the **Admin** role. Admin lets Xcode create the cloud-managed distribution certificate. Download the `.p8` file, which Apple offers only once.
-5. **GitHub settings.** In the `tom-tom` repository, add:
+5. **GitHub settings.** In the `sabots.racing` repository, add:
 
    ```sh
    gh secret set ASC_KEY_ID --body "<key ID>"
