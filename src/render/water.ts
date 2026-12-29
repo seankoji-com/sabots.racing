@@ -279,6 +279,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
         }
       }
       show(false);
+      (mirror as unknown as { getReflectionCamera(camera: Camera): Camera }).getReflectionCamera(camera).layers.mask = camera.layers.mask;
       // The shadows are the picture's to draw, with everything hidden from the mirror casting one.
       const shadowsDue = renderer.shadowMap.needsUpdate;
       renderer.shadowMap.needsUpdate = false;

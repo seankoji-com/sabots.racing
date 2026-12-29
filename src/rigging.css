@@ -1,4 +1,4 @@
-/* Until Unity can draw, a still of the river stands where the scene will be: #scene's own places, in game.css, dock.css
+/* What stands in while the river can't be drawn yet. Before Unity can, a still of it stands where the scene will be: #scene's own places, in game.css, dock.css
    and boatyard.css. */
 #river-still { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 40%; pointer-events:none;
   transition:opacity .4s }
@@ -11,4 +11,11 @@ body:not(.rigging) #river-still { opacity:0 }
   color:var(--text); box-shadow:var(--soft); font-weight:900 }
 #rigging p { margin:0; font-variant-numeric:tabular-nums }
 #rigging button { padding:8px 16px; border-radius:var(--button-radius); background:var(--button-fill); box-shadow:inset 0 0 0 1px var(--line) }
+/* The classic river has no still: sky over water until there is a picture. */
+#scene.unseen { opacity:0; transition:none }
+body.unlit { background:linear-gradient(#6fa9d6, #dcebf2 46%, #5d8ea3 46%, #0d4a66) }
+.held :is(.hud,.pads,.helm-touch) { visibility:hidden!important }
+/* Not worth reading when it is over in a moment. */
+.held #rigging { animation:rigging-shows .2s .4s backwards }
+@keyframes rigging-shows { from { opacity:0 } }
 .choosing #rigging { left:calc((100% - var(--loft)) / 2) }
