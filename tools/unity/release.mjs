@@ -35,7 +35,7 @@ for (const target of platforms) {
   console.log("Building",target,"using Unity",version,"with log at",log);
   run(editor,"-batchmode","-nographics","-quit","-job-worker-count","4","-buildTarget",web?"webgl":"osxuniversal",
     "-projectPath",project,"-executeMethod",web?"TomTom.Build.Web":"TomTom.Build.Mac","-logFile",log);
-  const built = readFileSync(log,"utf8").split("\n").find(line=>line.startsWith(web?"Tom Tom Web built":"Tom Tom Mac built"));
+  const built = readFileSync(log,"utf8").split("\n").find(line=>line.startsWith(web?"sabots.racing Web built":"sabots.racing Mac built"));
   assert.ok(built,"Unity did not report a successful build. Check "+log);
   console.log(built);
   if (web) {

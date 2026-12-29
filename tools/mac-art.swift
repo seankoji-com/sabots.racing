@@ -3,7 +3,7 @@
 import AppKit
 
 let source = NSImage(contentsOfFile: "ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png")!
-let folder = "mac/TomTom/Assets.xcassets/AppIcon.appiconset"
+let folder = "mac/SabotsRacing/Assets.xcassets/AppIcon.appiconset"
 try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
 
 func draw(_ pixels: Int) throws {
@@ -34,4 +34,4 @@ let images = [16, 32, 128, 256, 512].flatMap { size in
 }
 let info = #""info": { "author": "xcode", "version": 1 }"#
 try "{\n  \"images\": [\n\(images.joined(separator: ",\n"))\n  ],\n  \(info)\n}\n".write(toFile: folder + "/Contents.json", atomically: true, encoding: .utf8)
-try "{ \(info) }\n".write(toFile: "mac/TomTom/Assets.xcassets/Contents.json", atomically: true, encoding: .utf8)
+try "{ \(info) }\n".write(toFile: "mac/SabotsRacing/Assets.xcassets/Contents.json", atomically: true, encoding: .utf8)

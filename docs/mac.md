@@ -1,4 +1,4 @@
-# Tom Tom for the Mac
+# sabots.racing for the Mac
 
 The Mac app carries the website's own build, with the Unity river, Sydney Harbour, sound, lessons and two-player mode. It shows it in a web view, so it plays offline. The app is about 110 MB. Saved progress stays on that Mac, separate from the website.
 
@@ -11,7 +11,7 @@ The Mac app carries the website's own build, with the Unity river, Sydney Harbou
 | Sandbox | On, with outgoing connections allowed. macOS needs that for any web view. The game itself makes none |
 | Encryption | None of its own (`ITSAppUsesNonExemptEncryption` is off) |
 
-`mac/TomTom/App.swift` holds the window, the menus and what happens to links. `mac/TomTom/GameFiles.swift` serves the game from inside the app. Links open in the browser. **Help** has Support, Privacy Policy and Credits.
+`mac/SabotsRacing/App.swift` holds the window, the menus and what happens to links. `mac/SabotsRacing/GameFiles.swift` serves the game from inside the app. Links open in the browser. **Help** has Support, Privacy Policy and Credits.
 
 ## Build it
 
@@ -20,7 +20,7 @@ You need Xcode 26 or later and Node 24. Unity isn't needed, because the finished
 ```sh
 npm ci
 npm run build:site
-node tools/mac-archive.mjs .artifacts/mac/TomTom.xcarchive
+node tools/mac-archive.mjs .artifacts/mac/SabotsRacing.xcarchive
 ```
 
 The app is in `Products/Applications` inside the archive. It is signed for this Mac only, and won't open on another without a Developer ID or App Store signature.
@@ -41,7 +41,7 @@ Version 1.0.0 was uploaded this way on 29 December 2026. The app has been checke
 
 ## Listing text
 
-**Name:** use the iPad app's. It must not suggest the TomTom navigation brand, so something like "Tom Tom Sabot Sailing".
+Use “sabots.racing” on both Mac and iPad.
 
 **Subtitle:** Race Sabots in Sydney
 
@@ -65,9 +65,9 @@ Version 1.0.0 was uploaded this way on 29 December 2026. The app has been checke
 
 **Keywords:** sailing,sabot,dinghy,regatta,sydney,harbour,race,boat,learn to sail,kids,wind,yacht
 
-**Support URL:** https://tomtom.seankoji.com/support.html
+**Support URL:** https://sabots.racing/support.html
 
-**Privacy policy URL:** https://tomtom.seankoji.com/privacy.html
+**Privacy policy URL:** https://sabots.racing/privacy.html
 
 **Age rating:** answer "none" to every question. Boats can be run down by powerboats, and the crew always swim clear and are picked up.
 

@@ -19,7 +19,7 @@ test("the start screen keeps the boat, sailing choices and sound controls in rea
   await page.goto("/?quality=" + info.project.name);
   const dock = page.locator("#dock");
   const change = page.getByRole("button", { name: /Change boat/ });
-  await expect(dock.getByRole("heading", { name: "Tom Tom" })).toBeVisible();
+  await expect(dock.getByRole("heading", { name: "sabots.racing" })).toBeVisible();
   await expect(dock.locator("nav > button")).toHaveText([
     "Race now→", "First sail→", "River ladder0 stars", "Start club series→",
   ]);

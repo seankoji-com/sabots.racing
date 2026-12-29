@@ -1,5 +1,5 @@
-// Assembles the Windows package from a built TomTom.exe and the web build:
-// `layout/` is what the GDK's makepkg packs, `TomTom/` is the plain folder to hand to a friend.
+// Assembles the Windows package from a built SabotsRacing.exe and the web build:
+// `layout/` is what the GDK's makepkg packs, `SabotsRacing/` is the plain folder to hand to a friend.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -24,9 +24,9 @@ export function checkExecutable(bytes) {
       || bytes.readUInt32LE(coff) !== 0x4550 || bytes.readUInt16LE(coff + 4) !== 0x8664
       || (bytes.readUInt16LE(coff + 22) & 0x2002) !== 0x2 || bytes.readUInt16LE(coff + 24) !== 0x20b
       || bytes.readUInt16LE(coff + 92) !== 2)
-    throw new Error('TomTom.exe must be an AMD64 windowed PE32+ executable.');
+    throw new Error('SabotsRacing.exe must be an AMD64 windowed PE32+ executable.');
   if (bytes.includes(Buffer.from('--remote-debugging-port', 'utf16le')))
-    throw new Error('TomTom.exe is the TOMTOM_DEBUG_PORT test build, which must not be shipped.');
+    throw new Error('SabotsRacing.exe is the TOMTOM_DEBUG_PORT test build, which must not be shipped.');
 }
 
 async function walk(directory) {
@@ -43,10 +43,10 @@ export async function stage({ executable, loader, licence, web, output, gdk = he
   if (!content.includes('index.html')) throw new Error(`No web build in ${web}: run npm run build first.`);
   if (content.some(name => name.startsWith('assets/unity/'))) throw new Error(`${web} is the website's build, with the Unity player: run npm run build first.`);
 
-  const game = join(output, 'TomTom');
+  const game = join(output, 'SabotsRacing');
   const layout = join(output, 'layout');
   const shared = [
-    ['TomTom.exe', executable],
+    ['SabotsRacing.exe', executable],
     ['WebView2Loader.dll', loader],
     ['licenses/WebView2-LICENSE.txt', licence],
     ...content.map(name => [`content/${name}`, join(web, name)]),
@@ -90,8 +90,8 @@ export async function stage({ executable, loader, licence, web, output, gdk = he
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv.length !== 3) throw new Error('Usage: node native/gdk/stage-pc.mjs <path-to-TomTom.exe>');
-  const sdk = join(root, '.artifacts/tom-tom-native/webview2');
+  if (process.argv.length !== 3) throw new Error('Usage: node native/gdk/stage-pc.mjs <path-to-SabotsRacing.exe>');
+  const sdk = join(root, '.artifacts/sabots-racing-native/webview2');
   const output = join(root, '.artifacts/pc-local');
   const files = await stage({
     executable: resolve(process.argv[2]),
@@ -100,11 +100,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     web: join(root, 'dist'),
     output,
   });
-  const zip = join(output, 'TomTom-windows-x64.zip');
+  const zip = join(output, 'SabotsRacing-windows-x64.zip');
   await rm(zip, { force: true });
   // Windows' tar writes zip files when the name asks for one.
-  if (process.platform === 'win32') execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-cf', zip, 'TomTom'], { cwd: output });
-  else execFileSync('zip', ['-q', '-r', '-X', zip, 'TomTom'], { cwd: output });
+  if (process.platform === 'win32') execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-cf', zip, 'SabotsRacing'], { cwd: output });
+  else execFileSync('zip', ['-q', '-r', '-X', zip, 'SabotsRacing'], { cwd: output });
   const archive = digest(await readFile(zip));
   console.log(`Staged ${Object.keys(files).length} files.\n${zip}\n${archive.bytes} bytes, SHA-256 ${archive.sha256}`);
 }

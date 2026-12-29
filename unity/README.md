@@ -1,8 +1,8 @@
-# Tom Tom in Unity
+# sabots.racing in Unity
 
 For the separate iPad comparison product and its 17-trial rehearsal, see [River Check](RiverCheck/README.md).
 
-[tomtom.seankoji.com](https://tomtom.seankoji.com) draws the Lane Cove River with this Unity player in desktop browsers. The rules, menus, sound, coach and saved progress are the same code as before. Only the 3D picture comes from Unity.
+[sabots.racing](https://sabots.racing) draws the Lane Cove River with this Unity player in desktop browsers. The rules, menus, sound, coach and saved progress are the same code as before. Only the 3D picture comes from Unity.
 
 The original Three.js player is still part of the website and draws:
 
@@ -11,7 +11,7 @@ The original Three.js player is still part of the website and draws:
 * connections with Data Saver on, or too slow for the bigger download
 * computers with four cores or fewer, or 4 GB of memory or less
 * any browser where Unity can't start, including after it fails once in a visit
-* the iPad and Windows apps, Tom Tom Studio and the art checks
+* the iPad and Windows apps, sabots.racing Studio and the art checks
 
 `src/engine.ts` makes that choice. **Settings → River** switches between New (Unity) and Classic (Three.js) and remembers it. Add `?engine=unity` or `?engine=three` to the address to try one without changing the setting.
 
@@ -19,7 +19,7 @@ The menu works at once, while Unity is fetched behind a still picture of the riv
 
 If Unity stops or the graphics card is reset during a race, the page opens again in Three.js and sails the recorded race back to the same moment. It then waits, paused, for the sailor. A two-player game carries on undisturbed.
 
-The native Mac player in `.artifacts/unity-port/Tom Tom.app` is a test build for measurements. It has no sound, lessons, ladder, boat choice, two-player mode, replay or Free sail.
+The native Mac player in `.artifacts/unity-port/sabots.racing.app` is a test build for measurements. It has no sound, lessons, ladder, boat choice, two-player mode, replay or Free sail.
 
 ## Sailing
 
@@ -78,7 +78,7 @@ That bakes the artwork, builds with Unity, packs the player into `unity/Player` 
 
 `node tools/unity/release.mjs mac` builds the native test player on Apple silicon.
 
-For Play mode, run `node tools/unity/bake.mjs` and `node tools/unity/native.mjs`. Open the `unity` directory in the editor and choose **Tom Tom → Open sailing scene**. On Mac, Play mode uses the native controls. Leave Library, Temp and the generated scene and assets out of source control.
+For Play mode, run `node tools/unity/bake.mjs` and `node tools/unity/native.mjs`. Open the `unity` directory in the editor and choose **sabots.racing → Open sailing scene**. On Mac, Play mode uses the native controls. Leave Library, Temp and the generated scene and assets out of source control.
 
 ## Verify gameplay
 
@@ -89,7 +89,7 @@ node tools/unity/helm-test.mjs
 node tools/unity/inspection.mjs
 node tools/unity/playtest.mjs --quick
 node tools/unity/mac-test.mjs native01
-codesign --verify --deep --strict ".artifacts/unity-port/Tom Tom.app"
+codesign --verify --deep --strict ".artifacts/unity-port/sabots.racing.app"
 ```
 
 The inspection and playtest use the website build in `.artifacts/unity-port/site`. The inspection checks hard wind, course markers, rendering on pause and resume, Two Players, graphics settings and the default 1440p drawing buffer. The playtest steers by keyboard, drags the tiller and sheet in Chrome touch emulation, completes First sail and checks menus. Without `--quick` it also sails two complete recorded races, checks their finish times and enters review and practice. The Mac test opens a real Metal window and checks five scenes, steering, pause and clean exit. Give each native check a fresh output name.

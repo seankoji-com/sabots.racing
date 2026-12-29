@@ -124,7 +124,7 @@ def write(character, src, png, kit, path):
     }
     image_view = buffer.view(png)
     document = {
-        'asset': {'version': '2.0', 'generator': 'tom-tom sailor pipeline (art/sailor/export_glb.py)', 'extras': extras},
+        'asset': {'version': '2.0', 'generator': 'sabots.racing sailor pipeline (art/sailor/export_glb.py)', 'extras': extras},
         'scene': 0, 'scenes': [{'name': 'sailor', 'nodes': [0, len(names)]}],
         'nodes': nodes, 'meshes': [{'name': 'sailor', 'primitives': [primitive]}], 'skins': [skin],
         'materials': [{'name': 'sailor', 'doubleSided': False,

@@ -20,10 +20,10 @@ for (const name of readdirSync(unity).filter(name => name.endsWith(".br"))) {
   writeFileSync(file, brotliDecompressSync(readFileSync(file)));
 }
 
-execFileSync("xcodebuild", ["archive", "-project", "mac/TomTom.xcodeproj", "-scheme", "TomTom", "-configuration", "Release",
+execFileSync("xcodebuild", ["archive", "-project", "mac/SabotsRacing.xcodeproj", "-scheme", "SabotsRacing", "-configuration", "Release",
   "-destination", "generic/platform=macOS", "-derivedDataPath", ".artifacts/mac-build", "-archivePath", archive, "-quiet",
   ...version ? [`MARKETING_VERSION=${version}`, `CURRENT_PROJECT_VERSION=${build}`] : []], { stdio: "inherit" });
-const app = resolve(archive, "Products/Applications/Tom Tom.app");
+const app = resolve(archive, "Products/Applications/sabots.racing.app");
 execFileSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: "inherit" });
 if (!execFileSync("codesign", ["-d", "--entitlements", "-", "--xml", app], { stdio: ["ignore", "pipe", "ignore"] }).includes("app-sandbox"))
   throw new Error("The app has lost its sandbox entitlement");

@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tom Tom · Lane Cove Sabot Sailing</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M15 3v20H5z' fill='%23eef1f4' stroke='%23246986' stroke-width='1.5'/%3E%3Cpath d='M3 25h26l-3 4H7z' fill='%23e2562b'/%3E%3C/svg%3E">
+  <title>sabots.racing · Lane Cove Sabot Sailing</title>
+  <link rel="icon" href="/sabots.svg">
+  <link rel="canonical" href="https://sabots.racing/">
   <link rel="preload" href="/environment/river-clouds.webp" as="image" crossorigin>
   <script>
     if (location.protocol === "capacitor:") {
@@ -24,12 +25,12 @@
 </head>
 <body class="docked">
   <div id="loading">
-    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M15 3v20H5z" fill="#eef1f4" stroke="#246986" stroke-width=".9"/><path d="M15.6 2v23" stroke="#246986" stroke-width=".9"/><path d="M3 25h26l-3 4H7z" fill="#e2562b"/></svg>
+    <svg viewBox="0 0 100 100" aria-hidden="true"><image href="/sabots.svg" width="100" height="100"/></svg>
     <div>
-      <p class="loading-name">Tom Tom</p>
+      <p class="loading-name">sabots.racing</p>
       <p class="loading-wait" aria-hidden="true">Getting the boat ready…</p>
       <p role="status"></p>
-      <p role="alert">Sorry, Tom Tom couldn’t start. Close the app and open it again. If that doesn’t help, restart your iPad.</p>
+      <p role="alert">Sorry, sabots.racing couldn’t start. Close the app and open it again. If that doesn’t help, restart your iPad.</p>
     </div>
   </div>
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -41,9 +42,12 @@
   </svg>
   <main id="dock">
     <section class="launch">
-      <h1 aria-label="Tom Tom"><svg viewBox="0 0 400 96" aria-hidden="true">
-        <text x="20" y="72" textLength="375" lengthAdjust="spacingAndGlyphs" transform="skewX(-12)">TOM TOM</text>
-        <path fill="#ffca4d" d="M3 81h384L0 92z"/>
+      <h1 aria-label="sabots.racing"><svg viewBox="0 0 400 96" aria-hidden="true">
+        <image href="/sabots.svg" y="4" width="88" height="88"/>
+        <g transform="translate(99 0) skewX(-10)">
+          <text y="65" textLength="163" lengthAdjust="spacingAndGlyphs">sabots</text>
+          <text x="164" y="65" fill="#ffca4d" textLength="145" lengthAdjust="spacingAndGlyphs">.racing</text>
+        </g>
       </svg></h1>
       <nav aria-label="Choose a sail">
         <button id="sail">Race now<span aria-hidden="true">→</span></button>
@@ -360,7 +364,7 @@
     <div class="sheet-pins" aria-hidden="true"></div>
     <header>
       <svg class="sheet-pennant" viewBox="0 0 60 44" aria-hidden="true"><path d="M6 4L10 42" stroke="#111" stroke-width="3"/><path d="M8 6L56 17 11 32Z" fill="#e34126" stroke="#111" stroke-width="2"/></svg>
-      <h2 id="sheet-title">Tom Tom · Race time sheet</h2>
+      <h2 id="sheet-title">sabots.racing · Race time sheet</h2>
     </header>
     <div class="sheet-tabs" role="group" aria-label="Sheet"><button id="sheet-tab-race" type="button">This race</button><button id="sheet-tab-season" type="button">Season</button></div>
     <section id="sheet-race-page">

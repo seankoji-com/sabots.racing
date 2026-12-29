@@ -79,7 +79,7 @@ export async function startPlayer(canvas: HTMLCanvasElement, { progress, clear }
   const instance = await Promise.race([failure, create(canvas, {
     // The rest come by their own addresses, so that the browser can keep the compiled program for the next visit.
     dataUrl, codeUrl: url(player.wasm), frameworkUrl: url(player.framework),
-    companyName: "Tom Tom", productName: "Tom Tom", productVersion: "1.0",
+    companyName: "sabots.racing", productName: "sabots.racing", productVersion: "1.0",
     devicePixelRatio: budgetRatio(new URLSearchParams(location.search), devicePixelRatio, innerWidth, innerHeight, false, false),
     matchWebGLToCanvasSize: true,
     webglContextAttributes: { stencil: true, antialias: true, alpha: false, powerPreference: "high-performance" },

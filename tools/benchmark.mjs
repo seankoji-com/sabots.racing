@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Repeatable headless/headed Chrome benchmark runner & latency-spike analyzer for Tom Tom.
+// Repeatable headless/headed Chrome benchmark runner & latency-spike analyzer for sabots.racing.
 //
 // Usage:
 //   node tools/benchmark.mjs run <capture.json | captureId | tests/fixtures/learn-script.json>

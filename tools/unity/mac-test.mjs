@@ -13,7 +13,7 @@ if (!/^[a-z0-9_-]+$/i.test(label)) throw Error("Use a short test name");
 const root = resolve(".artifacts/unity-port");
 const here = resolve(root,label), log = resolve(here,"player.log");
 mkdirSync(here);
-const executable = resolve(root,"Tom Tom.app/Contents/MacOS/Tom Tom");
+const executable = resolve(root,"sabots.racing.app/Contents/MacOS/sabots.racing");
 const arch = execFileSync("lipo",["-archs",executable],{encoding:"utf8"}).trim();
 assert.equal(arch,"arm64");
 const args = ["-screen-fullscreen","0","-screen-width","1280","-screen-height","720",
@@ -32,7 +32,7 @@ clearTimeout(timer);
 assert.ok(!timedOut,"Timed out waiting for 109 Mac frames");
 assert.equal(code,0,"Player did not finish its check");
 const lines = readFileSync(log,"utf8").split("\n");
-const message = lines.find(s=>s.startsWith("Tom Tom Mac passed"));
+const message = lines.find(s=>s.startsWith("sabots.racing Mac passed"));
 const issue = lines.find(s=>/Exception:|Shader error|failed to compile|Mac sailing check failed/i.test(s));
 assert.ok(!issue,"Player reported an error: "+issue?.slice(0,250));
 assert.ok(message && !message.includes("Null Device"),"No hardware player result");

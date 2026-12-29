@@ -1,7 +1,7 @@
 // Adjustments for the iPad app, which runs this same build in a WKWebView served from
 // capacitor://localhost (see docs/ipad.md). The website is unaffected.
 
-const SITE = "https://tomtom.seankoji.com/";
+const SITE = "https://sabots.racing/";
 
 /** True inside the iPad app. */
 export function inNativeApp(loc: Pick<Location, "protocol"> = location): boolean {

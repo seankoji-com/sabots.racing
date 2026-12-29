@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const VERSION = '1.0.4370.26';
 const SHA256 = '1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4';
 
-const out = resolve(fileURLToPath(new URL('../.artifacts/tom-tom-native', import.meta.url)));
+const out = resolve(fileURLToPath(new URL('../.artifacts/sabots-racing-native', import.meta.url)));
 const archive = join(out, `webview2-${VERSION}.zip`);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
