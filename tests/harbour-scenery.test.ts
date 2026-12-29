@@ -269,29 +269,33 @@ test("graded terrain joins the hillside above Luna Park without a step", () => {
   expect(worst).toBeLessThan(.25);
 });
 
-// Fixed replays of close passes. Start on a collision course 15 seconds
-// before the turn, then check both boats throughout the recovery.
+// Fixed replays of close passes. The two head-on meetings start 12 seconds
+// out. Check forward motion as well as clearance throughout the recovery.
 test.each([
+  { helm: "meet", x: 5850, wind: 4.0162, knots: 12.28, start: 1291.47, heading: .7749, offset: .255, speed: 1.352 },
+  { helm: "meet", x: -4895, wind: 3.6166, knots: 14.6, start: 150.89, heading: .425, offset: .74, speed: 2.764 },
   { helm: "hold", x: 8824, wind: 4.980307, knots: 9, lap: 1.500184, heading: 1.352358, offset: 2.842, speed: 2.959 },
   { helm: "tack", x: 7540, wind: 4.184397, knots: 11.73, lap: 1.988558, heading: 5.162122, offset: -3.784, speed: 2.888 },
   { helm: "chase", x: 7490, wind: 1.8492, knots: 14.4486, lap: 1.426675, heading: 3.866294, offset: -1.874, speed: 1.976 },
   { helm: "chase", x: 700, wind: .95115, knots: 6.96713, lap: 1.88929, heading: 1.83901, offset: -.908, speed: 2.923 },
 ])("a yacht gives way smoothly at $x when the player chooses to $helm", (run) => {
   const c = new Reach(reaches.find(([x]) => x === run.x)!);
-  const { helm, wind, knots, lap, offset, speed } = run;
+  const { helm, wind, knots, offset, speed } = run;
   let h = run.heading;
-  const pace = (1.34 + .136 * knots) * Math.sqrt(c.scale), start = lap * c.length;
-  c.position(0, wind, start + 15 * pace, { x: -29000, z: -19000 });
+  const pace = (1.34 + .136 * knots) * Math.sqrt(c.scale);
+  const start = run.start ?? run.lap * c.length, lead = helm === "meet" ? 12 : 15;
+  c.position(0, wind, start + lead * pace, { x: -29000, z: -19000 });
   const player = {
-    x: c.east - 15 * speed * Math.sin(h) + offset * Math.cos(h),
-    z: c.north - 15 * speed * Math.cos(h) - offset * Math.sin(h),
+    x: c.east - lead * speed * Math.sin(h) + offset * Math.cos(h),
+    z: c.north - lead * speed * Math.cos(h) - offset * Math.sin(h),
   };
-  let fastest = 0, yaw = 0, closest = Infinity;
+  let fastest = 0, yaw = 0, closest = Infinity, forward = Infinity;
   for (let i = 0; i <= 2400; i++) {
     const { east, north, heading } = c;
     c.position(0, wind, start + pace * i / 60, player);
     if (i) {
       fastest = Math.max(fastest, 60 * Math.hypot(c.east - east, c.north - north));
+      forward = Math.min(forward, (c.east - east) * Math.sin(c.heading) + (c.north - north) * Math.cos(c.heading));
       yaw = Math.max(yaw, Math.abs(Math.sin((c.heading - heading) / 2)));
     }
     closest = Math.min(closest, Math.hypot(c.east - player.x, c.north - player.z));
@@ -304,6 +308,7 @@ test.each([
     player.z += Math.cos(h) * speed / 60;
   }
   expect(fastest).toBeLessThan(6.5);
+  expect(forward).toBeGreaterThan(0);
   expect(yaw).toBeLessThan(Math.sin(1.1 * Math.PI / 360));
   expect(closest).toBeGreaterThanOrEqual(2.59 + 5.4 * c.scale);
 });

@@ -108,7 +108,7 @@ const tau = 2 * Math.PI;
 interface Passing {
   side: number;
   run: number;
-  turn: number;
+  bow: number;
   // Last position, offset from the intended track and relative course.
   east: number; north: number;
   x: number; z: number;
@@ -138,7 +138,7 @@ export class Reach {
     this.leg = 2 * (radius - this.arc - this.room);
     this.length = 2 * this.leg + tau * this.arc;
     this.avoid = Array.from({ length: count }, () => ({
-      side: 0, run: 0, turn: 0, east: 0, north: 0, x: 0, z: 0, dx: 0, dz: 0,
+      side: 0, run: 0, bow: 0, east: 0, north: 0, x: 0, z: 0, dx: 0, dz: 0,
     }));
   }
 
@@ -193,14 +193,17 @@ export class Reach {
       const ex = pass.east - player.x, nz = pass.north - player.z;
       const len = Math.hypot(ex, nz);
       const radius = Math.hypot(ex - px, nz - pz);
-      let step = 1.32 * ds;
-      if (len > 0 && len < room * 1.5 && radius > this.radius - 1.5 * room) {
+      // Reserve the extra water outside the normal circuit for a
+      // pursuit. Turning back too early can trap us against the player.
+      const edge = clamp((radius - this.radius) / room, 0, 1);
+      const stride = 1.32 * ds;
+      let step = stride;
+      if (len > 0 && len < room * 1.5 && edge > 0) {
         // At the edge of the reach, round a pursuing boat on whichever
         // side takes us inshore of our course sooner.
         const toward = (ex * (ex - px) + nz * (nz - pz)) / (len * radius);
         const flank = ex * pz < nz * px ? -1 : 1;
-        const turn = clamp((radius - this.radius) / room + 1.5, 0, 1)
-          * clamp((1.5 - len / room) * 3, 0, 1) * clamp((toward + .1) * 2.8, 0, 1);
+        const turn = edge * clamp((1.5 - len / room) * 3, 0, 1) * clamp((toward + .1) * 2.8, 0, 1);
         // The previous position minus its detour gives the last
         // intended point. Subtract the relative course to recover the
         // player's movement since then, including during a tight turn.
@@ -209,7 +212,20 @@ export class Reach {
         east += (ex - flank * nz * step / len - east) * turn;
         north += (nz + flank * ex * step / len - north) * turn;
       }
-      const ax = east - ex, az = north - nz;
+      // A change of tack can put the old target behind us. Keep moving
+      // forward and round the player on the tangent nearest the bow.
+      const hx = Math.sin(pass.bow), hz = Math.cos(pass.bow);
+      let ax = east - ex, az = north - nz;
+      const add = Math.max(0, .05 * ds - ax * hx - az * hz);
+      ax += add * hx;
+      az += add * hz;
+      if (len > 0 && len < 1.7 * room) {
+        const ahead = -(ex * hx + nz * hz) / len;
+        const steer = (1 - edge) * clamp((1.7 - len / room) * 2, 0, 1) * clamp((ahead + .05) * 2, 0, 1);
+        const v = (ex * hz > nz * hx ? 1 : -1) * stride / len;
+        ax += (-nz * v - ax) * steer;
+        az += (ex * v - az) * steer;
+      }
       const travel = Math.hypot(ax, az);
       const rate = travel > step ? step / travel : 1;
       east = ex + ax * rate;
@@ -236,25 +252,28 @@ export class Reach {
         north = (u * pz + v * px) / len;
       }
     }
-    // Ease the bow towards the actual sideways travel, including on
-    // the return to the original track. Pausing must also stop the yaw.
-    if (fresh) pass.turn = 0;
-    else if (ds > 0) {
-      const sx = east - dx - pass.x, sz = north - dz - pass.z;
-      const turn = (sx * Math.cos(heading) - sz * Math.sin(heading)) / ds;
-      const delta = (Math.atan(turn) - pass.turn) * (1 - Math.exp(-2.2 * ds / room));
-      pass.turn += clamp(delta, -1.35 * ds / room, 1.35 * ds / room);
-    }
+    // Follow the path actually sailed, including when the player cuts
+    // across our bow. Limit yaw by distance sailed, so a pause freezes it.
+    const sx = east + player.x - pass.east, sz = north + player.z - pass.north;
     pass.x = east - dx;
     pass.z = north - dz;
+    const clear = gap > 5 * room && pass.x ** 2 + pass.z ** 2 < .00001;
+    if (fresh) pass.bow = heading;
+    else if (ds > 0) {
+      const bearing = clear || sx * sx + sz * sz < .005 * ds * ds ? heading : Math.atan2(sx, sz);
+      const error = bearing - pass.bow;
+      const turn = Math.atan2(Math.sin(error), Math.cos(error));
+      const yaw = 2 * ds / room;
+      if (clear && Math.abs(turn) <= yaw) pass.side = 0;
+      pass.bow += clamp(clear ? turn : turn * (1 - Math.exp(-6 * ds / room)), -yaw, yaw);
+    }
     pass.run = metres;
     this.east += pass.x;
     this.north += pass.z;
-    this.heading += pass.turn;
+    this.heading = pass.bow;
     pass.dx = dx; pass.dz = dz;
     pass.east = this.east;
     pass.north = this.north;
-    if (gap > 5 * room && pass.x ** 2 + pass.z ** 2 < .00001 && Math.abs(pass.turn) < .001) pass.side = 0;
   }
 }
 
