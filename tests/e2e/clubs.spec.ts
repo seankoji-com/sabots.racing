@@ -188,6 +188,25 @@ test("a harbour that never arrives doesn't keep the sailor waiting", async ({ pa
   expect(await page.evaluate(() => localStorage.getItem("tom-tom-home-club"))).toBe("northbridge");
 });
 
+test("a device that can't save the choice says it is for this visit only", async ({ page }, info) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tom-tom-home-club", "putney");
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage) throw new DOMException("full", "QuotaExceededError");
+      real.call(this, key, value);
+    };
+  });
+  await page.goto("/?quality=" + info.project.name);
+  await drawing(page);
+  await page.locator("#choose-club").click();
+  await club(page, "Lane Cove").click();
+  await page.getByRole("button", { name: "Sail from here" }).click();
+  await expect(page.locator("#club-status")).toHaveText("You’re at Lane Cove for this visit. This device can’t save the change.");
+  await page.locator("#clubs-back").click();
+  await expect(page.locator("#current-club")).toHaveText("Lane Cove");
+});
+
 test("Back gives up a move that is still loading, and a race begun since is left alone", async ({ page }, info) => {
   let arrive!: () => void;
   const held = new Promise<void>(done => { arrive = done; });

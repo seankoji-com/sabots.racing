@@ -835,7 +835,7 @@ bindClubPicker({
   async choose(club, wanted) {
     if (club !== HOME) await openHarbour();
     if (!wanted()) return;
-    saveClub(club);
+    const kept = saveClub(club);
     // Unity draws Lane Cove, where it can be used at all.
     if (HAS_UNITY && chooseEngine(surroundings()) === "unity") return handOver("unity");
     homeClub = club;
@@ -844,6 +844,7 @@ bindClubPicker({
     cruise.restart();
     jump = true;
     home();
+    if (!kept) return `You’re at ${club.name} for this visit. This device can’t save the change.`;
   },
 });
 document.querySelector("#course-map")!.addEventListener("click", () => {

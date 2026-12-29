@@ -229,16 +229,18 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
     if (race) occupied.push([x(race.boat.x), y(race.boat.z) + 3, 17]);
     const fontSize = preview ? 12 : 13;
     ctx.font = '900 ' + fontSize + 'px "Nunito", sans-serif';
+    /** False where there is no room to write it. */
     const pointName = (name: string, e: number, n: number, offset: number, colour?: string) => {
       const width = ctx.measureText(name).width * .5 + 5;
       const left = clamp(x(e), width, w - width), top = y(n) + offset;
-      if (Math.abs(x(e) - left) > 16 || top < 14 || top > h - 5) return;
-      if (occupied.some(([p, q, a]) => Math.abs(p - left) < width + a && Math.abs(q - top) < 16)) return;
+      if (Math.abs(x(e) - left) > 16 || top < 14 || top > h - 5) return false;
+      if (occupied.some(([p, q, a]) => Math.abs(p - left) < width + a && Math.abs(q - top) < 16)) return false;
       occupied.push([left, top, width]);
       label(name, left, top, fontSize, colour);
+      return true;
     };
     const compact = preview && w < 290;
-    pointName(club.name, club.launch.x, club.launch.z, nameOffset, mint);
+    if (!pointName(club.name, club.launch.x, club.launch.z, nameOffset, mint)) pointName(club.name, club.launch.x, club.launch.z, 24, mint);
     pointName(compact ? "Heads" : "Sydney Heads", (nx + sx) / 2, (nz + sz) / 2, compact ? -10 : -19, "#ffdfb0");
     if (!compact) pointName("Harbour Bridge", 3753, -1676, -12);
     pointName("Opera House", 4185, -2212, 17);

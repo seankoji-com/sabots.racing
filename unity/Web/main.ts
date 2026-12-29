@@ -394,10 +394,10 @@ bindClubPicker({
   home: () => HOME,
   chart: loadChart,
   async choose(club, wanted) {
-    if (club === HOME) return void saveClub(club);
-    await loadChart();
+    if (club !== HOME) await loadChart();
     if (!wanted()) return;
     if (!saveClub(club)) return "Can’t change club. Allow storage on this device first.";
+    if (club === HOME) return;
     handOver("three");
     // Until the page goes.
     return `Heading to ${club.name}…`;
