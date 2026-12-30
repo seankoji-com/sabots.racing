@@ -13,6 +13,7 @@ import { lapCourse, atClub, lineCentre, markPoint, RIVER_COURSE, SPRINT, steadyW
 import { clamp, type Point } from "../../sim/math";
 import type { RaceState } from "../../sim/race";
 import type { Quality } from "../frame";
+import { skyLight } from "../environment/sky";
 import { buildHouses } from "../environment/houses";
 import { groundOrigin } from "../environment/surface";
 import { GroundShadows } from "./ground-shade";
@@ -168,7 +169,7 @@ export class HarbourView {
     this.heads = headlands(this.ground, quality);
     this.headBounds.setFromObject(this.heads);
     this.headBounds.min.y = -this.headBounds.max.y;
-    this.group.add(this.clubs, this.sea, this.traffic.group, this.sites.group, city(this.ground, world.lighting), this.heads);
+    this.group.add(this.clubs, this.sea, this.traffic.group, this.sites.group, city(this.ground, world.lighting, skyLight(world.scene)), this.heads);
     this.group.name = "port-jackson";
     this.group.visible = false;
     world.scene.add(this.group);

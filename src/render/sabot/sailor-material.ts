@@ -57,6 +57,12 @@ const FRAGMENT_PARS = /* glsl */ `
   ${BUNCHING}
   ${VEST}
   float kitShare(vec4 ids, vec4 share, float want) { return dot(share, 1.0 - step(2.5, abs(ids - want))); }
+  // Compute the footprint before the glove branch. A glove edge can
+  // cross a 2x2 pixel group, where derivatives inside the branch vary
+  // even between draws of the same pose.
+  float gripSeam(float d, float half_, float footprint) {
+    return 1. - smoothstep(half_, half_ + .38 * footprint, abs(d));
+  }
   float seamLine(float d, float half_) {
     float px = max(fwidth(d), 1e-5);
     return 1.0 - smoothstep(half_, half_ + px, abs(d));
@@ -88,28 +94,28 @@ const GLOVES = /* glsl */ `
       vec2 nail = vec2(gy - (.0168 * finger - .028), .022 * (angle_ - tip)) / vec2(.0045, .0056);
       float nailBed = palm * (1. - smoothstep(.60, 1.2, length(nail))) * smoothstep(.017, .022, radius);
       c = mix(c, vec3(.67,.332,.253) * (1. + .21 * smoothstep(.28, .9, nail.y)), .67 * nailBed * near);
-      c *= 1. - .14 * palm * near * seamLine(.021 * (angle_ - tip + .62), .00034);
+      c *= 1. - .14 * palm * near * gripSeam(.021 * (angle_ - tip + .62), .00034, fine);
       // Short-finger gloves. The back is breathable mesh with a reinforced
       // knuckle panel and a bound edge. The wrist closes with a rubber tab.
       float cut = gz - .023 - .016 * (1. - smoothstep(.058, .08, gx));
       glove = palm * smoothstep(-.016, -.013, gx) * (1. - smoothstep(-.0004, .0004 + fine * .33, cut));
       glove *= 1. - smoothstep(6., 8.5, vViewPosition.z);
-      float edge_ = seamLine(cut + .002, .00146);
+      float edge_ = gripSeam(cut + .002, .00146, fine);
       float band_ = gx - .010 - .12 * gy;
       float strap = 1. - smoothstep(-.0003, .0003 + fine * .25, band_);
       float top_ = gx - .082 + .18 * gy + 12. * gy * gy;
       float panel_ = max(abs(gy - .002 + .31 * gx) - .014 - .26 * gx, max(-band_, top_));
       float back = 1. - smoothstep(.001, .011, gz);
       float inset_ = (1. - smoothstep(-.0005, .0005 + fine * .24, panel_)) * back;
-      float sew = seamLine(panel_ + .0021, .00021) * step(.32, fract(297. * (gx + gy))) * back * near;
+      float sew = gripSeam(panel_ + .0021, .00021, fine) * step(.32, fract(297. * (gx + gy))) * back * near;
       float mesh = cos(3520. * (gx + gy * .3)) * cos(2940. * gy) * near;
       vec3 gloveColour = mix(vec3(.081, .077, .075), vec3(.014, .021, .029), back);
       gloveColour = mix(gloveColour, vec3(.032,.052,.089) * (1. + .28 * mesh), inset_);
       gloveColour += .076 * sew;
-      float sash = seamLine(gy - .027 + .92 * gx - 6.2 * gx * gx, .0037) * inset_;
+      float sash = gripSeam(gy - .027 + .92 * gx - 6.2 * gx * gx, .0037, fine) * inset_;
       gloveColour = mix(gloveColour, vec3(.068,.115,.17), sash);
       gloveColour = mix(gloveColour, vec3(.008, .010, .015), max(edge_, strap));
-      float trim_ = seamLine(band_ - .002, .0012);
+      float trim_ = gripSeam(band_ - .002, .0012, fine);
       gloveColour = mix(gloveColour, vec3(.072, .247, .47), .90 * trim_);
       vec2 emblem = vec2(-gy - .003, band_ + .014);
       float tab = length(max(abs(emblem) - vec2(.010,.005), vec2(0.))) - .003;

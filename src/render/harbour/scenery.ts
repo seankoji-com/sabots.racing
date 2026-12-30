@@ -9,6 +9,7 @@ import { lump, MeshBuilder, sceneryMaterial, sceneryShader } from "../environmen
 import { hash } from "../environment/data";
 import { clubGround } from "../../harbour/clubs";
 import { facadeMaterial, hipRoof, houseBase, streetFronts, tiledRoof, wallMaterial } from "../environment/houses";
+import type { SkyLight } from "../environment/sky";
 import type { Lighting } from "../environment/sun";
 import { surfaceMaterial } from "../environment/surface";
 import { groveMaterial, treeCard } from "../environment/trees";
@@ -16,6 +17,7 @@ import { shellRack, lifebuoy, patrol, picnic, rushes } from "../environment/wate
 import type { Quality } from "../frame";
 import { nearClub, onHeads, type Ground } from "./terrain";
 import { Batch } from "./batch";
+import { promenade } from "./bennelong";
 import { CANVAS, foreshore } from "./foreshore";
 import { boatshed, gableRoof, parasol, passengers, slipway, tender } from "./shore-models";
 import { builtSite, specialPier } from "./precincts";
@@ -28,10 +30,12 @@ const UP = new Vector3(0, 1, 0);
 
 // One plane per mapped edge. Filter the horizontal and vertical framing
 // separately so a grazing angle can still show the bands between floors.
-function towerGlass(lighting: Lighting) {
+function towerGlass(lighting: Lighting, sky?: SkyLight) {
   return sceneryShader(new MeshLambertMaterial(), "harbour-glass", shader => {
     shader.uniforms.glow = { get value() { return lighting.windowGlow; } };
     shader.uniforms.sunward = { value: lighting.direction };
+    shader.uniforms.glassSky = { value: sky?.map ?? null };
+    shader.uniforms.glassDay = { value: sky?.channels ?? new Vector3() };
     const tint = new Color();
     shader.uniforms.solarTint = { get value() { return tint.setHex(lighting.sunColour); } };
     const varyings = "varying vec3 panel; varying vec3 reflected; varying float style;\n";
@@ -48,7 +52,7 @@ function towerGlass(lighting: Lighting) {
       #ifdef USE_FOG
         vFogDepth *= mix(.92, .67, smoothstep(24., 180., face.y));
       #endif`);
-    shader.fragmentShader = varyings + "uniform float glow; uniform vec3 sunward, solarTint;\n" + shader.fragmentShader.replace(
+    shader.fragmentShader = varyings + "uniform float glow; uniform vec3 sunward, solarTint, glassDay; uniform samplerCube glassSky;\n" + shader.fragmentShader.replace(
       "#include <color_fragment>", `#include <color_fragment>
       vec2 band = abs(fract(panel.xy) - .5);
       vec2 edge = max(vec2(.001), .54 * fwidth(panel.xy));
@@ -67,9 +71,14 @@ function towerGlass(lighting: Lighting) {
       float storey = abs(fract(panel.y / (6. + floor(style * 8.))) - .5);
       float belt = smoothstep(.405, .483, storey) * (1. - smoothstep(.42, .98, edge.y));
       float glass = 1. - frame;
+      // Sheets of glass sit at slightly different angles. Sample the same
+      // sky as the water, without rendering a second reflection view.
       vec3 ray = normalize(reflected);
-      float sky = smoothstep(-.06, .32, ray.y + .037 * sin(ray.x * 27.));
-      float gleam = pow(max(0., dot(ray, sunward)), 72.);
+      ray.xy += (1. - fade) * (vec2(suite, wing) - .5) * .021;
+      vec4 cloud = textureLod(glassSky, ray, 1.);
+      float lit = dot(cloud.rgb, glassDay);
+      float sky = smoothstep(-.035, .155, ray.y + .017 * sin(ray.x * 27.));
+      float gleam = pow(clamp(dot(ray, sunward), 0., 1.), 72.);
       vec3 tint = diffuseColor.rgb;
       float openSky = smoothstep(15., 112., panel.z);
       vec3 windows = tint * (.31 + .43 * sunblind) + vec3(.004, .011, .018);
@@ -78,17 +87,20 @@ function towerGlass(lighting: Lighting) {
       diffuseColor.rgb = mix(windows, trim, frame) * (1. - (.25 + .31 * style) * belt);
       // Upper floors see more sky. At dusk a few occupied suites turn on
       // together. Keep distant glass quiet when individual blinds dissolve.
-      vec3 blue = mix(vec3(.041,.095,.15), vec3(.21,.12,.096), glow);
-      totalEmissiveRadiance += glass * ((.24 + .76 * openSky) * sky * blue + solarTint * gleam * 1.3);
+      vec3 horizon = mix(vec3(.23,.34,.41), vec3(.47,.236,.123), glassDay.b);
+      vec3 blue = mix(horizon, vec3(.021,.106,.221), smoothstep(.06,.55,ray.y));
+      vec3 silver = vec3(.082,.106,.13) + solarTint * lit * lit * .87;
+      vec3 light = (.45 + .39 * style) * mix(blue, silver, cloud.a) + solarTint * gleam * (1.3 - cloud.a);
+      totalEmissiveRadiance += glass * (.18 + .82 * openSky) * sky * light;
       totalEmissiveRadiance += glow * glass * smoothstep(.713,.865,sunblind) * vec3(.85,.46,.139);`);
   });
 }
 
-export function city(ground: Ground, lighting: Lighting) {
+export function city(ground: Ground, lighting: Lighting, sky?: SkyLight) {
   const group = new Group();
   // Let terrain and solid buildings mask the glass behind them before
   // doing any per-window work.
-  const faces = new Batch(new PlaneGeometry(), towerGlass(lighting), "towers", true, .6);
+  const faces = new Batch(new PlaneGeometry(), towerGlass(lighting, sky), "towers", true, .6);
   const caps = new MeshBuilder();
   for (const { x, z, outline, height, glass } of ground.chart.data.towers) {
     if (reserved(x, z)) continue;
@@ -110,9 +122,17 @@ export function city(ground: Ground, lighting: Lighting) {
       }
       for (const [a, b, c] of roof) caps.tri(corners[a], corners[b], corners[c], 0x898c8b, UP);
     }
-    const crown = s < .45 && height > 80 ? Math.min(22, height * (.055 + .21 * s)) : 0;
-    level(1, y - 16, y + height - crown);
-    if (crown) {
+    // A broad surveyed footprint often includes the shopping podium.
+    // Step the offices back above it, with a second recess for the crown.
+    const wide = height > 120 && ring.some(v => (v.x - x) ** 2 + (v.y - z) ** 2 > 59 ** 2);
+    const crown = wide ? height * .18 : s < .45 && height > 80 ? Math.min(22, height * (.055 + .21 * s)) : 0;
+    if (wide) {
+      level(1, y - 16, y + 23);
+      level(.86, y + 23, y + height * .52);
+      level(.78, y + height * .52, y + height - crown);
+      level(.64, y + height - crown, y + height);
+    } else level(1, y - 16, y + height - crown);
+    if (crown && !wide) {
       const setback = .66 + s * .63;
       const attic = height > 145 && s < .24 ? 5.6 : 0;
       level(setback, y + height - crown, y + height - attic);
@@ -518,6 +538,8 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
       }
     }
     yield;
+    if (distance2(3980, -2460) < (reach + 160) ** 2)
+      promenade(at, high, { deck, houses, trim, wall, tree, people, sunshades });
     yield* shore(at);
     for (const batch of batches) yield* batch.finish(group, at);
     return group;

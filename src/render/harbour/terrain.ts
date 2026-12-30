@@ -12,7 +12,7 @@ import { surfaceMaterial, type GroundShade } from "../environment/surface";
 import type { Lighting } from "../environment/sun";
 import type { Quality } from "../frame";
 import type { ShoreMask } from "../water";
-import { charlesStreet, cockatoo, museum, shipyardRemains, terminal, terraces, walsh, woolloomooloo } from "./precincts";
+import { charlesStreet, cockatoo, eastQuay, museum, shipyardRemains, terminal, terraces, walsh, woolloomooloo } from "./precincts";
 
 const COLOURS = [0x686642, 0x607144, 0x405332, 0x79934c, 0xd2be90, 0xb5a080, 0x9b9589, 0x615c41, 0x928e83, 0xa8a198];
 const rock = new Color(0xb4a080), dry = new Color(0xd7c295);
@@ -83,6 +83,11 @@ export class Ground {
     if (inland > 0 && cockatoo(x, z)) {
       const shelf = Math.min(z + 1216, -z - 1055 + (x - 213) * .123, x - 68, 362 - x);
       h = Math.min(2.32, inland * 1.65) + 14.8 * curve(0, 15, shelf);
+    }
+    if (inland > 0 && eastQuay(x, z)) {
+      // Take the apartment roofs out of the height samples. Keep the
+      // footpath level with the wharves and blend back into the gardens.
+      h = Math.min(h, 2.24 + Math.max(0, inland - 16) * .76);
     }
     if (inland > 0) h = terraces(x, z, h);
     return h;
