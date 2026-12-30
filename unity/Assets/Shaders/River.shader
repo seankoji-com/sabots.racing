@@ -16,6 +16,7 @@ Shader "TomTom/River"
             #include "Waves.cginc"
             sampler2D _Mirror, _Gusts;
             float4 _Mirror_TexelSize;
+            float _MirrorMips;
             float _WindPower, _GustRange, _GustTile, _Sparkle;
             float2 _Breeze, _Shutter;
             float4 _Hits[10];
@@ -104,7 +105,7 @@ Shader "TomTom/River"
                 // Filter subpixel highlights where ripples stretch a single reflected
                 // sail across many texels. Limit blur so the sail colours stay legible.
                 float2 spread = fwidth(sampleUv)*_Mirror_TexelSize.zw;
-                float level = clamp(.5*log2(max(1,dot(spread,spread)))-1.75,.35,2.8);
+                float level = _MirrorMips * clamp(.5*log2(max(1,dot(spread,spread)))-1.75,.35,2.8);
                 float4 mirrored = tex2Dlod(_Mirror,float4(clamp(sampleUv,.003,.997),0,level));
                 float3 scene = mirrored.rgb*float3(.84,.90,.985);
                 scene = lerp(reflectedSky, scene, smoothstep(-.003,.033,margin)*smoothstep(0,.55,mirrored.a));

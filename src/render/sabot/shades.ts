@@ -166,11 +166,12 @@ function sportsFrame() {
 // Reflected sky stays level through a turn. Specks stay put on the frame.
 function coating() {
   const material = new MeshStandardMaterial({ roughness: .26, metalness: .24, side: DoubleSide });
-  const sky = { value: null as CubeTexture | null }, hour = { value: new Vector3(0, 1, 0) };
+  const sky = { value: null as CubeTexture | null }, hour = { value: new Vector3() };
   material.onBeforeRender = (_renderer, scene) => {
     const light = skyLight(scene);
     sky.value = light?.map ?? null;
     if (light) hour.value.copy(light.channels);
+    else hour.value.set(0, 0, 0);
   };
   material.onBeforeCompile = shader => {
     shader.uniforms.visorSky = sky;
@@ -230,7 +231,7 @@ function coating() {
         float bank = .012 + .052 * crown(u, 13.) + .027 * crown(u, 46.) + .014 * crown(u, 181.);
         float blur = max(.008, .6 * fwidth(ray.y));
         float above = smoothstep(bank - blur, bank + blur, ray.y);
-        vec4 cloud = textureLod(visorSky, ray, 1.);
+        vec4 cloud = dot(visorHour, vec3(1.)) > 0. ? textureLod(visorSky, ray, 1.) : vec4(0.);
         vec3 sky = mix(vec3(.1,.36,.72), vec3(.28,.35,.52) + dot(cloud.rgb, visorHour), cloud.a);
         sky /= .68 + max(sky.r, max(sky.g, sky.b));
         float light = .44 + .13 * above - .14 * smoothstep(.19, .51, ray.y);

@@ -13,6 +13,7 @@ Shader "TomTom/SunLens"
             #pragma target 3.0
             #include "Lighting.cginc"
             sampler2D _Mirror;
+            float _MirrorMips;
             struct Varying { float4 pos:SV_POSITION; float2 offset:TEXCOORD0; half4 tint:COLOR; };
 
             // Read the silhouette the river already sees. The reflection
@@ -26,9 +27,9 @@ Shader "TomTom/SunLens"
                 float4 screen = ComputeScreenPos(reflected);
                 float2 at = screen.xy/max(.001,screen.w);
                 if (min(min(at.x,at.y),min(1-at.x,1-at.y)) > 0) {
-                    float bank = tex2Dlod(_Mirror,float4(at,0,1)).a;
-                    bank += tex2Dlod(_Mirror,float4(at+float2(.004,.005),0,1)).a;
-                    bank += tex2Dlod(_Mirror,float4(at+float2(-.004,.005),0,1)).a;
+                    float bank = tex2Dlod(_Mirror,float4(at,0,_MirrorMips)).a;
+                    bank += tex2Dlod(_Mirror,float4(at+float2(.004,.005),0,_MirrorMips)).a;
+                    bank += tex2Dlod(_Mirror,float4(at+float2(-.004,.005),0,_MirrorMips)).a;
                     aperture *= saturate(1-bank/3);
                 }
                 else aperture *= smoothstep(.12,.34,_Sun.y);

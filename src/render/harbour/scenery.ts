@@ -75,7 +75,8 @@ function towerGlass(lighting: Lighting, sky?: SkyLight) {
       // sky as the water, without rendering a second reflection view.
       vec3 ray = normalize(reflected);
       ray.xy += (1. - fade) * (vec2(suite, wing) - .5) * .021;
-      vec4 cloud = textureLod(glassSky, ray, 1.);
+      // With the river study off there is no cloud cube or daylight channel.
+      vec4 cloud = dot(glassDay, vec3(1.)) > 0. ? textureLod(glassSky, ray, 1.) : vec4(0.);
       float lit = dot(cloud.rgb, glassDay);
       float sky = smoothstep(-.035, .155, ray.y + .017 * sin(ray.x * 27.));
       float gleam = pow(clamp(dot(ray, sunward), 0., 1.), 72.);

@@ -74,8 +74,11 @@ export function shadeBanks(renderer: WebGLRenderer, sun: Vector3, casters: Objec
   const crowns = new Map<Texture, MeshDepthMaterial>();
   const saved = new Map<Mesh, Material>();
   const skip: Mesh[] = [];
+  // Restoring WebGL discards the depth map even when the sun is stationary.
+  // Repaint on the next visible bank update, after the renderer is ready.
+  function invalidate() { last.set(0, 0, 0); }
   function draw() {
-    if (sun.distanceToSquared(last) < .004) return;
+    if (sun.distanceToSquared(last) < .004 || renderer.getContext().isContextLost()) return;
     lens.position.copy(sun).multiplyScalar(650);
     lens.lookAt(0, 0, 0);
     lens.updateMatrixWorld();
@@ -110,11 +113,13 @@ export function shadeBanks(renderer: WebGLRenderer, sun: Vector3, casters: Objec
     }
   }
   function dispose() {
+    renderer.domElement.removeEventListener("webglcontextrestored", invalidate);
     stage.children.length = 0;
     target.dispose();
     plain.dispose();
     crowns.forEach(material => material.dispose());
   }
+  renderer.domElement.addEventListener("webglcontextrestored", invalidate);
   try { draw(); } catch (e) { dispose(); throw e; }
   const seen = new Set<MeshLambertMaterial>();
   for (const part of [...casters, ...ground]) part.traverse(node => {

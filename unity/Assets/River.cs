@@ -197,17 +197,22 @@ namespace TomTom
             float scale = frame.Preset == 1 ? 1 : frame.Preset == 2 ? .25f : .42f;
             int w = Mathf.Max(64, Mathf.RoundToInt(camera.pixelWidth*scale));
             int h = Mathf.Max(64, Mathf.RoundToInt(camera.pixelHeight*scale));
-            bool resized = !mirror || mirror.width != w || mirror.height != h;
+            bool mipmaps = frame.Preset != 2;
+            bool resized = !mirror || mirror.width != w || mirror.height != h || mirror.useMipMap != mipmaps;
             if (resized)
             {
                 Release();
                 mirror = new RenderTexture(w,h,24,RenderTextureFormat.ARGB32)
-                    { name = "River reflection", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear,
-                        useMipMap = frame.Preset != 2, autoGenerateMips = frame.Preset != 2 };
+                    { name = "River reflection", wrapMode = TextureWrapMode.Clamp,
+                        filterMode = mipmaps ? FilterMode.Trilinear : FilterMode.Bilinear,
+                        useMipMap = mipmaps, autoGenerateMips = mipmaps };
                 mirror.Create();
                 reflection.targetTexture = mirror;
                 art.wave.SetTexture("_Mirror",mirror);
                 lens.sharedMaterial.SetTexture("_Mirror",mirror);
+                // Fast keeps just the base image for both reflections and lens occlusion.
+                art.wave.SetFloat("_MirrorMips",mipmaps ? 1 : 0);
+                lens.sharedMaterial.SetFloat("_MirrorMips",mipmaps ? 1 : 0);
             }
             if (frame.Preset == 2 && !resized && !frame.Reset && (number & 1) != 0) return;
             reflection.cullingMask = (1 << 0) | (1 << SceneArt.Fleet) | (frame.Preset == 1 ? 1 << SceneArt.Detail : 0);
