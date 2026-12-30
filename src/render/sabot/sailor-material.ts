@@ -48,6 +48,7 @@ const VEST = /* glsl */ `
 `;
 
 const FRAGMENT_PARS = /* glsl */ `
+  uniform mat4 modelViewMatrix;
   uniform sampler2D kitIds;
   uniform sampler2D kitDetail;
   uniform vec3 kitJacket;
@@ -138,11 +139,11 @@ const DETAIL = /* glsl */ `
   float kitRough = 0.82;
   float kitSkin = 0.0;
   float kitSheen = 0.0;
-  bool kitFar = vViewPosition.z > 8.5;
-  if (kitFar) {
-    // The same muted dyes and skin, without the work.
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.14) * 0.93;
-  } else {
+  // Switch the texture and bump derivatives for the whole sailor. Cutting
+  // through a sleeve at a per-pixel depth made adjacent pixels flicker.
+  float detailWeight = 1.0 - smoothstep(7.0, 8.5, -modelViewMatrix[3].z);
+  vec3 distantKit = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.14) * 0.93;
+  if (detailWeight > 0.0) {
     vec2 size = vec2(textureSize(kitIds, 0));
     vec2 texel = clamp(vMapUv, 0.0, 0.999) * size - 0.5;
     vec2 f = fract(texel);
@@ -381,7 +382,7 @@ const DETAIL = /* glsl */ `
     float glasses = 0.;
     #endif
     ${GLOVES}
-    diffuseColor.rgb = c;
+    diffuseColor.rgb = mix(distantKit, c, detailWeight);
 
     kitSkin = skin * (1. - .63 * press) * (1. - innerLip);
     kitSheen = 0.55 * cloth + 0.3 * jacket + 0.35 * cap;
@@ -390,20 +391,22 @@ const DETAIL = /* glsl */ `
     kitRough = mix(clamp(kitRough, 0.2, 0.95), 0.12, glasses);
     kitSkin *= (1. - glasses) * (1. - glove);
     kitSheen += .31 * glove;
-    kitRough = mix(kitRough, .86, glove);
-  }
+    kitRough = mix(.82, mix(kitRough, .86, glove), detailWeight);
+    kitSkin *= detailWeight;
+    kitSheen *= detailWeight;
+  } else diffuseColor.rgb = distantKit;
 `;
 
 const BUMP = /* glsl */ `
   #include <normal_fragment_maps>
-  if (!kitFar) {
+  if (detailWeight > 0.0) {
     vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
     vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
     float det = dot(sx, r1);
     vec3 slope = sign(det) * (dFdx(kitHeight) * r1 + dFdy(kitHeight) * r2) / max(abs(det), 1e-10);
     // The seams are rounded tape. A whole change of panel across one
     // pixel mustn't turn the normal edge-on and flash in the low sun.
-    normal = normalize(normal - slope * inversesqrt(1. + 6.25 * dot(slope, slope)));
+    normal = normalize(normal - detailWeight * slope * inversesqrt(1. + 6.25 * dot(slope, slope)));
   }
 `;
 
