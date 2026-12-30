@@ -103,6 +103,7 @@ const WAVE_HOLD = 8;
 
 export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}): WaterView {
   const geometry = createWaterGrid(quality);
+  let waveScale = 1;
   const chop = createChop(quality);
   // How many times its width the sampler follows a pixel along the water.
   // Even on the tablet, keep some detail across the short axis of a grazing pixel.
@@ -138,6 +139,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     ...UniformsUtils.clone(UniformsLib.lights),
     ...UniformsUtils.clone(UniformsLib.fog),
     time: { value: 0 },
+    gridTurn: { value: 1 },
     drift: { value: 0 },
     sunDirection: { value: sunDirection },
     waves: { value: chop.vectors },
@@ -335,6 +337,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     mesh.renderOrder = 1;
     mesh.receiveShadow = quality === "high";
     mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
+    mesh.onBeforeRender = (_renderer, _scene, camera) => {
+      uniforms.gridTurn.value = geometry.select(camera, waveScale);
+    };
     scene.add(mesh);
   }
   show(true);
@@ -375,7 +380,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       const shift = difference(wind.from, waveFrom);
       if (sea) waveFrom = sea.prevailing;
       else if (!(Math.abs(shift) <= WAVE_HOLD)) waveFrom = Number.isNaN(shift) ? wind.from : wrap(wind.from - Math.sign(shift) * WAVE_HOLD);
-      chop.setWind(waveFrom, wind.speed, (frame.waveScale ?? 1) * (sea?.chop ?? 1));
+      waveScale = (frame.waveScale ?? 1) * (sea?.chop ?? 1);
+      chop.setWind(waveFrom, wind.speed, waveScale);
       chop.setSea(sea, time);
       uniforms.exposure.value = sea ? Math.min(1, sea.swell + .48 * sea.fetch / 2400) : 0;
       chop.centre.copy(camera.position);
