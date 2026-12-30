@@ -4,6 +4,7 @@ import {
   BufferGeometry, CatmullRomCurve3, CubeTexture, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Matrix4, Mesh,
   MeshStandardMaterial, Path, Shape, SphereGeometry, TubeGeometry, Vector2, Vector3, type SkinnedMesh,
 } from "three";
+import { skyLight } from "../environment/sky";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 const GLASS = 0, BLUE = 1, RUBBER = 2, EDGE = 3;
@@ -165,18 +166,23 @@ function sportsFrame() {
 // Reflected sky stays level through a turn. Specks stay put on the frame.
 function coating() {
   const material = new MeshStandardMaterial({ roughness: .26, metalness: .24, side: DoubleSide });
-  const sky = { value: null as CubeTexture | null };
+  const sky = { value: null as CubeTexture | null }, hour = { value: new Vector3() };
   material.onBeforeRender = (_renderer, scene) => {
-    sky.value = scene.background instanceof CubeTexture ? scene.background : null;
+    const light = skyLight(scene);
+    sky.value = light?.map ?? null;
+    if (light) hour.value.copy(light.channels);
+    else hour.value.set(0, 0, 0);
   };
   material.onBeforeCompile = shader => {
     shader.uniforms.visorSky = sky;
+    shader.uniforms.visorHour = hour;
     const fields = "varying float vSurface; varying vec3 vVisor;\n";
     shader.vertexShader = fields + "attribute float surface;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>", "#include <begin_vertex>\nvSurface = surface; vVisor = position * 1000.;"
     );
     shader.fragmentShader = fields + `
       uniform samplerCube visorSky;
+      uniform vec3 visorHour;
       // Periodic along the horizon, including a turn through due north.
       float crown(float u, float count) {
         vec2 cells = mod(floor(u * count) + vec2(0., 1.), count);
@@ -225,7 +231,8 @@ function coating() {
         float bank = .012 + .052 * crown(u, 13.) + .027 * crown(u, 46.) + .014 * crown(u, 181.);
         float blur = max(.008, .6 * fwidth(ray.y));
         float above = smoothstep(bank - blur, bank + blur, ray.y);
-        vec3 sky = textureLod(visorSky, ray, 2.).rgb;
+        vec4 cloud = dot(visorHour, vec3(1.)) > 0. ? textureLod(visorSky, ray, 1.) : vec4(0.);
+        vec3 sky = mix(vec3(.1,.36,.72), vec3(.28,.35,.52) + dot(cloud.rgb, visorHour), cloud.a);
         sky /= .68 + max(sky.r, max(sky.g, sky.b));
         float light = .44 + .13 * above - .14 * smoothstep(.19, .51, ray.y);
         float visorShade = 1. - .29 * smoothstep(1313., 1327., vVisor.y);

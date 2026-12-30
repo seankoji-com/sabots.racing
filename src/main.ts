@@ -1,5 +1,5 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { Matrix4, Quaternion, Texture, Vector3, WebGLRenderer, type Material, type Object3D, type Scene } from "three";
+import { DefaultLoadingManager, Matrix4, Quaternion, Texture, Vector3, WebGLRenderer, type Material, type Object3D, type Scene } from "three";
 import { bindCouch } from "./couch";
 import { bindClubhouse, recordFinish, storageKey } from "./clubhouse";
 import { bindGamepad } from "./gamepad";
@@ -32,7 +32,7 @@ import { bindInputMode, bindKeyboard, bindTouch, controlNames, type InputSink } 
 import { bindFeelMode, spinHud, syncHud } from "./hud";
 import { createBoatModel, fleetLivery, showWrecksStill, type BoatView } from "./render/boat";
 import { ClearView } from "./render/clear-view";
-import { ChaseCamera, debugView, frameSabot, overheadView } from "./render/camera";
+import { ChaseCamera, debugView, frameHarbourRescue, frameSabot, overheadView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
 import { PoseTrack } from "./render/pose-track";
 import { boatsNearestFirst, toWorld, type Quality } from "./render/frame";
@@ -93,7 +93,16 @@ const quality: Quality = resolveQuality(
   matchMedia("(pointer: coarse)").matches,
   navigator.hardwareConcurrency,
 );
-/** Art-check views such as `?debugCam=abeam`; changes the camera only. */
+// Select assets before the first texture request. Low keeps every building
+// and all three lighting channels, saving 28 MiB of texture storage.
+if (quality === "low") {
+  DefaultLoadingManager.setURLModifier(url => {
+    if (url === "environment/river-frontages.webp") return "environment/river-frontages-small.webp";
+    if (url === "environment/river-clouds.webp") return "environment/river-clouds-small.webp";
+    return url;
+  });
+}
+/** Art-check views such as `?debugCam=abeam` hold the selected starting light. */
 let debugCam = params.get("debugCam");
 /** Which boat an art-check view frames: a rival's number in the fleet (`&debugBoat=2`) or `ghost`. Tom Tom when absent. */
 let debugBoat = params.get("debugBoat");
@@ -188,7 +197,7 @@ if (debugCam === "regatta") {
   chase.camera.updateProjectionMatrix();
 }
 const water = createWater(world.scene, quality, {
-  horizon: world.lighting.waterHorizon, body: world.lighting.waterBody, reflections: riverStudy,
+  horizon: world.lighting.waterHorizon, body: world.lighting.waterBody, reflections: riverStudy, light: world.lighting,
 });
 // A powerboat's shaders are compiled as she is built, or the race would stop for them when she first came past.
 const compile = (object: Object3D, scene?: Scene): Promise<unknown> =>
@@ -640,6 +649,7 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   if (race.outing) {
     if (!script && freeFrom !== undefined) {
       harbour!.launch(race, freeFrom, homeClub);
+      views[0].prepareRescue(art => void compile(art, world.scene).catch(() => {}));
       rig.want();
     }
     try {
@@ -1261,7 +1271,9 @@ function frame(now: number) {
       chase.camera.translateZ(6 * pull);
       chase.camera.translateY(2.2 * pull);
       chase.camera.rotateX(-0.06 * pull);
-      if (shown.boat.wreck?.kind === "RiverCat" && wreckAt > 1.9 && !reducedMotion.matches) {
+      if (shown.voyage && shown.boat.wreck?.ferrySweep !== undefined) {
+        frameHarbourRescue(chase.camera, shown.voyage, shown.boat, wreckAt, reducedMotion.matches);
+      } else if (shown.boat.wreck?.kind === "RiverCat" && wreckAt > 1.9 && !reducedMotion.matches) {
         // Close in once the sailors land. Pan with the first few metres of the getaway.
         const camera = chase.camera;
         const { x, z } = wreckOrigin(shown.boat, wreckAt);
@@ -1318,12 +1330,12 @@ function frame(now: number) {
   const rowerTime = drawnTick * TICK;
   const club = venue(), away = club !== HOME;
   rowingTime = !preview && !ladder.run && !away ? rowerTime : null;
-  sound.update(chase.camera, rowingTime, docked);
   // The ghost is a learn-mode best race; it doesn't line up with a club start.
   const ghostVisible = !race.freeSail && !preview && !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
   ghost.update(race.tick, ghostVisible, elapsed, dt, water.heightAt, 1 + drawnTick - shown.tick);
   const camMs = telemetry ? performance.now() - camFrom : 0;
   const envFrom1 = telemetry ? performance.now() : 0;
+  if (!studio) world.setDaylight(preview || reducedMotion.matches || debugCam ? 0 : drawnTick * TICK, reducedMotion.matches);
   world.follow(shown.boat.x, shown.boat.z, sceneTime);
   views.forEach((view, i) => { view.group.visible = i < boats.length; });
   drawTargets(preview ? null : ladder.run ?? shown.outing ?? null, sceneTime);
@@ -1374,7 +1386,7 @@ function frame(now: number) {
     // Boats near enough for it to show ride the slope of the waves, and their sailors sway with them.
     const near = Math.hypot(boat.x - camX, boat.z - camZ) < 32;
     views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : drawnTick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime),
-      surfaceAt: water.heightAt,
+      surfaceAt: water.heightAt, splash: near ? spray.splash : undefined,
       waterSlope: near ? water.slopeAt(boat.x, boat.z, boat.heading, sceneTime) : undefined, cameraDistance, lens: chase.camera.position });
     if (!boat.impact?.glareAt || boat.recover || preview || debugCam || shown.mode !== "sailing") return;
     const age = (drawnTick - boat.impact.tick) * TICK;
@@ -1421,6 +1433,9 @@ function frame(now: number) {
   windArrows.update(waterFrame, showWind && !document.body.classList.contains("feel"), reducedMotion.matches);
   // Birds hanging still in the air would look wrong, so reduced motion goes without them; art-check views too.
   gulls.update(sceneTime, sceneDt, shown.boat, !preview && !debugCam && !reducedMotion.matches, chase.camera.position);
+  sound.update(chase.camera, rowingTime, docked, {
+    time: sceneTime, heightAt: water.heightAt, slaps: waterFrame.slaps, birds: gulls.poses, still: reducedMotion.matches,
+  });
   sailGuide(shown, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
   const { marks } = shown.boat.course, pin = finishPin(shown.boat.course);

@@ -19,7 +19,7 @@ const FLAT = 3;
 const METAL = 4;
 
 /** Unit hipped roof: base ±0.5 in x and z, ridge along x at height 1. */
-export function hipRoof() {
+export function hipRoof(soffit = true) {
   const builder = new MeshBuilder();
   const inset = 0.27;
   const corner = (x: number, z: number) => new Vector3(x * 0.5, 0, z * 0.5);
@@ -31,20 +31,21 @@ export function hipRoof() {
   builder.quad(corner(1, -1), corner(-1, -1), ridgeA, ridgeB, white, new Vector3(0, 1, -1));
   builder.tri(corner(1, 1), corner(1, -1), ridgeB, white, new Vector3(1, 1, 0));
   builder.tri(corner(-1, -1), corner(-1, 1), ridgeA, white, new Vector3(-1, 1, 0));
-  builder.quad(corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), 0x9a958c, new Vector3(0, -1, 0));
+  if (soffit) builder.quad(corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), 0x9a958c, new Vector3(0, -1, 0));
   return builder.build();
 }
 
 // Only two of a house's walls ever face the eye. Turn each of the two
 // positive faces through 180° when looking from the other side. This keeps
 // the actual corners, joinery and shading, including in the mirror. The
-// roof closes the top and the base is buried in the hillside.
-export function streetFronts(material: MeshLambertMaterial) {
+// roof closes the top and the base is buried in the hillside. On a solid
+// block (a jetty, parapet or cap), use one more face for its top OR bottom.
+export function streetFronts(material: MeshLambertMaterial, solid = false) {
   const walls = new BoxGeometry();
   const n = walls.attributes.normal;
-  walls.setIndex(Array.from(walls.index!.array).filter(i => n.getX(i) > 0 || n.getZ(i) > 0));
+  walls.setIndex(Array.from(walls.index!.array).filter(i => n.getX(i) > 0 || n.getZ(i) > 0 || (solid && n.getY(i) > 0)));
   const base = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + "-street";
+  material.customProgramCacheKey = () => key + (solid ? "-block" : "-street");
   material.onBeforeCompile = (shader, renderer) => {
     base.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader
@@ -52,7 +53,9 @@ export function streetFronts(material: MeshLambertMaterial) {
         vec3 towardEye = cameraPosition - modelMatrix[3].xyz - instanceMatrix[3].xyz;
         float sideOfHouse = dot(mat3(instanceMatrix) * normal, towardEye) < 0.0 ? -1.0 : 1.0;
         objectNormal *= sideOfHouse;`)
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.xz *= sideOfHouse;");
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        ${solid ? "if (normal.y > .5) transformed.yz *= sideOfHouse; else" : ""}
+        transformed.xz *= sideOfHouse;`);
   };
   return walls;
 }
@@ -60,7 +63,7 @@ export function streetFronts(material: MeshLambertMaterial) {
 export function wallMaterial(lighting: Lighting, study: boolean) {
   return sceneryShader(new MeshLambertMaterial(), study ? "river-walls" : "house-walls", (shader) => {
     if (study) shader.defines = { ...shader.defines, RIVER_WALLS: 1 };
-    shader.uniforms.windowGlow = { value: lighting.windowGlow };
+    shader.uniforms.windowGlow = { get value() { return lighting.windowGlow; } };
     shader.vertexShader = "varying vec3 vWall;\nvarying float vHouse;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>",
       `#include <begin_vertex>
@@ -110,28 +113,56 @@ export function wallMaterial(lighting: Lighting, study: boolean) {
   });
 }
 
+/** Sixteen elevations per district in an 8×8 atlas, counted from the
+ * upper left. The Unity bake uses the same addresses as the river shader.
+ * Neighbours vary, but the front, back and ends of a house agree. */
+export function riverFrontage(x: number, south: number) {
+  const key = Math.floor(x * 2) * 17519 + Math.floor(south * 2) * 28927;
+  const address = (key ^ (key >> 7)) & 255;
+  const family = address < 128 ? 0 : address < 192 ? 16 : 32;
+  return family + (address & 15);
+}
+
 export function facadeMaterial(atlas: Texture, lighting: Lighting) {
   atlas.colorSpace = SRGBColorSpace;
   // The side walls are seen at a slant: without this their windows smear into stripes.
   atlas.anisotropy = 4;
   const material = sceneryShader(new MeshLambertMaterial({ map: atlas }), "river-elevations", shader => {
-    shader.uniforms.windowGlow = { value: lighting.windowGlow };
-    shader.vertexShader = "varying vec2 facadeTile; varying vec2 bays; varying float rise, house;\n" + shader.vertexShader.replace(
+    shader.uniforms.windowGlow = { get value() { return lighting.windowGlow; } };
+    shader.uniforms.sunward = { value: lighting.direction };
+    shader.vertexShader = "uniform vec3 sunward; varying vec2 facadeTile; varying vec2 bays; varying float rise, house, gleam;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>", `#include <begin_vertex>
       vec3 origin = instanceMatrix[3].xyz;
       house = fract(dot(origin.xz, vec2(.729, .303))) * 19.42;
-      float style = floor(4.0 * fract(dot(origin.xz, vec2(.137, .291))));
-      facadeTile = vec2(mod(style, 2.0), floor(style * .5));
-      float span = length(abs(normal.x) > .5 ? instanceMatrix[2].xyz : instanceMatrix[0].xyz);
+      int key = int(floor(origin.x * 2.)) * 17519 + int(floor(origin.z * 2.)) * 28927;
+      int address = (key ^ (key >> 7)) & 255;
+      float variant = float(address & 15);
+      float style = (address < 128 ? 0. : address < 192 ? 16. : 32.) + variant;
+      float width = length(instanceMatrix[0].xyz);
+      float span = abs(normal.x) > .5 ? length(instanceMatrix[2].xyz) : width;
       float tall = length(instanceMatrix[1].xyz);
+      // Working wharves west of the city, wool stores around the Quay,
+      // beach flats at Manly and glass villas on the eastern waterfront.
+      if (dot(origin.xz, origin.xz) >= 1640.*1640.) {
+        if (width > 24.) style = 48. + mod(variant, 12.);
+        else if (tall > 19.) style = address < 92 ? 32. + mod(variant, 8.) : 60. + mod(variant, 4.);
+        else if (origin.x > 9700. && origin.z < -3000.) style = 32. + variant;
+        else if (origin.x > 5600. && origin.z > 1300. && address < 176) style = 16. + variant;
+        else if (origin.x > 350. && origin.x < 3250. && origin.z > 1050.)
+          style = address < 200 ? variant : 48. + mod(variant, 8.);
+      }
+      facadeTile = vec2(mod(style, 8.), 7. - floor(style / 8.));
+      vec3 view = normalize(origin + modelMatrix[3].xyz - cameraPosition);
+      float alignment = max(0., dot(reflect(view, normalize(mat3(instanceMatrix) * normal)), sunward));
+      gleam = pow(alignment, 110.);
       bays = uv * vec2(span < 7.5 ? .333 : max(1.0, floor(span / 10.0 + .5)), tall < 4.3 ? .5 : max(1.0, floor(tall / 7.0 + .5)));
       rise = (position.y + .5) * length(instanceMatrix[1].xyz);
     `);
-    shader.fragmentShader = "uniform float windowGlow; varying vec2 facadeTile; varying vec2 bays; varying float rise, house;\n" + shader.fragmentShader.replace(
+    shader.fragmentShader = "uniform float windowGlow; varying vec2 facadeTile; varying vec2 bays; varying float rise, house, gleam;\n" + shader.fragmentShader.replace(
       "#include <map_fragment>", `
       vec2 cell = fract(bays);
-      vec2 sampleUv = (facadeTile + .012 + cell * .976) * .5;
-      vec3 wall = textureGrad(map, sampleUv, .488 * dFdx(bays), .488 * dFdy(bays)).rgb;
+      vec2 sampleUv = (facadeTile + .016 + cell * .968) * .125;
+      vec3 wall = textureGrad(map, sampleUv, .121 * dFdx(bays), .121 * dFdy(bays)).rgb;
       // Dull the lower boards, where the walls meet the garden and the
       // verandah cuts off the sky. Keep the eaves in shade even on sunny walls.
       float shade = 1.0 - .56 * smoothstep(.86, 1.0, cell.y);
@@ -147,6 +178,7 @@ export function facadeMaterial(atlas: Texture, lighting: Lighting) {
       float inside = smoothstep(.09,.19,paneHeight) * (1. - smoothstep(.70,.79,paneHeight));
       float bulb = smoothstep(.54, .96, occupied) * inside * (1. - smoothstep(.035, .115, wall.b));
       totalEmissiveRadiance += vec3(.65, .342, .134) * windowGlow * bulb;
+      totalEmissiveRadiance += vec3(1.1,.74,.39) * gleam * glass;
     `);
   });
   material.addEventListener("dispose", () => atlas.dispose());

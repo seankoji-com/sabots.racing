@@ -12,7 +12,7 @@ import { surfaceMaterial, type GroundShade } from "../environment/surface";
 import type { Lighting } from "../environment/sun";
 import type { Quality } from "../frame";
 import type { ShoreMask } from "../water";
-import { charlesStreet, cockatoo, museum, shipyardRemains, terminal, terraces, walsh, woolloomooloo } from "./precincts";
+import { charlesStreet, cockatoo, eastQuay, museum, shipyardRemains, terminal, terraces, walsh, woolloomooloo } from "./precincts";
 
 const COLOURS = [0x686642, 0x607144, 0x405332, 0x79934c, 0xd2be90, 0xb5a080, 0x9b9589, 0x615c41, 0x928e83, 0xa8a198];
 const rock = new Color(0xb4a080), dry = new Color(0xd7c295);
@@ -83,6 +83,11 @@ export class Ground {
     if (inland > 0 && cockatoo(x, z)) {
       const shelf = Math.min(z + 1216, -z - 1055 + (x - 213) * .123, x - 68, 362 - x);
       h = Math.min(2.32, inland * 1.65) + 14.8 * curve(0, 15, shelf);
+    }
+    if (inland > 0 && eastQuay(x, z)) {
+      // Take the apartment roofs out of the height samples. Keep the
+      // footpath level with the wharves and blend back into the gardens.
+      h = Math.min(h, 2.24 + Math.max(0, inland - 16) * .76);
     }
     if (inland > 0) h = terraces(x, z, h);
     return h;
@@ -258,7 +263,7 @@ export function terrainMaterial(quality: Quality, shade?: GroundShade) {
     const neutral = new DataTexture(new Uint8Array(4), 1, 1);
     neutral.needsUpdate = true;
     material.addEventListener("dispose", () => neutral.dispose());
-    shade = { broad: neutral, contact: neutral, press() {}, dispose: () => neutral.dispose() };
+    shade = { broad: neutral, contact: neutral, sunlight: { value: 0 }, press() {}, dispose: () => neutral.dispose() };
   }
   return surfaceMaterial(material, "shore", shade);
 }
@@ -361,10 +366,11 @@ export function distantWater(lighting: Lighting) {
   return sheet;
 }
 
-/** With the same wind and sun, the overlap of two unfeathered masks is
- * identical. A 128 m move leaves only 32 new columns or rows to trace. */
+/** With the same wind and sun, a 128 m move leaves only 32 new
+ * columns or rows to trace. When the sun moves, keep the soundings and
+ * wind shelter, but cast a new shadow for every overlapping point. */
 export function* buildMask(chart: HarbourChart, at: Point, from: number, sun: Vector3,
-    previous?: ShoreMask): Generator<void, ShoreMask> {
+    previous?: ShoreMask, recast = false): Generator<void, ShoreMask> {
   const width = 192, cell = 4, distanceRange = 48;
   const west = at.x - width * cell / 2, south = at.z - width * cell / 2;
   const data = new Uint8Array(width * width * 4), dir = unit(from);
@@ -378,17 +384,19 @@ export function* buildMask(chart: HarbourChart, at: Point, from: number, sun: Ve
     .filter(({ span, x, z }) => Math.hypot(x - at.x, z - at.z) < .5 * span.length + width * cell * .75);
   for (let j = 0; j < width; j++) {
     for (let i = 0; i < width; i++) {
-      if (reuse && i === left && j + dz >= 0 && j + dz < width) {
+      const overlap = reuse && j + dz >= 0 && j + dz < width && i >= left && i < right;
+      if (overlap && i === left) {
         const start = 4 * ((j + dz) * width + left + dx);
         data.set(previous.data.subarray(start, start + (right - left) * 4), 4 * (j * width + left));
-        i = right - 1;
-        continue;
+        if (!recast) { i = right - 1; continue; }
       }
       const x = west + (i + .5) * cell, z = south + (j + .5) * cell;
       const depth = chart.distance(x, z);
       const k = 4 * (j * width + i);
-      data[k] = Math.round(clamp(depth / distanceRange, 0, 1) * 255);
-      data[k + 3] = chart.landUse(x, z) === 4 ? 0 : 255;
+      if (!overlap) {
+        data[k] = Math.round(clamp(depth / distanceRange, 0, 1) * 255);
+        data[k + 3] = chart.landUse(x, z) === 4 ? 0 : 255;
+      }
       if (depth <= 0) continue;
       // The boat's metre-scale shadow map cannot reach across the bay.
       // Project the deck in the sun's direction and trace a few samples
@@ -409,6 +417,7 @@ export function* buildMask(chart: HarbourChart, at: Point, from: number, sun: Ve
         shade = Math.max(shade, .92 * clamp((chart.elevation(e, n) + trees - d * slope) / 9, 0, 1));
       }
       data[k + 2] = Math.round(shade * 255);
+      if (overlap) continue;
       for (let d = 8; d < 155; d += 12) {
         if (chart.distance(x + dir.x * d, z + dir.z * d) <= 0) {
           data[k + 1] = Math.round(225 * (1 - d / 155));
@@ -416,7 +425,7 @@ export function* buildMask(chart: HarbourChart, at: Point, from: number, sun: Ve
         }
       }
     }
-    if (!(j % 10)) yield;
+    if (!(j % (recast ? 2 : 10))) yield;
   }
   return { data, west, south, width, height: width, cell, distanceRange, channels: 4 };
 }

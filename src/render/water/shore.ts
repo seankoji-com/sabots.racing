@@ -37,11 +37,15 @@ export function shoreBorderWeight(i: number, j: number, width: number, height: n
  * its shelter and reflection along a straight line. With the outermost texels open, the texture's
  * clamped edge matches the open water the shader draws beyond it on all four sides.
  */
-export function featherShoreMask(mask: ShoreMask, border = SHORE_BORDER) {
+export function featherShoreMask(mask: ShoreMask, border = SHORE_BORDER, out = new Uint8Array(mask.data.length)) {
   const { data, width, height, cell, channels = 2 } = mask;
-  const out = new Uint8Array(data.length);
+  out.set(data);
+  const band = Math.ceil(border / cell);
   for (let j = 0; j < height; j++) {
     for (let i = 0; i < width; i++) {
+      // Copy the constant interior in bulk, then visit just the rim.
+      if (i === band && j >= band && j < height - band && 2 * band < width) i = width - band;
+      if (i === width) break;
       const weight = shoreBorderWeight(i, j, width, height, cell, border);
       const k = (j * width + i) * channels;
       out[k] = Math.round(OPEN_WATER[0] + (data[k] - OPEN_WATER[0]) * weight);

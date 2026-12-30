@@ -39,9 +39,11 @@ namespace TomTom
         {
             renderer.enabled = frame.Preset != 2;
             if (!renderer.enabled) return;
+            Vector4 contact = frame.BowWave;
             for (int i = 0; i < bows.Length; i++)
             {
-                if (i >= frame.Boats || fleet[i].Ghost || fleet[i].Pace < .85f)
+                bool breaking = i == 0 && contact.z != 0 && contact.w < .51f;
+                if (i >= frame.Boats || fleet[i].Ghost || (!breaking && fleet[i].Pace < .85f))
                 {
                     bows[i] = Vector4.zero;
                     continue;
@@ -49,11 +51,19 @@ namespace TomTom
                 var hull = fleet[i].Hull;
                 var p = hull.position;
                 var bow = hull.forward;
+                float visibility = 1-Mathf.InverseLerp(9,24,(frame.Eye-p).magnitude);
                 float strength = Mathf.Clamp01((fleet[i].Pace-.85f)/2.6f);
-                strength *= 1-Mathf.InverseLerp(9,24,(frame.Eye-p).magnitude);
+                if (i == 0 && !frame.Preview) {
+                    strength *= Mathf.Clamp(.43f + contact.x, .26f, 1.58f);
+                    contact.z *= visibility;
+                    // Keep the mesh live even when a wake strikes a stationary bow.
+                    if (breaking) strength = Mathf.Max(.001f, strength);
+                }
+                strength *= visibility;
                 bows[i] = new Vector4(p.x,p.y,p.z,strength);
                 headings[i] = new Vector4(bow.x,bow.z,fleet[i].Pace,bow.y);
             }
+            paint.SetVector("_BowContact",contact);
             paint.SetVectorArray("_Bows",bows);
             paint.SetVectorArray("_Headings",headings);
         }

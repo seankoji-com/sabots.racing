@@ -26,10 +26,9 @@ Shader "TomTom/Sky"
             }
             half4 frag(Varying i) : SV_Target
             {
-                float3 light = skyLight(normalize(i.dir));
+                float3 light = skyLight(normalize(i.dir),1);
                 // Grain that stays put, so the smooth air does not band.
                 light *= 1+(frac(52.9829189*frac(dot(i.pos.xy,float2(.06711056,.00583715))))-.5)*float3(.016,.016,.03);
-                // No alpha: in the river's mirror that is what tells the sky from the banks and boats.
                 return half4(develop(light*_Hour.w),0);
             }
             ENDCG

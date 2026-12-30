@@ -1,6 +1,6 @@
 import { startRiver } from "./start";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { InputEvent } from "../../src/sim/race";
 
 const script = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) as InputEvent[];
@@ -20,6 +20,29 @@ test("the speaker restores sound from zero and updates Settings", async ({ page 
   await expect(page.locator("#volume")).toHaveValue("0.75");
 });
 
+// Measure the final signal, including panning, peak protection and saved volume.
+const measure = (page: Page) => page.evaluate(async () => {
+  const { stream, release } = window.__tomtom.captureAudio();
+  const ctx = new AudioContext();
+  try {
+    const split = ctx.createMediaStreamSource(stream).connect(ctx.createChannelSplitter(2));
+    const ears = [0, 1].map(i => {
+      const meter = ctx.createAnalyser();
+      meter.fftSize = 16384;
+      split.connect(meter, i);
+      return meter;
+    });
+    await new Promise(resolve => setTimeout(resolve, 900));
+    const [left, right] = ears.map(meter => {
+      const samples = new Float32Array(meter.fftSize);
+      meter.getFloatTimeDomainData(samples);
+      return samples;
+    });
+    const rms = (data: Float32Array) => Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
+    return [rms(left), rms(right), rms(left.map((v, i) => v - right[i]))];
+  } finally { release(); await ctx.close(); }
+});
+
 test("the first speaker press produces stereo water and the second silences it", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name);
   const button = page.locator("#speaker");
@@ -27,35 +50,31 @@ test("the first speaker press produces stereo water and the second silences it",
   await button.click();
   await expect(button).toHaveAccessibleName("Mute sound");
   await page.waitForFunction(() => window.__tomtom.audio().levels.ripples > 0);
-  // Measure the final signal, including panning, peak protection and saved volume.
-  const measure = () => page.evaluate(async () => {
-    const { stream, release } = window.__tomtom.captureAudio();
-    const ctx = new AudioContext();
-    try {
-      const split = ctx.createMediaStreamSource(stream).connect(ctx.createChannelSplitter(2));
-      const ears = [0, 1].map(i => {
-        const meter = ctx.createAnalyser();
-        meter.fftSize = 16384;
-        split.connect(meter, i);
-        return meter;
-      });
-      await new Promise(resolve => setTimeout(resolve, 900));
-      const [left, right] = ears.map(meter => {
-        const samples = new Float32Array(meter.fftSize);
-        meter.getFloatTimeDomainData(samples);
-        return samples;
-      });
-      const rms = (data: Float32Array) => Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
-      return [rms(left), rms(right), rms(left.map((v, i) => v - right[i]))];
-    } finally { release(); await ctx.close(); }
-  });
-  const [left, right, width] = await measure();
+  const [left, right, width] = await measure(page);
   console.log("Dock RMS", { left, right, width });
   expect(Math.min(left, right)).toBeGreaterThan(0.008);
   expect(width).toBeGreaterThan(0.001);
   await button.click();
   await expect(button).toHaveAccessibleName("Unmute sound");
-  expect(Math.max(...await measure())).toBeLessThan(0.0001);
+  expect(Math.max(...await measure(page))).toBeLessThan(0.0001);
+});
+
+test("water, gulls and mute still work when none of the sound files decode", async ({ page }, info) => {
+  const requests = new Set<string>(), errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/*.mp3", route => {
+    requests.add(route.request().url());
+    return route.fulfill({ contentType: "audio/mpeg", body: "not audio" });
+  });
+  await page.goto("/?quality=" + info.project.name);
+  await startRiver(page);
+  await expect.poll(() => requests.size).toBe(4);
+  await page.waitForFunction(() => window.__tomtom.audio().cues.some(c => c.name === "gull"));
+  const [left, right] = await measure(page);
+  expect(Math.min(left, right)).toBeGreaterThan(.008);
+  await page.keyboard.press("m");
+  expect(Math.max(...await measure(page))).toBeLessThan(.0001);
+  expect(errors).toEqual([]);
 });
 
 test("M starts sound on first use and restores a saved zero volume", async ({ page }) => {

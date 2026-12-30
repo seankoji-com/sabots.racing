@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { PerspectiveCamera, Vector3 } from "three";
+import { createListener, type SoundField } from "../src/audio/harbour";
+import { bowContact } from "../src/render/water/encounter";
+import { outing } from "./fixtures/harbour";
 import { makeBoat } from "../src/sim/boat";
 import { COUNTDOWN_PIPS, gustComing, mixRace, snapshot, type Rowers } from "../src/audio/mix";
 import type { Pass } from "../src/sim/wash";
 import { createRace, stepRace } from "../src/sim/race";
+
+const field = (): SoundField => ({
+  frame: { time: 0, heightAt: () => 0, birds: [] }, birds: [], motors: [], impactPan: undefined,
+});
 
 function rig() {
   const race = createRace();
@@ -10,9 +18,9 @@ function rig() {
   Object.assign(race.boat, makeBoat(null, race.boat.course));
   const positions = [{ pan: -1, distance: 3 }, { pan: 1, distance: 24 }, { pan: 0, distance: 6 }];
   let prev = snapshot(race);
-  function frame() {
+  function frame(scene?: SoundField) {
     race.tick++;
-    const mix = mixRace(race, prev, positions);
+    const mix = mixRace(race, prev, positions, 0, 0, null, [], 1, false, scene);
     prev = mix.next;
     return mix;
   }
@@ -57,20 +65,61 @@ describe("sailing sound", () => {
     expect(across.levels.wind).toBeGreaterThan(down.levels.wind);
     expect(up.windHz).toBeGreaterThan(down.windHz);
   });
-  it("increases bow wash, wake and slap rate with speed; keeps a quiet bed when stopped", () => {
-    function water(speed: number) {
-      const { b, frame } = rig();
+  it("runs quietly on flat water and meets more crests sailing into the waves", () => {
+    function water(speed: number, height: number) {
+      const { b, frame } = rig(), scene = field();
       b.speed = speed;
+      b.heading = 0;
+      scene.frame.heightAt = (_, z, t) => height * Math.sin((z + 1.2 * t) * 2.6);
       let slaps = 0;
-      for (let i = 0; i < 600; i++) slaps += frame().cues.filter(c => c.name === "hull-slap").length;
-      return { levels: frame().levels, slaps };
+      for (let i = 0; i < 600; i++) {
+        scene.frame.time = i / 60;
+        b.z = speed * i / 60;
+        slaps += frame(scene).cues.filter(c => c.name === "hull-slap").length;
+      }
+      return { levels: frame(scene).levels, slaps };
     }
-    const slow = water(0), fast = water(2.6);
+    const flat = water(2.6, 0), slow = water(0, .055), fast = water(2.6, .055);
+    expect(flat.slaps).toBe(0);
     expect(slow.slaps).toBeGreaterThan(0);
     expect(slow.levels.lap).toBeGreaterThan(0);
     expect(fast.slaps).toBeGreaterThan(slow.slaps * 2);
     expect(fast.levels.wash).toBeGreaterThan(slow.levels.wash);
     expect(fast.levels.wake).toBeGreaterThan(slow.levels.wake);
+    expect(flat.levels.bow).toBeGreaterThan(0);
+    expect(flat.levels.bow).not.toBeCloseTo(fast.levels.bow, 3);
+  });
+  it("hears a wave on the right rail, rejects shared heave, pauses, jumps and a replay seek", () => {
+    const { b } = rig();
+    Object.assign(b, { heading: 0, heel: 0, x: 0, speed: 2 });
+    const wave = (time: number, height: number) => ({
+      time, heightAt: (x: number) => time + (x > b.x ? height : 0), birds: [],
+    });
+    const first = bowContact(b, wave(1, 0), undefined);
+    const lift = bowContact(b, wave(1.1, 0), first.waterline);
+    expect(lift.strength).toBe(0);
+    expect(lift.load).toBe(first.load);
+    const strike = bowContact(b, wave(1.2, .08), first.waterline);
+    expect(strike.strength).toBeGreaterThan(.2);
+    expect(strike.side).toBe(1);
+    expect(strike.load).toBeGreaterThan(first.load);
+    expect(bowContact(b, wave(1, .08), first.waterline).strength).toBe(0);
+    expect(bowContact(b, wave(.8, .08), first.waterline).strength).toBe(0);
+    b.x = 8;
+    expect(bowContact(b, wave(1.2, .08), first.waterline).strength).toBe(0);
+  });
+  it("matches a single spray burst on the player's port side and ignores other hulls", () => {
+    const { b, race, frame } = rig(), scene = field();
+    b.heading = 0;
+    frame(scene);
+    scene.frame.time += .02;
+    const slap = { boat: b, strength: .72, x: 0, z: 0, out: { x: -1, z: 0 } };
+    scene.frame.slaps = [slap, { ...slap, boat: race.rivals[0], strength: 1 }];
+    const result = frame(scene);
+    expect(result.cues.filter(c => c.name === "hull-slap")).toEqual([{ tick: 2, name: "hull-slap", strength: .72, pan: -.85 }]);
+    expect(frame(scene).cues.some(c => c.name === "hull-slap")).toBe(false);
+    b.recover = 1;
+    expect(frame(scene).levels.bow).toBe(0);
   });
   it("separates luff, trim rustle and a single boom crossing through zero", () => {
     const { b, frame } = rig();
@@ -353,7 +402,71 @@ describe("sailing sound", () => {
     });
   });
 
-  it("calls a gull at most once in a nine-second window, the same way on every run", () => {
+  it("hears two real services independently of the warning horn, with the deepest note from the long hull", () => {
+    const { state, voyage } = outing(), camera = new PerspectiveCamera(), right = new Vector3(1, 0, 0);
+    const listen = createListener();
+    state.pass = null;
+    for (const vessel of voyage.vessels) Object.assign(vessel, { x: 2000, z: 1000 });
+    const manly = voyage.vessels.find(v => v.stern > 20)!;
+    const cat = voyage.vessels.find(v => v.kind === "RiverCat" && v.stern < 20)!;
+    Object.assign(manly, { x: -40, z: 30, speed: 8, heading: 0 });
+    Object.assign(cat, { x: 45, z: -3, speed: 8, heading: 180 });
+    const mix = () => mixRace(state, snapshot(state), [], 0, 0, null, [], 1, false, listen(state, camera, right, field().frame));
+    const at = mix();
+    expect(at.motors).toHaveLength(2);
+    expect(at.motors[0].pass).toBe(manly);
+    expect(at.motors[0].pan).toBeLessThan(0);
+    expect(at.motors[1].pan).toBeGreaterThan(0);
+    expect(at.motors[0].hz).toBeLessThan(at.motors[1].hz);
+    expect(at.cues.some(c => c.name.endsWith("-horn"))).toBe(false);
+    manly.speed = 0;
+    expect(mix().motors.find(v => v.pass === manly)!.level).toBeLessThan(at.levels.motor);
+    camera.position.x = 5000;
+    expect(mix().levels.motor).toBe(0);
+  });
+
+  it("follows the rescue launch across the wreck, idling while the sailors climb aboard", () => {
+    const { race, b } = rig(), camera = new PerspectiveCamera(), right = new Vector3(1, 0, 0);
+    camera.position.set(0, 3, 9);
+    race.rivals.length = 0;
+    const listen = createListener();
+    Object.assign(b, { x: 0, z: 0, speed: 0, finished: true });
+    b.wreck = { kind: "RiverCat", tick: 0, spin: 220, push: { x: 0, z: 1 } };
+    const motor = (age: number, still = false) => {
+      race.tick = age * 60;
+      const scene = listen(race, camera, right, { ...field().frame, still });
+      return mixRace(race, snapshot(race), [], 0, 0, null, [], 1, false, scene).motors[0];
+    };
+    expect(motor(.5)).toBeUndefined();
+    const coming = motor(3), idle = motor(6), leaving = motor(10);
+    expect(coming.pan).toBeGreaterThan(.3);
+    expect(idle.revs).toBe(0);
+    expect(idle.level).toBeLessThan(coming.level);
+    expect(leaving.pan).toBeLessThan(-.3);
+    expect(leaving.hz).toBeGreaterThan(idle.hz);
+    expect(leaving.pass).toBe(coming.pass);
+    expect(motor(11)).toBeUndefined();
+    expect(motor(3, true)).toBeUndefined();
+  });
+  it("turns the caller with the camera and makes no calls when there are no birds", () => {
+    const { race, b } = rig(), camera = new PerspectiveCamera(), listen = createListener();
+    const sea = field().frame;
+    const next = snapshot(race);
+    race.tick = 160;
+    b.impact = { tick: 159, strength: .96, normal: { x: -1, z: 0 } };
+    const heard = () => mixRace(race, next, race.rivals.map(() => ({ distance: 30, pan: 0 })), 0, 0, null, [], 1, false,
+      listen(race, camera, new Vector3(1, 0, 0).applyQuaternion(camera.quaternion), sea)).cues;
+    expect(heard().some(c => c.name === "gull")).toBe(false);
+    sea.birds = [{ x: 6, y: 6, z: 12 }];
+    expect(heard().find(c => c.name === "gull")?.pan).toBeGreaterThan(0);
+    expect(heard().find(c => c.name === "hull-impact")?.pan).toBeLessThan(0);
+    camera.rotation.y = Math.PI;
+    expect(heard().find(c => c.name === "gull")?.pan).toBeLessThan(0);
+    expect(heard().find(c => c.name === "hull-impact")?.pan).toBeGreaterThan(0);
+  });
+  it("calls a visible gull at most once in each interval, the same way on every run", () => {
+    const scene = field();
+    scene.birds.push({ distance: 12, pan: .2, ahead: .9 });
     function calls(step: number) {
       const race = createRace();
       const positions = race.rivals.map(() => ({ distance: 30, pan: 0 }));
@@ -361,24 +474,24 @@ describe("sailing sound", () => {
       const ticks: number[] = [];
       while (race.tick < 60 * 180) {
         race.tick += step;
-        const mix = mixRace(race, prev, positions);
+        const mix = mixRace(race, prev, positions, 0, 0, null, [], 1, false, scene);
         prev = mix.next;
-        for (const cue of mix.cues) if (cue.name === "gull") ticks.push(Math.floor(cue.tick / 540));
+        for (const cue of mix.cues) if (cue.name === "gull") ticks.push(cue.tick);
       }
       return ticks;
     }
     const windows = calls(1);
     expect(windows.length).toBeGreaterThan(3);
     expect(windows.length).toBeLessThan(14);
-    expect(new Set(windows).size).toBe(windows.length);
+    expect(new Set(windows.map(t => Math.floor(t / 900))).size).toBe(windows.length);
     // A slow screen that steps eight ticks a frame hears the same gulls.
     expect(calls(8)).toEqual(windows);
     // None once the race is over.
     const over = createRace();
     over.mode = "finished";
-    over.tick = 539;
+    over.tick = 155;
     const before = snapshot(over);
-    over.tick = 60 * 600;
-    expect(mixRace(over, before, over.rivals.map(() => ({ distance: 30, pan: 0 }))).cues.filter(c => c.name === "gull")).toEqual([]);
+    over.tick = 156;
+    expect(mixRace(over, before, over.rivals.map(() => ({ distance: 30, pan: 0 })), 0, 0, null, [], 1, false, scene).cues.filter(c => c.name === "gull")).toEqual([]);
   });
 });

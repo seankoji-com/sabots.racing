@@ -6,7 +6,7 @@ test("the sky and its reflection survive a graphics reset during a race", async 
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", entry => { if (entry.type() === "error") errors.push(entry.text()); });
   let clouds = 0;
-  page.on("request", request => { if (request.url().endsWith("/river-clouds.webp")) clouds++; });
+  page.on("request", request => { if (/\/river-clouds(-small)?\.webp$/.test(request.url())) clouds++; });
   await page.goto("/?fixedDpr&quality=" + info.project.name);
   await startRiver(page);
   await page.evaluate(() => window.__tomtom.look("club"));
@@ -17,14 +17,14 @@ test("the sky and its reflection survive a graphics reset during a race", async 
     const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
     const gl = canvas.getContext("webgl2")!;
     const reset = gl.getExtension("WEBGL_lose_context")!;
-    // The club camera stays fixed as the race goes on. Sample the sky over the club
-    // and open water below it, in the same animation frame as the game draws them.
+    // The club camera stays fixed as the race goes on. The clubhouse and
+    // slipway use a separate shadow map from the boats and the open water.
     const sample = document.createElement("canvas");
     sample.width = 96;
     sample.height = 54;
     const ctx = sample.getContext("2d")!;
-    function brightness(y: number) {
-      const { data } = ctx.getImageData(0, y, sample.width, 6);
+    function brightness(y: number, x = 0, width = sample.width, height = 6) {
+      const { data } = ctx.getImageData(x, y, width, height);
       let light = 0;
       for (let i = 0; i < data.length; i += 4) light += data[i] + data[i + 1] + data[i + 2];
       return light / (data.length * .75);
@@ -45,7 +45,7 @@ test("the sky and its reflection survive a graphics reset during a race", async 
       // The race and its picture wait while the shaders are made again.
       for (const from = game.frames(); game.frames() < from + 6;) await frame();
       ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
-      result.push({ sky: brightness(0), water: brightness(47), tick: game.state().tick });
+      result.push({ sky: brightness(0), bank: brightness(23, 43, 14, 4), water: brightness(47), tick: game.state().tick });
     }
     return result;
   });
@@ -55,6 +55,7 @@ test("the sky and its reflection survive a graphics reset during a race", async 
   expect(first.water).toBeGreaterThan(40);
   for (const frame of restored) {
     expect(Math.abs(frame.sky - first.sky)).toBeLessThan(6);
+    expect(Math.abs(frame.bank - first.bank)).toBeLessThan(6);
     expect(Math.abs(frame.water - first.water)).toBeLessThan(15);
     expect(frame.tick).toBeGreaterThan(first.tick);
   }

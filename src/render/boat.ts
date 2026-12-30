@@ -10,12 +10,12 @@ import {
   MeshPhysicalMaterial, Object3D, Quaternion, ReplaceStencilOp, Vector3,
   type BufferGeometry, type Material, type Texture, type Vector2,
 } from "three";
-import { HULL_FLIGHT, hullPose, placeThrow, WreckDebris, wreckOrigin, type Throw } from "./wreck";
+import { hullPose, placeThrow, WreckDebris, wreckOrigin, type Throw } from "./wreck";
 import { Rescue } from "./rescue";
 import type { Boat } from "../sim/boat";
 import { unit } from "../sim/math";
 import { TICK } from "../sim/race";
-import { climbing, splashdown, spunAngle, thrownDistance } from "../sim/wash";
+import { climbing, HULL_FLIGHT, splashdown, spunAngle, thrownDistance } from "../sim/wash";
 import { TOM_TOM, type FleetBoat } from "../sim/fleet";
 import { COCKPIT_STENCIL, heelFor, toWorld, yawFor, type Quality } from "./frame";
 import {
@@ -59,6 +59,8 @@ export interface BoatFrame {
   waterHeight?: number;
   /** Sample the waterline at the rudder when its submerged half is visible. */
   surfaceAt?: (x: number, z: number, time: number) => number;
+  /** Breaking water at a collision or landing, in sim metres. */
+  splash?: (x: number, z: number, since: number, force: number, push?: { x: number; z: number }) => void;
   /** Slope of the water under the hull, up toward the bow and up toward starboard, for boats near enough to see it. */
   waterSlope?: { fore: number; side: number };
   /** Distance from camera in metres, used for rival detail LOD (omitted in art-check views). */
@@ -70,6 +72,8 @@ export interface BoatFrame {
 export interface BoatView {
   group: Group;
   rig: Group;
+  /** Let the harbour prepare the rescue boat and splinters out of sight. */
+  prepareRescue(compile: (art: Group) => void): void;
   /** The boat's sailor, for checks: whether the rigged model has loaded and what it is doing. */
   sailor: Sailor;
   /** The second child in a two-up boat, sitting forward; null in a single-hander. */
@@ -482,7 +486,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const throws: { object: Object3D; plan: Throw; home: Object3D; position: Vector3; quaternion: Quaternion }[] = plans.map(({ object, plan }) => ({
     object, plan, home: object.parent!, position: object.position.clone(), quaternion: object.quaternion.clone(),
   }));
-  const splashes = Array.from({ length: throws.length + 1 }, () => ({ at: new Vector3(), since: -1 }));
+  const splashAt = new Vector3();
   let debris: WreckDebris | null = null;
   let rescue: Rescue | undefined;
   let wrecked = false;
@@ -505,7 +509,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
    * debris are placed where they are in the scene, but stay inside the boat's group, undoing its own move and
    * turn: hidden or disposed with the boat, they go with it.
    */
-  const drawWreck = (boat: Boat, age: number, time: number) => {
+  const drawWreck = (boat: Boat, age: number, { time, splash }: BoatFrame) => {
     const w = boat.wreck!;
     if (!wrecked) {
       wrecked = true;
@@ -519,8 +523,9 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     group.updateMatrixWorld();
     const toBoat = wreckInverse.copy(group.matrixWorld).invert();
     const unturn = group.getWorldQuaternion(wreckTurn).invert();
-    splashes[0].since = age - HULL_FLIGHT;
-    splashes[0].at.copy(group.position);
+    const origin = wreckOrigin(boat, age);
+    splash?.(origin.x, origin.z, age, 1, w.push);
+    splash?.(boat.x, boat.z, age - HULL_FLIGHT, .84);
     const ferry = w.kind === "RiverCat";
     if (ferry) {
       rescue ??= new Rescue();
@@ -531,14 +536,14 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       const swimmer = ferry && (thrown.object === sailor.group || thrown.object === crew?.group);
       const flight = 2 * thrown.plan.up / 9.8;
       const plan = swimmer ? { ...thrown.plan, push: 6.14 / flight, side: (i ? -1 : 1.1) / flight } : thrown.plan;
-      const splash = splashes[i + 1];
-      splash.since = placeThrow(thrown.object, plan, boat, age, time, splash.at);
+      const since = placeThrow(thrown.object, plan, boat, age, time, splashAt);
       thrown.object.visible = true;
-      if (swimmer && splash.since >= 0) {
+      if (swimmer && since >= 0) {
         rescue!.passenger(thrown.object, age, i === 1);
-        splash.at.copy(thrown.object.position).y = 0;
+        splashAt.copy(thrown.object.position);
       }
-      if (!ferry && splash.since >= 0 && (thrown.object === sailor.group || thrown.object === crew?.group))
+      splash?.(splashAt.x, -splashAt.z, since, plan.flat ? .3 : .54);
+      if (!ferry && since >= 0 && (thrown.object === sailor.group || thrown.object === crew?.group))
         perch(thrown.object, plan, boat, age, time, thrown.object === crew?.group, group, rig, hull, Math.sign(w.spin) || 1);
       thrown.object.position.applyMatrix4(toBoat);
       thrown.object.quaternion.premultiply(unturn);
@@ -554,7 +559,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     }
     debris.group.matrix.copy(toBoat);
     debris.group.matrixWorldNeedsUpdate = true;
-    debris.update(wreckOrigin(boat, age), w.push, age, time, splashes);
+    debris.update(origin, w.push, age, time);
   };
 
   // Smoothed motion that is purely visual.
@@ -588,6 +593,12 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     sailMap: sailArt,
     sail,
     noReflect,
+    prepareRescue(compile) {
+      debris ??= new WreckDebris(hullColour);
+      rescue ??= new Rescue();
+      compile(debris.group);
+      compile(rescue.group);
+    },
     style(apply) {
       styles.push(apply);
       group.traverse((child) => {
@@ -817,7 +828,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       }
 
       // A tick tells how long ago she was hit; without one (a still picture) she is drawn as the wreck ends.
-      if (boat.wreck) drawWreck(boat, frame.tick === undefined ? STILL_WRECK_SECONDS : Math.max(0, frame.tick - boat.wreck.tick) * TICK, time);
+      if (boat.wreck) drawWreck(boat, frame.tick === undefined ? STILL_WRECK_SECONDS : Math.max(0, frame.tick - boat.wreck.tick) * TICK, frame);
       else restore();
     },
     dispose() {

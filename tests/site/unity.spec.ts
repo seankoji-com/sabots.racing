@@ -145,6 +145,44 @@ const ahead = (page: Page) => page.evaluate(at => new Promise<{ open: number; of
   };
 }), AHEAD);
 
+test("the Unity sun crosses the sky while sailing and stays at the chosen hour for reduced motion", async ({ page }) => {
+  const errors = complaints(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/?time=afternoon");
+  await sailing(page);
+  expect(await unity(page)).toBe(true);
+  // Read the actual frame sent to the running player. The sun vector is
+  // five floats before the way ahead. Y is its elevation above the water.
+  const light = () => page.evaluate(at => new Promise<number[]>(done => {
+    const host = window as unknown as { tomTomUpdate: (f: Float32Array) => number }, update = host.tomTomUpdate;
+    host.tomTomUpdate = f => {
+      const version = update(f);
+      if (version) {
+        host.tomTomUpdate = update;
+        done([f[at - 4], f[28], f[at + 2]]);
+      }
+      return version;
+    };
+  }), AHEAD);
+  const start = await light();
+  expect(start[0]).toBeGreaterThan(.7);
+  expect(start.slice(1)).toEqual([0, 0]);
+  await page.locator("#sail").click();
+  await page.locator("#brief-start").click();
+  await expect.poll(() => tick(page)).toBeGreaterThan(30);
+  await page.evaluate(() => { window.__tomtom.state().tick = 90 * 60; });
+  const [height, evening] = await light();
+  expect(height).toBeLessThan(start[0] - .31);
+  expect(height).toBeGreaterThan(.2);
+  expect(evening).toBeGreaterThan(.5);
+  expect(evening).toBeLessThan(1);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(light).toEqual([start[0], 0, 1]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect.poll(async () => (await light())[0]).toBeLessThan(.4);
+  expect(errors).toEqual([]);
+});
+
 test("the player's sail is told where the way ahead is, but not at the dock", async ({ page }) => {
   await page.goto("/");
   await sailing(page);

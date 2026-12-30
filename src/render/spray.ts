@@ -4,6 +4,7 @@ import { radians, unit } from "../sim/math";
 import { passBeam, type Pass } from "../sim/wash";
 import { breadth, OFFSET } from "./craft/pontoons";
 import { SPRAY_RENDER_ORDER, windToward, type Quality } from "./frame";
+import { seeded } from "./sabot/dims";
 import type { WaterFrame, WaterView } from "./water";
 import { bowWave } from "./water/hull-wave";
 import type { Slap } from "./water/slap";
@@ -91,6 +92,23 @@ export function createSpray(
   const emitters = new WeakMap<Boat, { carry: number; recovering: boolean; time: number }>();
   const wind = new Vector3();
   let previousPlayer: Boat | undefined;
+  let surfaceTime = 0;
+
+  // A crown of spray, with mist above and broken foam spreading out below.
+  // Draw it from its age so jumping in a replay lands on the same drops.
+  const random = seeded(127);
+  const crown = Array.from({ length: quality === "high" ? 380 : 110 }, (_, i) => {
+    const angle = random() * 2 * Math.PI;
+    const mist = i % 4 === 1, foam = i % 4 === 2;
+    const speed = .64 + 3.3 * random();
+    return {
+      x: Math.cos(angle), z: Math.sin(angle), speed,
+      radius: .12 + .66 * random(), delay: .105 * random(),
+      up: (2.9 + 3.6 * random() + .88 * Math.sin(angle * 7)) * (mist ? .79 : 1),
+      size: mist ? .3 + .38 * random() : foam ? .16 + .31 * random() : .032 + .114 * random(),
+      opacity: mist ? .36 : foam ? .62 : .98, foam, mist,
+    };
+  });
 
   function emit(boat: Boat, count: number, splash: boolean, time: number) {
     if (count === 0) return;
@@ -188,6 +206,7 @@ export function createSpray(
   return {
     update(frame: WaterFrame): void {
       const { boats, dt, time } = frame;
+      surfaceTime = time;
       if (previousPlayer !== boats[0]) {
         previousPlayer = boats[0];
         droplets.length = 0;
@@ -260,6 +279,30 @@ export function createSpray(
       }
       geometry.setDrawRange(0, droplets.length);
       position.needsUpdate = particle.needsUpdate = flight.needsUpdate = true;
+    },
+    // The boats place these after update, in the space left in the same draw.
+    splash(x: number, z: number, since: number, force: number, push?: { x: number; z: number }) {
+      if (since < 0 || since >= 1.65) return;
+      const water = heightAt(x, z, surfaceTime);
+      const scale = Math.sqrt(force);
+      let n = geometry.drawRange.count;
+      for (let i = 0; i < crown.length * force && n < capacity; i++) {
+        const d = crown[i], t = since - d.delay;
+        if (t < 0) continue;
+        const up = d.up * scale;
+        const life = d.foam ? 1.52 * scale : 2 * up / 9.8;
+        if (t >= life) continue;
+        const reach = d.radius * force + d.speed * scale * t / (1 + (d.foam ? 1.36 : .62) * t);
+        const carry = 2.45 * t / (1 + .8 * t);
+        const drift = d.mist ? t * t * .28 : 0;
+        const y = d.foam ? .035 : .06 + (up - 4.9 * t) * t;
+        position.setXYZ(n, x + d.x * reach + (push?.x ?? 0) * carry + wind.x * drift, water + y,
+          -z + d.z * reach - (push?.z ?? 0) * carry + wind.z * drift);
+        particle.setXY(n, d.size * scale * (d.mist ? 1 + t : 1), d.opacity * (1 - (t / life) ** 2));
+        flight.setXYZ(n, d.speed * d.x * scale, d.foam ? 0 : up - 9.8 * t, d.speed * d.z * scale);
+        n++;
+      }
+      geometry.setDrawRange(0, n);
     },
     dispose(): void {
       scene.remove(mesh);

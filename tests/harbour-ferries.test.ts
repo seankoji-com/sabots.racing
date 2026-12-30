@@ -1,11 +1,14 @@
+import { PerspectiveCamera, Vector3 } from "three";
 import { expect, test } from "vitest";
 import { mixRace, snapshot } from "../src/audio/mix";
 import { moveFerries, wakeContact, type Vessel } from "../src/harbour/ferries";
 import { BREEZES } from "../src/harbour/weather";
+import { frameHarbourRescue } from "../src/render/camera";
 import { createFerryWash } from "../src/render/water/ferry-wake";
+import { wreckOrigin } from "../src/render/wreck";
 import { bearingTo, difference, distance, radians, unit, wrap } from "../src/sim/math";
 import { stepRace, TICK, TICK_RATE } from "../src/sim/race";
-import { inPathAhead, runDown, wreckDuration } from "../src/sim/wash";
+import { HULL_FLIGHT, inPathAhead, runDown, splashdown, wreckDuration } from "../src/sim/wash";
 import { chart, outing } from "./fixtures/harbour";
 
 // Separating axes of both hulls. Positive means that at least one edge of
@@ -135,6 +138,63 @@ test("the rescue keeps its position while a ferry is overhead and releases after
   expect(distance(at.x, at.z, boat)).toBeLessThan(10);
   expect(voyage.metres).toBe(0);
   expect(voyage.vessels.some(v => runDown(v, boat))).toBe(false);
+});
+
+test.each(["club", "fun"] as const)("the %s boat and its sailors splash down on their own ticks, even over a pause", assistance => {
+  const { state, voyage, boat } = outing(30);
+  state.assistance = assistance;
+  const ferry = voyage.vessels[1];
+  Object.assign(boat, { x: ferry.x, z: ferry.z, heading: ferry.heading, speed: 0 });
+  stepRace(state);
+  const start = boat.wreck!.tick;
+  const before = snapshot(state);
+  let previous = before;
+  const heard = [];
+  for (let frame = 0; frame < 21; frame++) {
+    for (let step = 0; step < 7; step++) stepRace(state);
+    const { cues, next } = mixRace(state, previous, []);
+    heard.push(...cues.filter(c => c.name === "hull-landing" || c.name === "swimmer-splash"));
+    expect(mixRace(state, next, []).cues).toEqual([]);
+    previous = next;
+  }
+  const delays = [HULL_FLIGHT, splashdown(false)];
+  if (assistance === "fun") delays.push(splashdown(true));
+  expect(heard.map(c => c.tick)).toEqual(delays.map(t => start + Math.ceil(t * TICK_RATE)));
+  expect(heard[0].name).toBe("hull-landing");
+  if (assistance === "fun") expect(heard[1].pan).toBe(-heard[2].pan!);
+  // Seeking past the whole sequence mustn't play the lot at once.
+  expect(mixRace(state, before, []).cues.some(c => c.name === "swimmer-splash" || c.name === "hull-landing")).toBe(false);
+});
+
+test.each([-1, 1])("the Manly ferry passes between the rescue and the far bank on side %i", side => {
+  const { state, boat, voyage } = outing(30);
+  const ferry = voyage.vessels.find(v => v.service === "F1")!;
+  state.tick = 75 * TICK_RATE;
+  ferry.move(state.tick * TICK);
+  const forward = unit(ferry.heading);
+  const nx = side * forward.z, nz = -side * forward.x;
+  // A direct strike at the bow where the hull is still narrow.
+  boat.x = ferry.x + forward.x * ferry.stern + nx * .4;
+  boat.z = ferry.z + forward.z * ferry.stern + nz * .4;
+  moveFerries(state, [ferry], 75, TICK);
+  expect(boat.wreck?.ferrySweep).toBeGreaterThan(0);
+  const camera = new PerspectiveCamera(58, side === -1 ? 16 / 9 : .6, .01, 2000);
+  for (let i = 0; i < 10 * TICK_RATE; i++) {
+    stepRace(state);
+    if (i % 10) continue;
+    const age = (state.tick - boat.wreck!.tick) * TICK;
+    const sideOfFerry = (x: number, z: number) => nx * (x - ferry.x) + nz * (z - ferry.z);
+    if (age > 2) expect(sideOfFerry(boat.x, boat.z)).toBeGreaterThan(ferry.beam);
+    for (const still of [false, true]) {
+      frameHarbourRescue(camera, voyage, boat, age, still);
+      expect(sideOfFerry(camera.position.x, -camera.position.z)).toBeGreaterThan(ferry.beam + 1);
+      camera.updateMatrixWorld();
+      const at = wreckOrigin(boat, age);
+      const reach = age < 1.8 ? 0 : 6.14;
+      const target = new Vector3(at.x + nx * reach, .65, -at.z - nz * reach).project(camera);
+      expect(Math.max(Math.abs(target.x), Math.abs(target.y))).toBeLessThan(.92);
+    }
+  }
 });
 
 test("a ferry warns in time to turn and cross her lane, including on reciprocal courses", () => {

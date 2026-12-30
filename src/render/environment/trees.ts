@@ -162,7 +162,11 @@ export function groveMaterial(atlas: Texture, soft: boolean, narrow: boolean, wi
     shader.vertexShader = "uniform vec4 cells[4];\n" + shader.vertexShader.replace(
       "#include <uv_vertex>", `#include <uv_vertex>
       vec4 cell = cells[int(length(instanceMatrix[2].xyz) - 1.5)];
-      vMapUv = cell.xy + (.006 + .988 * (position.xy + vec2(.5, .01))) * cell.zw;`);
+      // Mirror whole portraits, never individual vertices. Break up
+      // runs of the same leaning gum while keeping its trunk anchored.
+      vec2 leaf = position.xy;
+      if (fract(dot(instanceMatrix[3].xz, vec2(.813,.319))) < .5) leaf.x = -leaf.x;
+      vMapUv = cell.xy + (.006 + .988 * (leaf + vec2(.5, .01))) * cell.zw;`);
     // On Low the diffuse material has no crown shader. Turn the same
     // single card in the vertex stage so its silhouette survives a
     // district change or a close pass, without another layer of leaves.

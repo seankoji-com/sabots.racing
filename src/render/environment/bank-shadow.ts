@@ -1,5 +1,6 @@
-// Houses, trees and jetties don't move. Look down the sunlight once as the
-// scenery arrives, separately from the little shadow map following the fleet.
+// The fleet's shadow map follows the boat. Keep a separate depth map for
+// the banks and refresh it only when a change in the sun is large enough
+// to move an average tree's shadow by about a metre.
 import {
   DepthTexture, DoubleSide, LessEqualCompare, LinearFilter, Matrix4, Mesh, MeshDepthMaterial, MeshLambertMaterial,
   OrthographicCamera, RedFormat, Scene, UnsignedIntType, WebGLRenderTarget,
@@ -59,52 +60,67 @@ function receive(material: MeshLambertMaterial, map: DepthTexture, matrix: Matri
 /** The parts have not been attached to the racing scene yet. */
 export function shadeBanks(renderer: WebGLRenderer, sun: Vector3, casters: Object3D[], ground: Object3D[]) {
   const lens = new OrthographicCamera(-REACH, REACH, REACH, -REACH, 1, 1300);
-  lens.position.copy(sun).multiplyScalar(650);
-  lens.lookAt(0, 0, 0);
-  lens.updateMatrixWorld();
-  const matrix = new Matrix4().multiplyMatrices(lens.projectionMatrix, lens.matrixWorldInverse);
+  const matrix = new Matrix4();
+  const last = sun.clone().set(0, 0, 0);
   const depth = new DepthTexture(SIZE, SIZE, UnsignedIntType);
   depth.magFilter = depth.minFilter = LinearFilter;
   depth.compareFunction = LessEqualCompare;
   const target = new WebGLRenderTarget(SIZE, SIZE, { depthTexture: depth, format: RedFormat });
   const stage = new Scene();
-  stage.add(...casters);
+  // A second view onto the actual meshes. Never reparent them, copy the
+  // tree instances, or disturb their order in the sailing scene.
+  stage.children.push(...casters);
   const plain = new MeshDepthMaterial({ side: DoubleSide, colorWrite: false });
   const crowns = new Map<Texture, MeshDepthMaterial>();
   const saved = new Map<Mesh, Material>();
   const skip: Mesh[] = [];
-  stage.traverseVisible(node => {
-    if (!(node instanceof Mesh)) return;
-    // The full tree already casts. Skip its loose sprays and the
-    // transparent patch that paints the jetty's shadow on the river.
-    if (node.geometry.hasAttribute("corner") || node.name === "jetty-shade") {
-      node.visible = false;
-      skip.push(node);
-      return;
+  // Restoring WebGL discards the depth map even when the sun is stationary.
+  // Repaint on the next visible bank update, after the renderer is ready.
+  function invalidate() { last.set(0, 0, 0); }
+  function draw() {
+    if (sun.distanceToSquared(last) < .004 || renderer.getContext().isContextLost()) return;
+    lens.position.copy(sun).multiplyScalar(650);
+    lens.lookAt(0, 0, 0);
+    lens.updateMatrixWorld();
+    const before = renderer.getRenderTarget(), pending = renderer.shadowMap.needsUpdate;
+    try {
+      stage.traverseVisible(node => {
+        if (!(node instanceof Mesh)) return;
+        // Loose sprays and transparent patches have a solid parent.
+        if (node.geometry.hasAttribute("corner") || node.name === "jetty-shade") {
+          node.visible = false;
+          skip.push(node);
+          return;
+        }
+        saved.set(node, node.material);
+        const atlas = (node.geometry.hasAttribute("bush") || node.name === "ground-tufts") && node.material.map;
+        if (atlas && !crowns.has(atlas)) crowns.set(atlas, leaves(atlas));
+        node.material = atlas ? crowns.get(atlas)! : plain;
+      });
+      renderer.shadowMap.needsUpdate = false;
+      renderer.setRenderTarget(target);
+      renderer.clear();
+      renderer.render(stage, lens);
+      matrix.multiplyMatrices(lens.projectionMatrix, lens.matrixWorldInverse);
+      last.copy(sun);
+    } finally {
+      renderer.setRenderTarget(before);
+      renderer.shadowMap.needsUpdate = pending;
+      saved.forEach((material, mesh) => { mesh.material = material; });
+      saved.clear();
+      skip.forEach(mesh => { mesh.visible = true; });
+      skip.length = 0;
     }
-    saved.set(node, node.material);
-    const atlas = (node.geometry.hasAttribute("bush") || node.name === "ground-tufts") && node.material.map;
-    if (atlas && !crowns.has(atlas)) crowns.set(atlas, leaves(atlas));
-    node.material = atlas ? crowns.get(atlas)! : plain;
-  });
-  const before = renderer.getRenderTarget(), pending = renderer.shadowMap.needsUpdate;
-  try {
-    renderer.shadowMap.needsUpdate = false;
-    renderer.setRenderTarget(target);
-    renderer.clear();
-    renderer.render(stage, lens);
-  } catch (e) {
+  }
+  function dispose() {
+    renderer.domElement.removeEventListener("webglcontextrestored", invalidate);
+    stage.children.length = 0;
     target.dispose();
-    throw e;
-  } finally {
-    renderer.setRenderTarget(before);
-    renderer.shadowMap.needsUpdate = pending;
-    saved.forEach((material, mesh) => { mesh.material = material; });
-    skip.forEach(mesh => { mesh.visible = true; });
     plain.dispose();
     crowns.forEach(material => material.dispose());
-    stage.clear();
   }
+  renderer.domElement.addEventListener("webglcontextrestored", invalidate);
+  try { draw(); } catch (e) { dispose(); throw e; }
   const seen = new Set<MeshLambertMaterial>();
   for (const part of [...casters, ...ground]) part.traverse(node => {
     if (!(node instanceof Mesh) || !(node.material instanceof MeshLambertMaterial) || seen.has(node.material)) return;
@@ -113,5 +129,6 @@ export function shadeBanks(renderer: WebGLRenderer, sun: Vector3, casters: Objec
   });
   // The terrain owns the map for as long as this set of banks is in the scene.
   const terrain = [...seen].find(material => material.name === "ground");
-  terrain?.addEventListener("dispose", () => target.dispose());
+  terrain?.addEventListener("dispose", dispose);
+  return draw;
 }

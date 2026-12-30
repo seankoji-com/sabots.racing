@@ -6,6 +6,56 @@ import { MeshBuilder } from "../environment/build";
 const chalk = 0xf6f1dd, timber = 0x645043, shade = 0x303c40, glass = 0x355469;
 const p = (x: number, y: number, z: number) => new Vector3(x, y, z);
 
+/** Front gable for terraces and the paired bays of the old workshops.
+ * White bargeboards and weatherboards keep their own paint. */
+export function gableRoof() {
+  const b = new MeshBuilder();
+  for (const s of [-1, 1]) {
+    b.tint = 1;
+    b.quad(p(s * .5, 0, .5), p(0, 1, .5), p(0, 1, -.5), p(s * .5, 0, -.5), 0xffffff, p(s, 1, 0));
+    b.tint = 0;
+    b.tri(p(-.5, 0, s * .5), p(.5, 0, s * .5), p(0, 1, s * .5), 0xeadfcb, p(0, 0, s));
+  }
+  return b.build();
+}
+
+/** A skillion shed with a glazed transom, corrugated folding doors
+ * and timber skids. Its front and footing fit the same slot as a gable. */
+export function slipway(fine: boolean) {
+  const b = new MeshBuilder();
+  const box = (x: number, y: number, z: number, w: number, h: number, d: number, colour: number) =>
+    b.box(p(x, y, z), p(w, h, d), 0, colour);
+  box(0, -.67, .25, 6.2, 1.63, 7.9, 0x776451);
+  box(0, 1.79, 0, 5.7, 3.33, 6.75, 0xd0c0a5);
+  b.tint = 1;
+  box(0, 1.56, 3.42, 5.4, 2.87, .16, 0xffffff);
+  b.tint = 0;
+  box(0, 3.19, 3.4, 5.3, .41, .16, glass);
+  const rear = p(-3.15, 3.32, -3.73), lip = p(-3.15, 4.05, 4.02);
+  b.quad(rear, lip, p(3.15, 4.05, 4.02), p(3.15, 3.32, -3.73), 0x91a09d);
+  box(0, 3.65, 3.22, 5.69, .63, .3, 0x64594b);
+  box(0, 4.03, 4.04, 6.4, .24, .18, chalk);
+  for (const s of [-1, 1]) {
+    const x = s * 2.85;
+    b.tri(p(x, 3.44, -2.36), p(x, 3.44, 3.37), p(x, 4, 3.37), 0xa99273);
+    box(x, 2, 3.97, .19, 3.78, .2, chalk);
+    box(s * 1.66, .19, 4.12, .16, .21, 1.65, timber);
+    if (fine) {
+      box(s * 2.87, 2.43, .27, .09, 1.2, 4.63, glass);
+      box(s * 2.89, 1.83, .27, .2, .13, 4.86, chalk);
+      b.bar(p(x, 2.9, 4), p(x * .74, 4, 4), .11, chalk);
+    }
+  }
+  if (fine) {
+    for (let j = -8; j <= 8; j++) {
+      const x = j * .31;
+      b.quad(p(x, .2, 3.51), p(x + .061, .2, 3.51), p(x + .061, 2.98, 3.51), p(x, 2.98, 3.51), shade);
+    }
+    for (const x of [-1.58, 0, 1.58]) box(x, 3.19, 3.5, .13, .47, .11, chalk);
+  }
+  return b.build();
+}
+
 /** A piled timber boatshed, with a gabled tin roof, skids and a pair of
  * sliding doors. The dark recess behind them shows a dinghy on its cradle. */
 export function boatshed(fine: boolean) {
@@ -19,13 +69,17 @@ export function boatshed(fine: boolean) {
   b.tint = 0;
   box(0, 1.69, 3.61, 4.96, 2.91, .1, 0x1f292d);
   for (const s of [-1, 1]) {
+    b.tint = 1;
     b.tri(p(-3, 3.65, s * 3.57), p(3, 3.65, s * 3.57), p(0, 5.03, s * 3.57), chalk);
     const eave = p(s * 3.44, 3.54, 4.05), ridge = p(0, 5.09, 4.05);
     b.quad(eave, ridge, p(0, 5.09, -4), p(eave.x, 3.54, -4), 0x73858a);
+    b.tint = 0;
     b.bar(eave, ridge, .17, chalk);
     box(3.36 * s, 3.44, 0, .17, .19, 8.1, chalk);
     box(2.87 * s, 1.93, 3.65, .2, 3.57, .21, chalk);
-    box(1.86 * s, 1.69, 3.71, 1.45, 2.9, .1, 0xe9e6d6);
+    b.tint = 1;
+    box(1.86 * s, 1.69, 3.71, 1.45, 2.9, .1, 0xf3ecde);
+    b.tint = 0;
     box(s * .82, .33, 4.3, .19, .2, 1.55, timber);
     if (!fine) continue;
     b.bar(p(1.22 * s, .34, 3.79), p(2.45 * s, 3.07, 3.79), .105, 0xaeaa96);

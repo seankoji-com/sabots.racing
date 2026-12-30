@@ -1,6 +1,16 @@
-import { RepeatWrapping, TextureLoader, Vector3, type Texture } from "three";
+import { RepeatWrapping, TextureLoader, Vector3, type CubeTexture, type Scene, type Texture } from "three";
 import type { Sky } from "three/examples/jsm/objects/Sky.js";
 import type { TimeOfDay } from "./sun";
+
+/** A single cloud projection shared with the water, visor and lens. */
+export interface SkyLight {
+  map: CubeTexture;
+  size: number;
+  channels: Vector3;
+  sun: Vector3;
+  still: boolean;
+}
+export const skyLight = (scene: Scene): SkyLight | undefined => scene.userData.skyLight;
 
 // The cloud volume is integrated offline in tools/environment/clouds.mjs. Its three light
 // channels share a silhouette. Altitude runs from the horizon at row zero to the zenith.
@@ -8,17 +18,25 @@ export function riverSky(sky: Sky, time: TimeOfDay) {
   const channels = new Vector3(Number(time === "morning"), Number(time === "afternoon"), Number(time === "evening"));
   const clouds = { value: null as Texture | null };
   const loaded = { value: false };
-  Object.assign(sky.material.uniforms, { channels: { value: channels }, clouds, loaded, indirect: { value: true } });
+  Object.assign(sky.material.uniforms, {
+    channels: { value: channels }, clouds, loaded, indirect: { value: true }, cloudMask: { value: false }, sunburst: { value: false },
+  });
   sky.material.fragmentShader = /* glsl */ `
     varying vec3 vWorldPosition;
     varying vec3 vSunDirection;
     uniform vec3 channels;
-    uniform bool indirect;
+    uniform bool indirect, cloudMask, sunburst;
     uniform bool loaded;
     uniform sampler2D clouds;
     void main() {
       vec3 ray = normalize(vWorldPosition - cameraPosition);
-      float height = max(0.0, ray.y);
+      float height = clamp(ray.y, 0., 1.);
+      vec2 uv = vec2(atan(ray.x, -ray.z) / 6.2831853 + .5, asin(height) / 1.5707963);
+      vec4 cloud = loaded ? textureLod(clouds, uv, 0.) : vec4(0.);
+      cloud.a *= cloud.a * smoothstep(.04, .23, height);
+      // Cache only the three lighting channels and coverage. No sun is
+      // baked into the water, so it can never reflect yesterday's disk.
+      if (cloudMask) { gl_FragColor = cloud; return; }
       float toward = clamp(dot(ray, vSunDirection), 0.0, 1.0);
       float west = channels.b;
       float scatter = pow(toward, 5.0);
@@ -40,25 +58,32 @@ export function riverSky(sky: Sky, time: TimeOfDay) {
         gl_FragColor = vec4(mix(bounce, overhead, smoothstep(-.16, .21, ray.y)), 1.);
         return;
       }
-      vec2 uv = vec2(atan(ray.x, -ray.z) / 6.2831853 + .5, asin(height) / 1.5707963);
-      vec4 cloud = loaded ? textureLod(clouds, uv, 0.) : vec4(0.);
-      cloud.a *= cloud.a;
       float sun = dot(cloud.rgb, channels);
       vec3 base = mix(vec3(.25, .32, .45), vec3(.14, .121, .192), west);
       vec3 direct = mix(vec3(3.51, 3.44, 3.3), vec3(2.65, 1.1, .45), west);
       vec3 light = base + direct * sun * sun + gold * (.42 * sun + glow * (1.5 + 3.0 * sun));
       // Light from the sun leaks around the thin edges of backlit clouds.
       light += gold * (1. - cloud.a) * scatter * 1.35;
-      vec3 colour = mix(air, light, cloud.a * smoothstep(.04, .23, height));
-      colour += gold * (85. * disc + 7. * pow(toward, 620.)) * (1. - .96 * cloud.a);
+      vec3 colour = mix(air, light, cloud.a);
+      colour += gold * glow * cloud.a * (1. - cloud.a) * 5.;
+      colour += gold * (85. * disc + 7. * pow(toward, 620.)) * (1. - .998 * cloud.a);
+      // With no HDR film pass, the sky itself can still carry a soft
+      // aperture star. Clouds and all opaque silhouettes mask it.
+      if (sunburst && toward > .975) {
+        vec2 q = abs((mat3(viewMatrix) * (ray - vSunDirection)).xy);
+        float rayEdge = min(q.y, abs(.866025 * q.x - .5 * q.y));
+        colour += gold * 1.6 * (1. - cloud.a) * (1. - smoothstep(.04, .22, length(q))) / (1. + 620. * rayEdge);
+      }
       // The frame stores only five bits of blue mantissa. Dither in the sky
       // itself so the grain stays put on the dome when the boat turns.
       float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
       colour *= 1. + noise * vec3(.016, .016, .03);
       gl_FragColor = vec4(colour, 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }
   `;
-  // Water keeps the very same cubemap. Fill it in once more when the optional texture is
+  // Water keeps the same cubemap. Fill it when the optional texture is
   // decoded, without making the helm or the start screen wait for it.
   return (draw: () => void) => {
     new TextureLoader().load("environment/river-clouds.webp", map => {

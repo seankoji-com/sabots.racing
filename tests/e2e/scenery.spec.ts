@@ -26,33 +26,46 @@ async function open(page: Page, query: string, timeout = 30_000) {
   await page.waitForTimeout(700);
 }
 
-test("a missing cloud image leaves a playable, clear sky", async ({ page }, info) => {
-  const errors = watchErrors(page);
-  let requested = false;
-  await page.route("**/environment/river-clouds.webp", route => {
-    requested = true;
-    // A successful request with corrupt image bytes also exercises decode failure.
-    return route.fulfill({ contentType: "image/webp", body: "broken" });
+for (const [sheet, title] of [
+  ["clouds", "a missing cloud image leaves a playable, clear sky"],
+  ["frontages", "the river stays playable if the building texture fails to decode"],
+] as const) {
+  test(title, async ({ page }, info) => {
+    const errors = watchErrors(page);
+    const requests: string[] = [];
+    const low = info.project.name.includes("low");
+    await page.route(`**/environment/river-${sheet}*.webp`, route => {
+      requests.push(new URL(route.request().url()).pathname);
+      // A successful request with corrupt bytes exercises decode failure.
+      return route.fulfill({ contentType: "image/webp", body: "broken" });
+    });
+    await open(page, "quality=" + (low ? "low" : "high"), 60_000);
+    expect(requests).toEqual([`/environment/river-${sheet}${low ? "-small" : ""}.webp`]);
+    const frame = await page.evaluate(() => window.__tomtom.frames());
+    await page.waitForFunction(f => window.__tomtom.frames() > f + 5, frame);
+    expect(await page.evaluate(() => window.__tomtom.renderInfo().calls)).toBeGreaterThan(1);
+    expect(errors).toEqual([]);
   });
-  await open(page, "quality=" + info.project.name);
-  expect(requested).toBe(true);
-  const frame = await page.evaluate(() => window.__tomtom.frames());
-  await page.waitForFunction(f => window.__tomtom.frames() > f + 5, frame);
-  expect(await page.evaluate(() => window.__tomtom.renderInfo().calls)).toBeGreaterThan(1);
-  expect(errors).toEqual([]);
-});
+}
 
 test("river scenery from the chase and scenery cameras", async ({ page }, testInfo) => {
   const errors = watchErrors(page);
-  let cloudRequests = 0;
+  const sheets: string[] = [];
   page.on("request", request => {
-    if (request.url().endsWith("/environment/river-clouds.webp")) cloudRequests++;
+    if (/\/environment\/river-(clouds|frontages)(-small)?\.webp$/.test(request.url())) sheets.push(request.url());
   });
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
   const prefix = shots + "scenery-" + quality + "-";
 
   await open(page, `quality=${quality}`);
-  expect(cloudRequests).toBe(1);
+  expect(sheets).toHaveLength(2);
+  const dimensions = await page.evaluate(urls => Promise.all(urls.map(async url => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  })), sheets.sort());
+  expect(dimensions).toEqual(quality === "low" ? [[2048, 512], [1024, 1024]] : [[4096, 1024], [2048, 2048]]);
   await page.screenshot({ path: prefix + "start.png" });
   const info = await page.evaluate(() => ({ environment: window.__tomtom.environment(), render: window.__tomtom.renderInfo() }));
   console.log(JSON.stringify({ quality, ...info }));

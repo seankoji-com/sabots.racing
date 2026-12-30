@@ -61,7 +61,7 @@ function detailTexture() {
 export function shadeTexture(data: EnvironmentData, lighting: Lighting) {
   const pixels = new Uint8Array(SHADE * SHADE * 4);
   const cell = (2 * SHADE_REACH) / SHADE;
-  const sun = lighting.direction;
+  const sun = lighting.direction.clone();
   // The sun on the ground plan: toward it (east, north), and how far up a metre along the ground climbs.
   const flat = Math.hypot(sun.x, sun.z);
   const sx = sun.x / flat, sn = -sun.z / flat, rise = sun.y / flat;
@@ -181,7 +181,10 @@ export function shadeTexture(data: EnvironmentData, lighting: Lighting) {
   for (let d = -2.5; d < 10.3; d += .35) {
     press(club.x + stairF * front.x - deckSide * d * along.x, club.z + stairF * front.y - deckSide * d * along.y, 1.34);
   }
-  return { broad, contact, press, dispose() { broad.dispose(); contact.dispose(); } };
+  // Soften the distant directional imprint as the sun moves away from
+  // its baked angle. Ground contact and the live near shadows remain.
+  const sunlight = { get value() { return Math.max(0, 1 - 3 * sun.distanceToSquared(lighting.direction)); } };
+  return { broad, contact, press, sunlight, dispose() { broad.dispose(); contact.dispose(); } };
 }
 export type GroundShade = ReturnType<typeof shadeTexture>;
 
@@ -227,6 +230,7 @@ const LIBRARY = /* glsl */ `
 
 const LAND = /* glsl */ `
   uniform sampler2D shadeMap;
+  uniform float bakedSun;
   uniform sampler2D contactMap;
   // Red: the shade where trees, houses and walls meet the ground. Green: fallen leaves.
   vec4 shadeAt(vec3 w) {
@@ -234,6 +238,7 @@ const LAND = /* glsl */ `
     vec4 shade = texture2D(shadeMap, at / ${(2 * SHADE_REACH).toFixed(1)} + .5);
     float contact = texture2D(contactMap, at / ${(2 * CLOSE_REACH).toFixed(1)} + .5).r;
     shade.r += (1. - shade.r) * .87 * contact;
+    shade.b *= bakedSun;
     return shade;
   }
   // December on the north shore: lawns drying off, litter under the trees, sandy tracks, rock where it is steep.
@@ -377,6 +382,7 @@ export function surfaceMaterial<T extends MeshLambertMaterial>(material: T, kind
     shader.uniforms.groundOrigin = groundOrigin;
     if (land && shade) {
       shader.uniforms.shadeMap = { value: shade.broad };
+      shader.uniforms.bakedSun = shade.sunlight;
       shader.uniforms.contactMap = { value: shade.contact };
     }
     shader.vertexShader = "uniform vec3 groundOrigin;\nvarying vec3 vWorld;\nvarying float vFlat;\n" + (kind === "shore" ? "attribute vec4 surf;\nvarying vec4 vSurf;\n" : "") +
@@ -396,7 +402,7 @@ export function surfaceMaterial<T extends MeshLambertMaterial>(material: T, kind
       shader.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n" + PAINT[kind]);
     if (kind === "masonry") {
       shader.vertexShader = "varying float vAlong;\n" + shader.vertexShader.replace("#include <begin_vertex>",
-        "#include <begin_vertex>\nvAlong = position.x * length(instanceMatrix[0].xyz) + position.z * length(instanceMatrix[2].xyz);");
+        "#include <begin_vertex>\nvAlong = transformed.x * length(instanceMatrix[0].xyz) + transformed.z * length(instanceMatrix[2].xyz);");
       shader.fragmentShader = "varying float vAlong;\n" + shader.fragmentShader;
     }
     // The sun's shadow stops the direct light only: what it falls on still takes the blue of the sky.

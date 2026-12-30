@@ -3,7 +3,7 @@ import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { passBeam, type Pass } from "../sim/wash";
 import { OFFSET } from "./craft/pontoons";
 import {
-  ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter, RGBAFormat,
+  ClampToEdgeWrapping, Color, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter, RGBAFormat,
   LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, ReplaceStencilOp, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Vector2, Group, type Camera,
   type ColorRepresentation, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from "three";
@@ -24,6 +24,8 @@ import { createWakeMask } from "./water/wake";
 import { ridgeScale, washLift } from "./water/wash";
 import { createFerryWash } from "./water/ferry-wake";
 import type { Voyage } from "../harbour/voyage";
+import { skyLight } from "./environment/sky";
+import type { Lighting } from "./environment/sun";
 
 /** An oar or a fish breaking the surface, in sim metres. Spray is drops per second. */
 export interface SurfaceImpact {
@@ -63,6 +65,7 @@ export interface WaterFrame {
 export type { ShoreMask } from "./water/shore";
 
 export interface WaterLook {
+  light?: Lighting;
   reflections?: boolean;
   /** Colour the water fades to in the distance. */
   horizon?: ColorRepresentation;
@@ -100,6 +103,7 @@ const WAVE_HOLD = 8;
 
 export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}): WaterView {
   const geometry = createWaterGrid(quality);
+  let waveScale = 1;
   const chop = createChop(quality);
   // How many times its width the sampler follows a pixel along the water.
   // Even on the tablet, keep some detail across the short axis of a grazing pixel.
@@ -110,8 +114,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const ferryWash = createFerryWash(quality);
   const gusts = createGustMap();
   const lees = createLeeMap();
-  // The sky as drawn behind everything, clouds and all (../world.ts).
-  const sky = scene.background instanceof CubeTexture ? scene.background : null;
+  const sky = skyLight(scene);
+  let skyClock = look.light?.clock;
   const sun = scene.children.find((object) => object instanceof DirectionalLight);
   const sunDirection = new Vector3(-0.68, 0.62, -0.39).normalize();
   const defines: Record<string, number | string> = {
@@ -135,6 +139,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     ...UniformsUtils.clone(UniformsLib.lights),
     ...UniformsUtils.clone(UniformsLib.fog),
     time: { value: 0 },
+    gridTurn: { value: 1 },
     drift: { value: 0 },
     sunDirection: { value: sunDirection },
     waves: { value: chop.vectors },
@@ -142,8 +147,10 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     downwind: { value: chop.wind },
     windStrength: { value: 1 },
     sunLight: { value: new Color(0xfff0dc).multiplyScalar(3) },
-    skyMap: { value: sky },
-    skySize: { value: quality === "high" ? 1024 : 256 },
+    skyMap: { value: sky?.map ?? null },
+    skySize: { value: sky?.size ?? 256 },
+    dayChannels: { value: sky?.channels ?? new Vector3(0, 1, 0) },
+    sparkle: { value: 1 },
     horizon: { value: new Color(look.horizon ?? RIVER_HORIZON) },
     subsurface: { value: new Color(look.body ?? 0x2f4a48) },
     shoreMap: { value: shore },
@@ -330,6 +337,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     mesh.renderOrder = 1;
     mesh.receiveShadow = quality === "high";
     mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
+    mesh.onBeforeRender = (_renderer, _scene, camera) => {
+      uniforms.gridTurn.value = geometry.select(camera, waveScale);
+    };
     scene.add(mesh);
   }
   show(true);
@@ -354,6 +364,12 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       const passed = time - lastTime;
       if (passed > 0 && passed < 1) uniforms.drift.value += passed * uniforms.windStrength.value;
       lastTime = time;
+      uniforms.sparkle.value = sky?.still ? .28 : 1;
+      if (look.light && skyClock !== look.light.clock) {
+        skyClock = look.light.clock;
+        uniforms.subsurface.value.setHex(look.light.waterBody);
+        uniforms.horizon.value.setHex(look.light.waterHorizon);
+      }
       if (sun) {
         sunDirection.copy(sun.position).sub(sun.target.position).normalize();
         uniforms.sunLight.value.copy(sun.color).multiplyScalar(sun.intensity);
@@ -364,7 +380,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       const shift = difference(wind.from, waveFrom);
       if (sea) waveFrom = sea.prevailing;
       else if (!(Math.abs(shift) <= WAVE_HOLD)) waveFrom = Number.isNaN(shift) ? wind.from : wrap(wind.from - Math.sign(shift) * WAVE_HOLD);
-      chop.setWind(waveFrom, wind.speed, (frame.waveScale ?? 1) * (sea?.chop ?? 1));
+      waveScale = (frame.waveScale ?? 1) * (sea?.chop ?? 1);
+      chop.setWind(waveFrom, wind.speed, waveScale);
       chop.setSea(sea, time);
       uniforms.exposure.value = sea ? Math.min(1, sea.swell + .48 * sea.fetch / 2400) : 0;
       chop.centre.copy(camera.position);
@@ -412,10 +429,17 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     },
     setShore(mask = { data: new Uint8Array(OPEN_WATER), width: 1, height: 1,
       west: 0, south: 0, cell: 1, distanceRange: 48 }) {
-      shore.dispose();
-      // The mask's border is blended to open water so its edges leave no seam (./water/shore.ts).
-      shore = shoreTexture(featherShoreMask(mask), mask.width, mask.height);
-      uniforms.shoreMap.value = shore;
+      // Reuse the GPU storage and upload buffer when just the sunlight
+      // or the neighbourhood changes. Blend the rim to open water.
+      const image = shore.image;
+      if (image.width === mask.width && image.height === mask.height && image.data?.length === mask.data.length) {
+        featherShoreMask(mask, undefined, image.data as Uint8Array<ArrayBuffer>);
+        shore.needsUpdate = true;
+      } else {
+        shore.dispose();
+        shore = shoreTexture(featherShoreMask(mask), mask.width, mask.height);
+        uniforms.shoreMap.value = shore;
+      }
       uniforms.shoreRect.value.set(mask.west, mask.south, 1 / (mask.width * mask.cell), 1 / (mask.height * mask.cell));
       uniforms.shoreRange.value = mask.distanceRange;
     },

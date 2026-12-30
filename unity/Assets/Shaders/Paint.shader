@@ -9,6 +9,7 @@ Shader "TomTom/Paint"
         _Hull ("Gelcoat", Float) = 0
         _Terrain ("Sandstone", Float) = 0
         _Distant ("Hillside", Float) = 0
+        _Windows ("Waterfront glazing", Float) = 0
         _Opacity ("Opacity", Float) = 1
         [HideInInspector] _Swim ("Swimming", Vector) = (0,0,0,0)
         [HideInInspector] _WriteDepth ("Depth", Int) = 1
@@ -31,7 +32,7 @@ Shader "TomTom/Paint"
             #include "Lighting.cginc"
             sampler2D _MainTex, _GroundShade;
             float4 _Swim;
-            half _Gloss, _Hull, _Terrain, _Distant, _Opacity;
+            half _Gloss, _Hull, _Terrain, _Distant, _Opacity, _Windows;
             half4 _Tint, _Cockpit;
             struct Input
             {
@@ -80,13 +81,26 @@ Shader "TomTom/Paint"
                 else albedo *= _Tint.rgb;
                 if (_Terrain > .5)
                 {
-                    albedo *= tex2D(_GroundShade,i.p.xz/1280+.5).r;
+                    albedo *= dot(tex2D(_GroundShade,i.p.xz/1280+.5).rgb,_Hour.xyz);
                     float2 ground = i.p.xz + i.p.y*.72;
                     float grain = tex2D(_Grain,ground*.012).b;
                     float clumps = tex2D(_Grain,ground*.0011).b;
                     albedo *= (.56 + .42*grain + .24*clumps) * lerp(float3(.54,.64,.69),1,smoothstep(.1,1.3,i.p.y));
                 }
                 float3 rgb = direct(albedo,n,view,_Gloss);
+                if (_Windows > .5)
+                {
+                    // Catch the sun on dark glass, and bring up individual
+                    // rooms through dusk without lighting the roof or trim.
+                    float2 cell = frac(i.uv*8);
+                    float2 room = floor(i.uv*float2(24,16));
+                    float lit = frac(dot(room,float2(.618,.327)) + floor(i.p.y*.025)*.18);
+                    float pane = 1-smoothstep(.18,.36,max(albedo.r,max(albedo.g,albedo.b)));
+                    float incidence = saturate(dot(reflect(-view,n),_Sun.xyz));
+                    float reveal = 1-smoothstep(.28,.44,abs(frac(cell.y*2)-.5));
+                    rgb += float3(1,.66,.32)*pane*(.48*pow(incidence,120)
+                        + .38*_Hour.z*reveal*smoothstep(.68,.81,lit));
+                }
                 if (_Hull > .5) rgb *= lerp(1,float3(.67,.74,.82),fleetShade(i.p));
                 rgb *= lerp(1,.9,_Distant);
                 return half4(mist(rgb, ray), _Opacity);

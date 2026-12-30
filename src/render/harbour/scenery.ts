@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group, MeshLambertMaterial,
+  Color, CylinderGeometry, Float32BufferAttribute, Group, MeshLambertMaterial,
   Mesh, PlaneGeometry, ShapeUtils, Vector2, Vector3,
 } from "three";
 import { pierWidth, QUAY } from "../../harbour/berths";
@@ -9,74 +9,99 @@ import { lump, MeshBuilder, sceneryMaterial, sceneryShader } from "../environmen
 import { hash } from "../environment/data";
 import { clubGround } from "../../harbour/clubs";
 import { facadeMaterial, hipRoof, houseBase, streetFronts, tiledRoof, wallMaterial } from "../environment/houses";
+import type { SkyLight } from "../environment/sky";
 import type { Lighting } from "../environment/sun";
 import { surfaceMaterial } from "../environment/surface";
 import { groveMaterial, treeCard } from "../environment/trees";
+import { shellRack, lifebuoy, patrol, picnic, rushes } from "../environment/waterside";
 import type { Quality } from "../frame";
 import { nearClub, onHeads, type Ground } from "./terrain";
 import { Batch } from "./batch";
+import { promenade } from "./bennelong";
 import { CANVAS, foreshore } from "./foreshore";
-import { boatshed, parasol, passengers, tender } from "./shore-models";
+import { boatshed, gableRoof, parasol, passengers, slipway, tender } from "./shore-models";
 import { builtSite, specialPier } from "./precincts";
 
 const ROOFS = [0x865348, 0x744736, 0x544c49, 0x5c6260, 0xb1694c, 0xb7b4a5, 0x73767a, 0xa36b50];
 const FACADES = [0xe6d6bb, 0xd5b186, 0xf0e9db, 0xfffffb, 0xd2b7a9, 0xc2b9ac, 0xcebeaa];
-const GLASS = [0x28546d, 0x69889b, 0x244355, 0x5795a0, 0x3b566a];
-const OFFICES = [0xa29183, 0x858f99, 0x7c7065, 0xb7bbbc, 0xd2bfa6, 0x627785];
+const GLASS = [0x205263, 0x94acb2, 0x173948, 0x518c87, 0x2b4965, 0x506374, 0x687977];
+const OFFICES = [0x9a7966, 0x7d8585, 0x625953, 0xd0ccc1, 0xdab893, 0x324b5c];
 const UP = new Vector3(0, 1, 0);
-
 
 // One plane per mapped edge. Filter the horizontal and vertical framing
 // separately so a grazing angle can still show the bands between floors.
-function towerGlass(lighting: Lighting) {
+function towerGlass(lighting: Lighting, sky?: SkyLight) {
   return sceneryShader(new MeshLambertMaterial(), "harbour-glass", shader => {
-    shader.uniforms.glow = { value: lighting.windowGlow };
+    shader.uniforms.glow = { get value() { return lighting.windowGlow; } };
     shader.uniforms.sunward = { value: lighting.direction };
-    shader.uniforms.solarTint = { value: new Color(lighting.sunColour) };
+    shader.uniforms.glassSky = { value: sky?.map ?? null };
+    shader.uniforms.glassDay = { value: sky?.channels ?? new Vector3() };
+    const tint = new Color();
+    shader.uniforms.solarTint = { get value() { return tint.setHex(lighting.sunColour); } };
     const varyings = "varying vec3 panel; varying vec3 reflected; varying float style;\n";
     shader.vertexShader = varyings + shader.vertexShader.replace(
       "#include <begin_vertex>", `#include <begin_vertex>
       vec3 face = (instanceMatrix * vec4(position, 1.)).xyz;
       vec2 metres = vec2(length(instanceMatrix[0].xyz), instanceMatrix[1].y);
-      style = fract(metres.y * .0431 + instanceMatrix[3].y * .061);
-      reflected = reflect(face - cameraPosition, normalize(instanceMatrix[2].xyz));
+      // All the faces in one storey share height, base and paint.
+      style = fract(metres.y * .1731 + instanceMatrix[3].y * .41 + instanceColor.g * 5.36);
+      reflected = reflect(face + modelMatrix[3].xyz - cameraPosition, normalize(instanceMatrix[2].xyz));
       panel = vec3((position.xy + .5) * max(vec2(1.), floor(metres / vec2(1.85 + 1.6 * style, 3.55))), face.y);`)
       // The upper floors sit above the strongest layer of marine haze.
       .replace("#include <fog_vertex>", `#include <fog_vertex>
       #ifdef USE_FOG
         vFogDepth *= mix(.92, .67, smoothstep(24., 180., face.y));
       #endif`);
-    shader.fragmentShader = varyings + "uniform float glow; uniform vec3 sunward, solarTint;\n" + shader.fragmentShader.replace(
+    shader.fragmentShader = varyings + "uniform float glow; uniform vec3 sunward, solarTint, glassDay; uniform samplerCube glassSky;\n" + shader.fragmentShader.replace(
       "#include <color_fragment>", `#include <color_fragment>
       vec2 band = abs(fract(panel.xy) - .5);
       vec2 edge = max(vec2(.001), .54 * fwidth(panel.xy));
-      vec2 sill = vec2(.37 + style * .095, .34 + .08 * style);
+      // Ribbon windows, sandstone fins, bronze framing and near-seamless
+      // glass. The bay spacing and highlights run around corners together.
+      vec2 sill = style < .24 ? vec2(.478,.285) : style < .47 ? vec2(.316,.423)
+        : style < .66 ? vec2(.421,.365) : vec2(.476,.455);
       vec2 mask = smoothstep(sill - edge, sill + edge, band);
       vec2 fade = smoothstep(vec2(.21), vec2(.52), edge);
       mask = mix(mask, 1. - 2. * sill, fade);
       float frame = max(mask.x, mask.y);
-      float suite = fract(sin(dot(floor(panel.xy), vec2(12.89, 63.15))) * 3857.);
-      float sunblind = mix(suite, .5, max(fade.x, fade.y));
-      float storey = abs(fract(panel.y / (6. + floor(style * 5.))) - .5);
-      float belt = smoothstep(.38, .49, storey) * (1. - smoothstep(.3, .98, edge.y));
+      vec2 bay = floor(panel.xy);
+      float suite = fract(sin(dot(bay, vec2(12.89, 63.15)) + style) * 3857.);
+      float wing = fract(sin(dot(floor(bay / vec2(4., 1.)), vec2(4.37, 19.1)) + style) * 781.);
+      float sunblind = mix(.62 * suite + .38 * wing, .5, max(fade.x, fade.y));
+      float storey = abs(fract(panel.y / (6. + floor(style * 8.))) - .5);
+      float belt = smoothstep(.405, .483, storey) * (1. - smoothstep(.42, .98, edge.y));
       float glass = 1. - frame;
+      // Sheets of glass sit at slightly different angles. Sample the same
+      // sky as the water, without rendering a second reflection view.
       vec3 ray = normalize(reflected);
-      float sky = smoothstep(-.12, .27, ray.y + .034 * sin(ray.x * 27.));
-      float gleam = pow(max(0., dot(ray, sunward)), 43.);
+      ray.xy += (1. - fade) * (vec2(suite, wing) - .5) * .021;
+      // With the river study off there is no cloud cube or daylight channel.
+      vec4 cloud = dot(glassDay, vec3(1.)) > 0. ? textureLod(glassSky, ray, 1.) : vec4(0.);
+      float lit = dot(cloud.rgb, glassDay);
+      float sky = smoothstep(-.035, .155, ray.y + .017 * sin(ray.x * 27.));
+      float gleam = pow(clamp(dot(ray, sunward), 0., 1.), 72.);
       vec3 tint = diffuseColor.rgb;
-      vec3 windows = tint * (.41 + .53 * sunblind) + vec3(.007, .019, .035);
-      vec3 trim = mix(tint * 1.2, vec3(.72,.71,.64), .19 + style * .54);
-      diffuseColor.rgb = mix(windows, trim, frame) * (1. - .34 * belt);
-      totalEmissiveRadiance += glass * (sky * vec3(.048,.102,.165) + solarTint * gleam * .62);
-      totalEmissiveRadiance += glow * glass * smoothstep(.62, .76, sunblind) * vec3(.71,.43,.16);`);
+      float openSky = smoothstep(15., 112., panel.z);
+      vec3 windows = tint * (.31 + .43 * sunblind) + vec3(.004, .011, .018);
+      vec3 mullions = style < .47 ? vec3(.72,.66,.55) : style < .66 ? vec3(.21,.147,.115) : tint;
+      vec3 trim = mix(tint, mullions, .78);
+      diffuseColor.rgb = mix(windows, trim, frame) * (1. - (.25 + .31 * style) * belt);
+      // Upper floors see more sky. At dusk a few occupied suites turn on
+      // together. Keep distant glass quiet when individual blinds dissolve.
+      vec3 horizon = mix(vec3(.23,.34,.41), vec3(.47,.236,.123), glassDay.b);
+      vec3 blue = mix(horizon, vec3(.021,.106,.221), smoothstep(.06,.55,ray.y));
+      vec3 silver = vec3(.082,.106,.13) + solarTint * lit * lit * .87;
+      vec3 light = (.45 + .39 * style) * mix(blue, silver, cloud.a) + solarTint * gleam * (1.3 - cloud.a);
+      totalEmissiveRadiance += glass * (.18 + .82 * openSky) * sky * light;
+      totalEmissiveRadiance += glow * glass * smoothstep(.713,.865,sunblind) * vec3(.85,.46,.139);`);
   });
 }
 
-export function city(ground: Ground, lighting: Lighting) {
+export function city(ground: Ground, lighting: Lighting, sky?: SkyLight) {
   const group = new Group();
   // Let terrain and solid buildings mask the glass behind them before
   // doing any per-window work.
-  const faces = new Batch(new PlaneGeometry(), towerGlass(lighting), "towers", true, .6);
+  const faces = new Batch(new PlaneGeometry(), towerGlass(lighting, sky), "towers", true, .6);
   const caps = new MeshBuilder();
   for (const { x, z, outline, height, glass } of ground.chart.data.towers) {
     if (reserved(x, z)) continue;
@@ -98,11 +123,25 @@ export function city(ground: Ground, lighting: Lighting) {
       }
       for (const [a, b, c] of roof) caps.tri(corners[a], corners[b], corners[c], 0x898c8b, UP);
     }
-    const crown = s < .4 && height > 80 ? height * .09 : 0;
-    level(1, y - 16, y + height - crown);
-    if (crown) level(.81, y + height - crown, y + height);
+    // A broad surveyed footprint often includes the shopping podium.
+    // Step the offices back above it, with a second recess for the crown.
+    const wide = height > 120 && ring.some(v => (v.x - x) ** 2 + (v.y - z) ** 2 > 59 ** 2);
+    const crown = wide ? height * .18 : s < .45 && height > 80 ? Math.min(22, height * (.055 + .21 * s)) : 0;
+    if (wide) {
+      level(1, y - 16, y + 23);
+      level(.86, y + 23, y + height * .52);
+      level(.78, y + height * .52, y + height - crown);
+      level(.64, y + height - crown, y + height);
+    } else level(1, y - 16, y + height - crown);
+    if (crown && !wide) {
+      const setback = .66 + s * .63;
+      const attic = height > 145 && s < .24 ? 5.6 : 0;
+      level(setback, y + height - crown, y + height - attic);
+      if (attic) level(.49, y + height - attic, y + height);
+    }
     if (height > 85) {
-      caps.box(new Vector3(x, y + height + 2, -z), new Vector3(8, 4, 7), s, 0x969997);
+      const plant = 2.4 + 4.8 * s;
+      caps.box(new Vector3(x, y + height + plant * .5, -z), new Vector3(5 + 6 * s, plant, 7), s, 0x858c89);
       if (s > .72) caps.bar(new Vector3(x, y + height, -z), new Vector3(x, y + height + 21, -z), 1, 0x535b65);
     }
   }
@@ -150,7 +189,8 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
   }
   const solid = sceneryShader(new MeshLambertMaterial(), "harbour-stone");
   const woods = assets?.canopy ? groveMaterial(assets.canopy, high, false, assets.treeWind) : solid;
-  const box = new BoxGeometry();
+  const blocks = sceneryShader(new MeshLambertMaterial(), "wharf-block");
+  const box = streetFronts(blocks, true);
   const stone = lump(0, 946, .41);
   // Keep instance colour through the sandstone shader's tint patch.
   const vertices = stone.attributes.position.count;
@@ -162,18 +202,31 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
     trees.push(new Batch(treeCard(4, false, true), groveMaterial(assets.spires, high, true, assets.treeWind), "trees", true, .7));
   const painted = sceneryMaterial({ tinted: true, doubleSided: true });
   const sheds = new Batch(boatshed(high), painted, "boat-sheds");
+  const slips = new Batch(slipway(high), painted, "slipways");
   const umbrellas = new Batch(parasol(high), painted, "beach-chairs", false);
   const tenders = new Batch(tender(), painted, "dinghies", false);
   const people = new Batch(passengers(), painted, "passengers", false);
-  const wall = new Batch(box, high ? surfaceMaterial(new MeshLambertMaterial(), "masonry") : solid, "sea-walls", false);
-  const trim = new Batch(box, solid, "balconies", false);
-  const deck = new Batch(box, solid, "wharves");
+  const shells = new Batch(shellRack(high), painted, "boat-racks", false);
+  const rings = new Batch(lifebuoy(), painted, "lifebuoys", false);
+  const sunshades = new Batch(picnic(high), painted, "picnic-sails", false);
+  const flags = new Batch(patrol(), painted, "patrol-flags", false);
+  const grass = new Batch(rushes(), painted, "rushes", false);
+  const masonry = high ? surfaceMaterial(new MeshLambertMaterial(), "masonry") : blocks;
+  const wall = new Batch(high ? streetFronts(masonry, true) : box, masonry, "sea-walls", false);
+  const trim = new Batch(box, blocks, "balconies", false);
+  const deck = new Batch(box, blocks, "wharves");
   const pile = new Batch(new CylinderGeometry(.5, .52, 1, 5, 1, true), solid, "piles", false);
   const facades = assets?.facades ? facadeMaterial(assets.facades, lighting) : wallMaterial(lighting, true);
   const houses = new Batch(streetFronts(facades), facades, "houses", true, .55);
-  const roofs = new Batch(hipRoof(), tiledRoof(), "roofs");
-  const batches = [deck, pile, houses, roofs, trim, wall, rock, sheds, umbrellas, tenders, people, ...trees];
-  const shore = foreshore(ground, high, reserved, { deck, pile, rock, wall, sheds, umbrellas, tenders, tree });
+  // Nearby roofs get real projecting fascia. The thousands of more
+  // distant houses never submit the hidden underside of their roofs.
+  const tiles = tiledRoof();
+  const roofs = new Batch(hipRoof(false), tiles, "roofs");
+  const gables = new Batch(gableRoof(), tiles, "gables");
+  const batches = [deck, pile, houses, roofs, gables, trim, wall, rock, sheds, slips, umbrellas, tenders, people,
+    shells, rings, sunshades, flags, grass, ...trees];
+  const shore = foreshore(ground, high, reserved,
+    { deck, pile, rock, wall, sheds, slips, umbrellas, tenders, tree, people, shells, rings, sunshades, flags, grass, trim });
   const aspect = [1, 1, 1, 1, .55, .44, .69, .32];
 
   function tree(x: number, z: number, y: number, height: number, seed: number, tile = Math.floor(seed * 3)) {
@@ -183,8 +236,8 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
     const h = height * (.78 + hash(x + 31, z) * .43);
     const w = h * aspect[k] * (.81 + .39 * hash(z, x));
     if (assets?.canopy) {
-      const tone = seed > .48 ? 0xe0eee7 : 0xf9f1dd;
-      const gain = .72 + .43 * hash(x + 5, z);
+      const tone = seed < .22 ? 0xf8e9bd : seed > .78 ? 0xd6eae9 : seed > .48 ? 0xe5f4e7 : 0xf9f1dd;
+      const gain = .87 + .47 * hash(x + 5, z);
       // The shader turns one card to the camera. Z scale selects the species.
       batch.put(x, y - h * .085, z, w, h, 2 + (k & 3), 0, tone, gain);
     } else batch.put(x, y + .37 * h, z, w * .44, h * .56, w * .41, seed * 3, 0x455b39, .75 + seed * .66);
@@ -255,22 +308,64 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
           const tone = pale ? 0xfffff9 : balmain && seed < .48 ? 0xdba994 :
             assets?.facades ? 0xf4eee2 : FACADES[Math.floor(seed * FACADES.length)];
           houses.put(x, y + (h - base) * .5, z, w, h + base, d, angle, tone, .78 + random * .22);
+          const top = y + h, near = d2 < (high ? 405 : 229) ** 2;
+          const c = Math.cos(angle), s = Math.sin(angle);
           if (pale) {
-            deck.put(x, y + h + .25, z, w + .99, .51, d + 1.3, angle, 0xeae4da);
+            deck.put(x, top + .25, z, w + .99, .51, d + 1.3, angle, 0xeae4da);
             if (d2 < 860 ** 2) {
               if (villa) {
-                deck.put(x, y + h + 1.61, z, w * .62, 2.32, d * .64, angle, 0x486577);
-                trim.put(x, y + h + 2.87, z, w * .72, .29, d * .81, angle, 0xf6f3ea);
+                trim.put(x, top + 1.61, z, w * .62, 2.32, d * .64, angle, 0x486577);
+                trim.put(x, top + 2.87, z, w * .72, .29, d * .81, angle, 0xf6f3ea);
               }
-              for (let k = 3.12; k < h - .55; k += 3.12) {
+              for (let k = 3.12; k < h - .55; k += 3.12)
                 trim.put(x, y + k, z, w + .64, .39, d + 2.91, angle, 0xf0e8db);
-              }
             }
           } else {
-            roofs.put(x, y + h, z, w + .83, yard ? 1.1 : 1.65 + seed * 1.3, d + .93, angle,
-              yard ? 0x9a9e99 : balmain ? ROOFS[Math.floor(seed * 4)] : ROOFS[Math.floor(hash(ix, iz + 11) * ROOFS.length)]);
-            if (!yard && d2 < 485 ** 2 && (balmain || seed < .32))
-              trim.put(x + .3 * w * Math.cos(angle), y + h + 1.55, z + .3 * w * Math.sin(angle), 1.22, 3.37, .91, angle, 0x9e6043);
+            const paint = yard ? 0x9a9e99 : balmain ? ROOFS[Math.floor(seed * 4)]
+              : ROOFS[Math.floor(hash(ix, iz + 11) * ROOFS.length)];
+            const gable = yard || (balmain ? seed2 < .73 : seed2 > .71);
+            if (gable && near && (yard || balmain && seed > .48)) {
+              // Double ridges over the two bays of a workshop or pair of terraces.
+              for (const side of [-1, 1]) {
+                const offset = side * (w + .72) * .25;
+                gables.put(x + c * offset, top, z + s * offset, w * .5 + .36,
+                  yard ? 2.3 : 1.7, d + .93, angle, paint, side < 0 ? .84 : 1);
+              }
+            } else {
+              (gable ? gables : roofs).put(x, top, z, w + .83, yard ? 1.8 : 1.65 + seed * 1.3, d + .93, angle, paint);
+            }
+          }
+          if (near) {
+            // Timber work and solar control on the water-facing wall. Pack
+            // the joinery into the same batch as railings and wharf trim.
+            const joinery = (u: number, rise: number, v: number, span: number, tall: number, depth: number, paint: number) =>
+              trim.put(x + c * u + s * v, top + rise, z + s * u - c * v, span, tall, depth, angle, paint);
+            if (yard) {
+              for (const side of [-1, 1]) joinery(side * w * .25, 2.32, 0, 1.28, .64, d * .68, 0xc7c6ba);
+              joinery(0, -h + 4.6, d * .5 + .71, w * .87, .38, 1.64, 0x66726f);
+            } else if (villa || apartments) {
+              const rail = d * .5 + 1.28;
+              for (const side of [-1, 1]) joinery(side * w * .44, -h * .5, rail - .13, .28, h, .38, 0xece8d9);
+              for (let k = 3.12; k < h - .55; k += 3.12)
+                joinery(0, k - h + .64, rail, w * .88, 1.03, .13, seed < .6 ? 0x719497 : 0xd6dbd1);
+              if (villa && high) {
+                for (let i = -2; i <= 2; i++) joinery(i * .15 * w, 2.9, d * .44, .17, .24, d * .27, 0xb08c60);
+              }
+            } else {
+              joinery(0, -.055, 0, w + .88, .24, d + .97, 0xdecfb9);
+              if (balmain || seed < .32) {
+                joinery(.3 * w, 1.55, 0, 1.06, 3.37, .91, 0x9e6043);
+                joinery(.3 * w, 3.21, 0, 1.28, .26, 1.16, 0xb47d58);
+              }
+              if (inland < 76) {
+                const eave = d * .5 + 1.39;
+                const paint = balmain ? 0x334d49 : CANVAS[Math.floor(seed2 * CANVAS.length)];
+                joinery(0, -.53, eave - .69, w * .82, .19, 1.81, seed < .48 ? 0xf1ebd6 : paint);
+                joinery(0, -.66, eave + .18, w * .82, .32, .13, paint);
+                joinery(0, -3.02, eave - .74, w * .84, .28, 1.86, 0x9d866b);
+                for (const side of [-1, 1]) joinery(w * .386 * side, -1.77, eave, .15, 2.52, .15, 0xece0c5);
+              }
+            }
           }
           continue;
         }
@@ -379,7 +474,34 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
       const c = Math.cos(a), s = Math.sin(a);
       deck.put(x, deckY, z, w, .52, d, a, 0x766555);
       deck.put(x, deckY + .29, z, w + .14, .09, d + .1, a, 0xbcb1a0);
-      if (landings.has(pier)) {
+      const nearby = distance2(x, z) < (high ? 342 : 224) ** 2;
+      const landing = landings.has(pier);
+      if (nearby && w > 5 && d > 1.2 && !reserved(x, z)) {
+        // Keep every attachment inside the charted jetty's outline.
+        const seed = hash(x, z);
+        const along = (landing ? .427 : .33) * w * (seed < .5 ? 1 : -1);
+        const point = (u: number, v: number) => ({ x: x + c * u - s * v, z: z + s * u + c * v });
+        const side = seed < .5 ? 1 : -1;
+        const rim = point(along, -side * (d * .5 - .27));
+        if (landing || seed > .8) rings.put(rim.x, deckY + .34, rim.z, 1, 1, 1, a + (side < 0 ? Math.PI : 0), 0xffffff);
+        if (!landing && seed < .19 && d > 2.5 && w > 9) {
+          const rack = point(0, -.17 * d);
+          shells.put(rack.x, deckY + .34, rack.z, .98, .91, 1, a, CANVAS[Math.floor(seed * 29)]);
+        } else if (high && d > 1.6 && (seed < .41 || landing)) {
+          // White ladder rails, rungs and rubber rub strip.
+          const accent = seed < .19 ? 0x2c626c : 0x534337;
+          for (const dir of [-1, 1]) {
+            const edge = point(0, (.5 * d - .04) * dir);
+            trim.put(edge.x, deckY + .16, edge.z, w, .16, .17, a, accent);
+            const rail = point(along + .291 * dir, side * d * .5);
+            trim.put(rail.x, deckY * .56 + .23, rail.z, .072, deckY + 1.26, .079, a, 0xe5e3d6);
+          }
+          const ladder = point(along, side * d * .5);
+          for (let k = .23; k < deckY + .11; k += .33)
+            trim.put(ladder.x, k, ladder.z, .636, .087, .096, a, 0xa4b5b4);
+        }
+      }
+      if (landing) {
         const l = Math.min(31, w * .76), span = Math.min(7.8, d * .88);
         deck.put(x, deckY + 4.26, z, l, .44, span, a, 0x526669);
         deck.put(x, deckY + 4.56, z, l, .27, span * .73, a, 0xd8dfd8);
@@ -390,6 +512,15 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
             visitors(x - s * offset, z + c * offset, deckY + .34, a + side * 1.5);
           }
           deck.put(x + c * l * .33, deckY + 3.48, z + s * l * .33, l * .12, .84, .2, a, 0x25814b);
+          if (nearby) {
+            // The green ferry canopy fascia, wayfinding stripes and benches.
+            for (const sign of [-1, 1]) {
+              const u = sign * .48 * span;
+              trim.put(x - s * u, deckY + 4.16, z + c * u, l, .28, .16, a, 0x237a5a);
+              trim.put(x - s * u, deckY + 4.34, z + c * u, l, .083, .17, a, 0xfafff3);
+              trim.put(x - s * sign * .42, deckY + .76, z + c * sign * .42, l * .38, .19, .59, a, 0xab7647);
+            }
+          }
         }
         for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) {
           const along = l * .21 * i, across = span * side * .39;
@@ -408,6 +539,8 @@ export function districts(ground: Ground, lighting: Lighting, quality: Quality, 
       }
     }
     yield;
+    if (distance2(3980, -2460) < (reach + 160) ** 2)
+      promenade(at, high, { deck, houses, trim, wall, tree, people, sunshades });
     yield* shore(at);
     for (const batch of batches) yield* batch.finish(group, at);
     return group;

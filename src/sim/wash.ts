@@ -1,6 +1,6 @@
 import { openWater } from "../harbour/clubs";
 import { courseMark, lineCentre, markPoint, offAxis, type Boat } from "./boat";
-import { bearingTo, clamp, degrees, difference, distance, radians, unit, type Point } from "./math";
+import { bearingTo, clamp, degrees, difference, distance, radians, unit, wrap, type Point } from "./math";
 import type { RaceState } from "./race";
 
 export const SLOPE = 0.36;
@@ -44,6 +44,8 @@ export const passBeam = (pass: Pick<Pass, "kind" | "beam">) => pass.beam ?? traf
 /** Seconds a wrecked Sabot is shown flying apart before her race is over. */
 export const WRECK_SECONDS = 4.5;
 export const RESCUE_SECONDS = 11;
+/** The boat comes down first, followed by the helm and the crew. */
+export const HULL_FLIGHT = 1.3;
 export const wreckDuration = (boat: Pick<Boat, "wreck">) =>
   boat.wreck?.kind === "RiverCat" ? RESCUE_SECONDS : WRECK_SECONDS;
 
@@ -287,6 +289,12 @@ export function wreck(state: RaceState, b: RaceState["boat"], pass: Pass) {
   const push = { x: f.x * 0.8 + f.z * out * 0.6, z: f.z * 0.8 - f.x * out * 0.6 };
   const length = Math.hypot(push.x, push.z);
   b.wreck = { tick: state.tick, kind: pass.kind, push: { x: push.x / length, z: push.z / length }, spin: out * 220 };
+  if (pass.service) {
+    // A scheduled ferry can be 70 m long. Carry the dinghy clear of
+    // that flank and let the rescue launch run parallel to it.
+    b.wreck.push = { x: f.z * out, z: -f.x * out };
+    b.wreck.ferrySweep = Math.max(0, passBeam(pass) + 1.8 - Math.abs(across) - THROW_SPEED / THROW_DECAY);
+  }
   b.finished = true;
   b.finishTime = null;
   b.recover = 0;
@@ -311,7 +319,9 @@ export function driftWreck(b: Boat, tick: number, dt: number) {
   const w = b.wreck!;
   const age = (tick - w.tick) * dt;
   const fade = Math.exp(-THROW_DECAY * age);
-  const speed = THROW_SPEED * fade;
+  // The extra surge integrates to ferrySweep metres over two seconds.
+  const t = Math.min(1, age * .5);
+  const speed = THROW_SPEED * fade + (w.ferrySweep ?? 0) * 3 * t * (1 - t);
   b.x += w.push.x * speed * dt;
   b.z += w.push.z * speed * dt;
   b.heading = (b.heading + w.spin * fade * dt + 360) % 360;
@@ -327,6 +337,24 @@ export const spunAngle = (age: number, spin: number) => spin * (1 - Math.exp(-TH
 /** Seconds since a boat was wrecked, or null if she has not been. */
 export function wreckAge(state: Pick<RaceState, "tick">, b: Pick<Boat, "wreck">) {
   return b.wreck ? (state.tick - b.wreck.tick) / 60 : null;
+}
+
+/** The rescue launch slows beside the swimmers and accelerates away after boarding.
+ * Keep the curve in step with Sabot.Wreck in the Unity player. */
+export function rescuePose(boat: Boat, age: number) {
+  const { push } = boat.wreck!;
+  const braking = Math.max(0, 5.5 - age), away = Math.max(0, age - 8);
+  const approach = 1.7 * braking ** 2;
+  const travel = approach - 2.7 * away ** 2;
+  const reach = 7.6 - thrownDistance(age);
+  return {
+    x: boat.x + push.x * reach + push.z * travel,
+    z: boat.z + push.z * reach - push.x * travel,
+    heading: wrap(degrees(Math.atan2(-push.z, push.x))),
+    speed: 3.4 * braking + 5.4 * away,
+    visible: age >= 1 && age < RESCUE_SECONDS,
+    approach, travel,
+  };
 }
 
 export function stepTraffic(state: RaceState, dt: number) {

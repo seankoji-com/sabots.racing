@@ -16,7 +16,8 @@ Shader "TomTom/River"
             #include "Waves.cginc"
             sampler2D _Mirror, _Gusts;
             float4 _Mirror_TexelSize;
-            float _WindPower, _GustRange, _GustTile;
+            float _MirrorMips;
+            float _WindPower, _GustRange, _GustTile, _Sparkle;
             float2 _Breeze, _Shutter;
             float4 _Hits[10];
             int _HitCount;
@@ -104,11 +105,11 @@ Shader "TomTom/River"
                 // Filter subpixel highlights where ripples stretch a single reflected
                 // sail across many texels. Limit blur so the sail colours stay legible.
                 float2 spread = fwidth(sampleUv)*_Mirror_TexelSize.zw;
-                float level = clamp(.5*log2(max(1,dot(spread,spread)))-1.75,.35,2.8);
+                float level = _MirrorMips * clamp(.5*log2(max(1,dot(spread,spread)))-1.75,.35,2.8);
                 float4 mirrored = tex2Dlod(_Mirror,float4(clamp(sampleUv,.003,.997),0,level));
                 float3 scene = mirrored.rgb*float3(.84,.90,.985);
                 scene = lerp(reflectedSky, scene, smoothstep(-.003,.033,margin)*smoothstep(0,.55,mirrored.a));
-                float3 deep = lerp(float3(.022,.096,.104),float3(.069,.258,.256),saturate(.30+3.4*i.p.y+pull*.51));
+                float3 deep = lerp(float3(.019,.119,.146),float3(.081,.333,.331),saturate(.30+3.4*i.p.y+pull*.51));
                 deep *= .93+.78*dot(_Sun.xz,n.xz);
                 float glint = saturate(dot(_Sun.xyz,reflected));
                 // Gamma output needs the two light contributions mixed in
@@ -118,8 +119,21 @@ Shader "TomTom/River"
                 float3 rgb = sqrt(lerp(body*body,reflectedLight*reflectedLight,fresnel));
                 rgb *= max(.60,1+.42*lull-.42*paw*(.55+.9*pull));
                 rgb *= lerp(1,float3(.80,.95,1.14),paw);
-                rgb += _Sunlight.rgb*(1.6*pow(glint,850) + .29*pow(glint,65));
-                rgb *= lerp(1,float3(.58,.71,.81),fleetShade(i.p));
+                // Narrow white flashes on the right facets. A longer apricot
+                // trail forms as sunlight skims the waves toward evening.
+                float shade = fleetShade(i.p);
+                float low = 1 - smoothstep(.08,.72,_Sun.y);
+                float align = saturate(dot(normalize(-view.xz+1e-5),_SunBearing.xy));
+                float path = pow(align,24) * low;
+                float facet = glint*glint;
+                float flash = pow(facet,570) * (1.5 + _Sparkle*2.25);
+                float glimmer = pow(facet,44)*(.32 + .23*path);
+                float dash = smoothstep(.046,.105,abs(rough.x + .64*rough.y));
+                float glancing = pow(glint,16)*dash * (.16+.34*path);
+                float glitter = flash + glimmer + _Sparkle*glancing;
+                float3 gold = lerp(float3(1,.96,.88), float3(1,.64,.28),_Hour.z);
+                rgb += gold * (glitter+.071*path) * (1-shade);
+                rgb *= lerp(1,float3(.58,.71,.81),shade);
                 float2 threads = p*1.42+.113*rough;
                 float2 lace = tex2D(_Lace,threads).rg;
                 if (dot(travel,travel) > 0)

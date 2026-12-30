@@ -137,18 +137,20 @@ export function createGulls(scene: Scene) {
     }
   }
 
+  const poses: GullPose[] = [];
   return {
-    mesh,
+    mesh, poses,
     /**
      * Moves the flock for `time`. The birds circle a point that follows the boat at a walking pace, so they keep
      * the sailor company round the course without ever seeming tied to the mast.
      */
     update(time: number, dt: number, boat: { x: number; z: number }, visible: boolean, lens: Vector3) {
       mesh.visible = visible;
+      poses.length = visible ? BIRDS : 0;
       if (!visible) return;
       const centre = follow(dt, boat);
       for (let bird = 0; bird < BIRDS; bird++) {
-        const pose = gullPose(bird, time, centre);
+        const pose = poses[bird] = gullPose(bird, time, centre);
         toWorld(pose.x, pose.z, pose.y, at);
         const alpha = gullFade(at.distanceTo(lens));
         const first = bird * size;

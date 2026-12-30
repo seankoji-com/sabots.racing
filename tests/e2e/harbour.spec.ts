@@ -111,6 +111,48 @@ test("the end-sail choice takes effect before the next input", async ({ page }, 
 test.describe("a small phone at sea", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 568 } });
 
+  test("the sun and the sounds of a Manly ferry crossing follow the sailing clock", async ({ page }, info) => {
+    // On a software renderer the crossing can take longer than two minutes.
+    test.setTimeout(240_000);
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto("/?quality=" + info.project.name + "&touch=1");
+    await page.locator("#free-open").tap();
+    await page.getByRole("button", { name: "Southerly" }).tap();
+    await page.locator("[data-wind='9']").tap();
+    await sailing(page);
+    const elevation = () => page.evaluate(() => window.__tomtom.environment().sunElevation);
+    const start = await elevation();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
+    // Sail into the scheduled F1 service off the Opera House. Let the
+    // crossing itself decide when the horn, impact and landings sound.
+    await page.evaluate(() => {
+      const state = window.__tomtom.state();
+      state.tick = 60 * 60;
+      Object.assign(state.boat, { x: 4441, z: -1957, heading: 0, speed: 2.1, heel: 5, steer: 0 });
+    });
+    await page.waitForFunction(() => window.__tomtom.audio().levels.motor > .1);
+    expect(await elevation()).toBeGreaterThan(start - 1);
+    await page.locator("#pause").tap();
+    const paused = await elevation();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    expect(await elevation()).toBe(paused);
+    await page.locator("#resume").tap();
+    await expect.poll(elevation).toBeLessThan(start - 15);
+    await page.waitForFunction(() => {
+      const { boat, tick } = window.__tomtom.state();
+      return boat.wreck && tick - boat.wreck.tick > 3 * 60;
+    });
+    const { cues } = await page.evaluate(() => window.__tomtom.audio());
+    const horn = cues.find(c => c.name === "rivercat-horn");
+    const strikes = cues.filter(c => ["wreck-crash", "hull-landing", "swimmer-splash"].includes(c.name));
+    expect(strikes.map(c => c.name)).toEqual(["wreck-crash", "hull-landing", "swimmer-splash", "swimmer-splash"]);
+    expect(horn?.tick).toBeLessThan(strikes[0].tick);
+    expect(strikes[2].tick).toBeLessThan(strikes[3].tick);
+    expect(errors).toEqual([]);
+  });
+
   test("the chart controls fit and a steering thumb misses the credit links", async ({ page }, info) => {
     await page.goto("/?quality=" + info.project.name + "&touch=1");
     await page.locator("#free-open").tap();

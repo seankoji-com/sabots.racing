@@ -3,11 +3,11 @@
 import { readFileSync, statSync } from "node:fs";
 import { InstancedMesh, KeepStencilOp, Matrix4, NotEqualStencilFunc, PerspectiveCamera, Texture, type BufferGeometry, type Mesh, type MeshBasicMaterial } from "three";
 import { createTrees } from "../src/render/environment/trees";
-import { createHouses } from "../src/render/environment/houses";
+import { createHouses, riverFrontage } from "../src/render/environment/houses";
 import { createYachts } from "../src/render/environment/yachts";
 import { describe, expect, it, vi } from "vitest";
 import { loadEnvironment, parseEnvironment, validateEnvironment, type Manifest } from "../src/render/environment/data";
-import { lightingFor, parseTime, sunPosition } from "../src/render/environment/sun";
+import { advanceLight, lightingFor, parseTime, solarClock, sunPosition } from "../src/render/environment/sun";
 import { rowingPose } from "../src/render/traffic";
 import { createTerrain } from "../src/render/environment/terrain";
 import { COCKPIT_STENCIL } from "../src/render/frame";
@@ -77,6 +77,21 @@ describe("baked river", () => {
       previous = now;
     }
     expect(draw(1)).toEqual(first);
+  });
+
+  it("uses the full range of residential elevations on the actual river streets", () => {
+    const homes = createHouses(data, "low", lightingFor("afternoon"), true, new Texture());
+    const walls = homes.getObjectByName("house-walls");
+    if (!(walls instanceof InstancedMesh)) throw Error("Missing river walls");
+    const streets = new Set<number>();
+    const pose = new Matrix4();
+    for (let i = 0; i < walls.count; i++) {
+      walls.getMatrixAt(i, pose);
+      streets.add(riverFrontage(pose.elements[12], pose.elements[14]));
+    }
+    // The top six rows are houses. The two remaining rows are for
+    // warehouses, ferry districts and taller apartment blocks.
+    expect([...streets].sort((a, b) => a - b)).toEqual(Array.from({ length: 48 }, (_, i) => i));
   });
 
   it("keeps the same houses and roof positions when the facade texture fails", () => {
@@ -581,6 +596,27 @@ describe("sun over the river in mid-December", () => {
     expect(evening.direction.x).toBeLessThan(-0.8);
     expect(evening.direction.z).toBeGreaterThan(0);
     expect(evening.direction.length()).toBeCloseTo(1, 6);
+  });
+
+  it("moves continuously from each starting sky and holds the last light on long outings", () => {
+    for (const time of ["morning", "afternoon", "evening"] as const) {
+      const light = lightingFor(time);
+      const sun = light.direction, start = sun.clone();
+      expect(solarClock(time, 0)).toBe(light.clock);
+      const clocks = [0, 10, 60, 149.999, 150, 150.001, 300, 3600].map(s => solarClock(time, s));
+      for (let i = 1; i < clocks.length; i++) expect(clocks[i]).toBeGreaterThan(clocks[i - 1]);
+      expect(clocks[5] - clocks[3]).toBeLessThan(.001);
+      advanceLight(light, 60, true);
+      expect(light.direction).toBe(sun);
+      expect(start.angleTo(sun)).toBeGreaterThan(.05);
+      expect(advanceLight(light, 3600, true)).toBe(1);
+      expect(light.elevation).toBeGreaterThan(0);
+      expect(light.elevation).toBeLessThan(4);
+      expect(light.windowGlow).toBeGreaterThan(.5);
+      // Scrubbing the replay back must restore the same sky.
+      advanceLight(light, 0, true);
+      expect(sun.distanceTo(start)).toBeLessThan(1e-8);
+    }
   });
 
   it("defaults to the afternoon", () => {

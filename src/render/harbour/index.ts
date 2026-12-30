@@ -13,12 +13,15 @@ import { lapCourse, atClub, lineCentre, markPoint, RIVER_COURSE, SPRINT, steadyW
 import { clamp, type Point } from "../../sim/math";
 import type { RaceState } from "../../sim/race";
 import type { Quality } from "../frame";
+import { skyLight } from "../environment/sky";
 import { buildHouses } from "../environment/houses";
 import { groundOrigin } from "../environment/surface";
+import { GroundShadows } from "./ground-shade";
 import { mooredFleet, type Yachts } from "../environment/yachts";
 import type { ShoreMask, WaterView } from "../water";
 import type { World } from "../world";
 import { clubhouses } from "./clubhouses";
+import { cullDistrict } from "./batch";
 import { city, districts } from "./scenery";
 import { landmarks } from "./structures";
 import { buildMask, buildTerrain, distantWater, Ground, type HarbourTerrain, headlands, riverBank, terrainMaterial } from "./terrain";
@@ -143,6 +146,9 @@ export class HarbourView {
   private pending?: { target: Point; steps: Generator<void> };
   private wind = 0;
   private mask?: ShoreMask;
+  private readonly maskSun = new Vector3();
+  private readonly footprints: GroundShadows;
+  private relight?: Generator<void>;
   // Record which assets were actually installed. A partial rebuild can
   // be abandoned if the sailor leaves while the club scenery is loading.
   private installed?: World["environment"]["assets"];
@@ -151,10 +157,11 @@ export class HarbourView {
 
   constructor(readonly chart: HarbourChart, private world: World, private water: WaterView, private quality: Quality) {
     this.ground = new Ground(chart);
+    this.footprints = new GroundShadows(quality);
     this.ground.river = world.environment.assets?.data;
     this.sea = distantWater(world.lighting);
     this.traffic = harbourTraffic(quality);
-    this.sites = landmarks(chart);
+    this.sites = landmarks(chart, world.lighting);
     this.places = waterfront(quality);
     this.group.add(this.places.group, this.seaplane.plane, this.sailing.boats);
     this.build = districts(this.ground, world.lighting, quality, world.environment.assets);
@@ -162,7 +169,7 @@ export class HarbourView {
     this.heads = headlands(this.ground, quality);
     this.headBounds.setFromObject(this.heads);
     this.headBounds.min.y = -this.headBounds.max.y;
-    this.group.add(this.clubs, this.sea, this.traffic.group, this.sites.group, city(this.ground, world.lighting), this.heads);
+    this.group.add(this.clubs, this.sea, this.traffic.group, this.sites.group, city(this.ground, world.lighting, skyLight(world.scene)), this.heads);
     this.group.name = "port-jackson";
     this.group.visible = false;
     world.scene.add(this.group);
@@ -170,7 +177,7 @@ export class HarbourView {
   }
 
   launch(state: RaceState, from: number, club = HOME) {
-    this.pending = undefined;
+    this.pending = this.relight = undefined;
     const voyage = launchVoyage(state, this.chart, from, club);
     this.seaplane.launch(state.boat);
     this.sailing.reset();
@@ -219,10 +226,13 @@ export class HarbourView {
       this.build = districts(this.ground, lighting, this.quality, assets);
     }
     const geometry = yield* buildTerrain(this.ground, at, this.quality);
-    // The sun is fixed for the lifetime of a world. A new outing can
-    // change the prevailing wind, invalidating all the shelter samples.
-    const mask = yield* buildMask(this.chart, at, from, lighting.direction, from === this.wind ? this.mask : undefined);
+    // Adjacent tiles must agree exactly, even if several frames of
+    // sunlight elapse before we finish building the new district.
+    const previous = this.wind === from ? this.mask : undefined;
+    const direction = (previous ? this.maskSun : lighting.direction).clone();
+    const mask = yield* buildMask(this.chart, at, from, direction, previous);
     const buildings = yield* this.build(at);
+    yield* this.footprints.prepare(at, direction, buildings);
     const places = yield* this.places.prepare(at);
     // A late river survey can arrive during a sail. Prepare its additions
     // off scene so returning to a race can still cancel the whole job.
@@ -242,10 +252,10 @@ export class HarbourView {
       this.land.geometry = geometry;
       if (!this.installed?.shade && assets?.shade) {
         this.land.material[0].dispose();
-        this.land.material[0] = terrainMaterial(this.quality, assets.shade);
+        this.land.material[0] = this.footprints.apply(terrainMaterial(this.quality, assets.shade));
       }
     } else {
-      const material = terrainMaterial(this.quality, assets?.shade);
+      const material = this.footprints.apply(terrainMaterial(this.quality, assets?.shade));
       this.land = new Mesh(geometry, [material]);
       this.land.name = "harbour-terrain";
       this.land.frustumCulled = false; // Centred on the sailor.
@@ -270,8 +280,21 @@ export class HarbourView {
     this.centre = at;
     this.wind = from;
     this.mask = mask;
+    this.footprints.install(at);
+    this.maskSun.copy(direction);
     this.shore();
     this.water.invalidateReflectCache();
+  }
+
+  private *castShadows() {
+    const sun = this.world.lighting.direction.clone();
+    const at = this.centre!;
+    const mask = yield* buildMask(this.chart, at, this.wind, sun, this.mask, true);
+    yield* this.footprints.prepare(at, sun, this.buildings!);
+    this.footprints.install(at);
+    this.mask = mask;
+    this.maskSun.copy(sun);
+    this.shore();
   }
 
   /** `boat` is where the sailor is, in harbour metres on a voyage and otherwise measured from the club's start. */
@@ -287,7 +310,7 @@ export class HarbourView {
       this.alignTrees?.(active);
       this.group.visible = active;
       if (!active) {
-        this.pending = undefined;
+        this.pending = this.relight = undefined;
         this.riverDetail?.(0);
         const data = this.world.environment.assets?.data;
         this.water.setShore(data && { ...data.manifest.sections.shoreMask, data: data.shoreMask });
@@ -326,12 +349,23 @@ export class HarbourView {
       this.pending = { target, steps: this.rebuild(target, wind) };
     }
     if (this.pending) {
+      this.relight = undefined;
       const stop = performance.now() + 1.65;
       do {
         if (this.pending.steps.next().done) { this.pending = undefined; break; }
       } while (urgent || performance.now() < stop);
+    } else if (this.relight || this.maskSun.distanceToSquared(this.world.lighting.direction) > .003) {
+      // A three-degree change moves the average shadow by one texel.
+      // Only work in spare frames. A new district always takes priority.
+      this.relight ??= this.castShadows();
+      const stop = performance.now() + .45;
+      do {
+        if (this.relight.next().done) { this.relight = undefined; break; }
+      } while (performance.now() < stop);
     }
+    this.sea.material.color.setHex(this.world.lighting.waterHorizon);
     this.land?.geometry.select(this.frustum, this.group.position);
+    if (this.buildings) cullDistrict(this.buildings, this.frustum, this.group.position);
     this.riverDetail?.(distance2, this.frustum);
     this.sea.position.set(at.x, -.22, -at.z);
     const animate = voyage && !this.reduced?.matches;

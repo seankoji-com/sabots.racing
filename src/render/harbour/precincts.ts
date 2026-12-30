@@ -14,6 +14,9 @@ export const cabarita = (x: number, z: number) => x > -4844 && x < -4696 && z > 
 export const charlesStreet = (x: number, z: number) => x > -14815 && x < -14724 && z > 2542 && z < 2630;
 export const terminal = (x: number, z: number) =>
   z > -2474 && z < -2188 && x > 3673 + .158 * (z + 2338) && x < 3766;
+// The colonnade bends from the ferry wharves to the Opera House steps.
+export const eastQuay = (x: number, z: number) =>
+  z > -2658 && z < -2275 && x > 3940 && x < 4010 + Math.max(0, (z + 2490) * .63);
 export const museum = (x: number, z: number) =>
   x > 2592 && x < 2730 && z < -3464 && z > -3608;
 export const bushPoint = (x: number, z: number) =>
@@ -61,7 +64,7 @@ export function builtSite(x: number, z: number) {
     (x > 1090 && x < 1530 && z < -2950 && z > -3370) ||
     (x > 2166 && x < 2260 && z > -838 && z < -666) ||
     (x > 2300 && x < 2460 && z < -1650 && z > -1846);
-  if (x < 6000) return terminal(x, z) || walsh(x, z) || midwayEdge(x, z) < 0 || woolloomooloo(x, z) ||
+  if (x < 6000) return terminal(x, z) || eastQuay(x, z) || walsh(x, z) || midwayEdge(x, z) < 0 || woolloomooloo(x, z) ||
     (x > 5260 && x < 5480 && z < -2470 && z > -2920);
   return (x > 7000 && x < 7120 && z < -1760 && z > -1850) ||
     (x > 7506 && x < 7642 && z > 1481 && z < 1569) ||

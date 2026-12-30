@@ -8,6 +8,8 @@ import { bearingTo, clamp, difference, radians, unit, wrap } from "../sim/math";
 import { heelFor, toWorld, yawFor } from "./frame";
 import { Spring } from "./spring";
 import { rowingPose } from "../sim/rowers";
+import { smoothstep } from "./sabot/dims";
+import { wreckOrigin } from "./wreck";
 
 const BACK = 8.4;
 const UP = 3.05;
@@ -195,6 +197,24 @@ export class ChaseCamera {
     const lean = calm ? this.lean.snap(0) : to(this.lean, heel);
     this.camera.rotateZ(heelFor(lean));
   }
+}
+
+/** Look in from open water. Following the path of the throw from
+ * behind would put the lens inside a passing double-ended ferry. */
+export function frameHarbourRescue(camera: PerspectiveCamera, voyage: Voyage, boat: Boat, age: number, still: boolean) {
+  const { push } = boat.wreck!;
+  const { x, z } = wreckOrigin(boat, age);
+  const close = still ? 0 : smoothstep(1.8, 4.6, age);
+  const pan = still ? 0 : 2 * smoothstep(8, 9.5, age) * (1 - smoothstep(9.5, 10.8, age));
+  const reach = 16 - 2.4 * close + Math.max(0, 5 / camera.aspect - 5);
+  const along = 6.5 - 4 * close;
+  const eyeX = x + push.x * reach - push.z * along, eyeZ = -z - push.z * reach - push.x * along;
+  const dx = eyeX - boat.x, dz = eyeZ + boat.z;
+  const pull = coastAvoidance(voyage, boat, dx, dz);
+  camera.position.set(eyeX - dx * pull, 6 - 3 * close + 10 * pull, eyeZ - dz * pull);
+  const aim = 3.4 + 3.4 * close;
+  camera.up.set(0, 1, 0);
+  camera.lookAt(x + push.x * aim - push.z * pan, 1.6 - 1.05 * close, -z - push.z * aim - push.x * pan);
 }
 
 // Start swinging up and in before a bank, pile or rig reaches the sight line.

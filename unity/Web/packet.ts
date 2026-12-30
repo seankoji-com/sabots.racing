@@ -11,6 +11,7 @@ import { drawGusts, GUST_TEXELS } from "../../src/render/water/gust-map";
 import { offset, type Target } from "../../src/challenges/course";
 import { createWindArrows, WIND_ARROWS } from "../../src/render/wind-arrows";
 import { createChop } from "../../src/render/water/surface";
+import { bowContact, type BowContact } from "../../src/render/water/encounter";
 import { createFish } from "../../src/render/fish";
 import { beatWing, BIRDS, createFlock, gullFade, gullPose } from "../../src/render/gulls";
 import { silverGull } from "../../src/render/silver-gull";
@@ -25,13 +26,13 @@ import { capsizeRoll, inWater } from "../../src/render/sabot/sailor-pose";
 
 // Keep in sync with FleetFrame.cs. One view over WebAssembly memory is valid for
 // one Update only, since the player can grow its heap afterwards.
-export const VERSION = 9;
+export const VERSION = 11;
 const BOATS = 22, STRIDE = 26, MARKS = 16;
 const FIRST = 64, PINS = FIRST + BOATS * STRIDE;
 const BURST = PINS + MARKS * 4, WIND = BURST + 3;
 const PATCHES = WIND + 1 + WIND_ARROWS * 6;
 const FISH = PATCHES + 2 + GUST_TEXELS ** 2;
-const LIGHT = FISH + 10, HITS = LIGHT + 7;
+const LIGHT = FISH + 10, BOW = LIGHT + 8, HITS = BOW + 4;
 const FLOCK = HITS + 1 + IMPACTS * 6, RIBS = 29, GULL = 8 + RIBS * 4;
 const JELLIES = FLOCK + 1 + BIRDS * GULL, BELLS = 16;
 const QUADS = JELLIES + 1 + BELLS * 12, QUAD = 8 + CREW * JOINTS * 12;
@@ -73,12 +74,16 @@ interface Scene {
 
 export class Packet {
   readonly chop = createChop("high");
+  bow?: BowContact;
+  private hull?: Boat;
+  readonly sample = (x: number, z: number, t: number) => this.heightAt(x, z, t);
   // Reuse the original gust, waterline and lee calculations. Only the sampled
   // positions, strengths and phases cross into Unity's single wind mesh.
   readonly breeze = createWindArrows(new View());
   private readonly pond = new View();
   private readonly fish = createFish(this.pond);
   private readonly follow = createFlock();
+  readonly birds: ReturnType<typeof gullPose>[] = [];
   private readonly ribs = silverGull().wings[0].ribs;
   private readonly drift = jellyfish(this.pond);
   private readonly bells = this.pond.getObjectByName("moon-jellies") as InstancedMesh;
@@ -275,6 +280,18 @@ export class Packet {
     const way = unit(state.boat.heading), travel = s.shutter ?? 0;
     f[LIGHT+3] = way.x * travel; f[LIGHT+4] = way.z * travel;
     f[AHEAD] = s.ahead?.x ?? 0; f[AHEAD+1] = -(s.ahead?.y ?? 0);
+    f[LIGHT+7] = +s.still;
+    // The exact same contact drives the drops crossing the lens and the
+    // splash at the ear. Preserve its launch time for the full parabola.
+    const own = boats[0], previous = this.hull === own && !s.jump ? this.bow?.waterline : undefined;
+    this.hull = own;
+    this.bow = s.preview || own.wreck || own.recover > 0 ? undefined :
+      bowContact(own, { time, heightAt: this.sample }, previous);
+    const hit = this.bow?.waterline;
+    f[BOW] = this.bow?.load ?? 0;
+    f[BOW+1] = this.bow?.rail ?? 0;
+    f[BOW+2] = s.still ? 0 : hit?.impulse ?? 0;
+    f[BOW+3] = hit?.impulse ? Math.min(1, time - hit.lastBreak) : 1;
     this.wildlife(f, s);
     this.quads(f, s);
     const hits = this.impacts;
@@ -304,10 +321,11 @@ export class Packet {
 
     const flying = !preview && !still;
     f[FLOCK] = +flying;
+    this.birds.length = flying ? BIRDS : 0;
     if (flying) {
       const centre = this.follow(dt, boat);
       for (let bird = 0; bird < BIRDS; bird++) {
-        const pose = gullPose(bird, time, centre), k = FLOCK + 1 + bird * GULL;
+        const pose = this.birds[bird] = gullPose(bird, time, centre), k = FLOCK + 1 + bird * GULL;
         toWorld(pose.x, pose.z, pose.y, this.at);
         const q = this.turn.setFromEuler(this.angles.set(0, -pose.heading * Math.PI / 180, -pose.bank));
         f[k] = this.at.x; f[k+1] = this.at.y; f[k+2] = -this.at.z;

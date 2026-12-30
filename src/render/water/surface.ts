@@ -1,6 +1,6 @@
 import { hullWaveGLSL } from "./hull-wave";
 import { washGLSL } from "./wash";
-import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3, Vector4 } from "three";
+import { Box3, BufferAttribute, BufferGeometry, Float32BufferAttribute, Frustum, Matrix4, Vector3, Vector4, type Camera } from "three";
 import { radians, unit } from "../../sim/math";
 import { windToward, type Quality } from "../frame";
 import type { Sea } from "../../harbour/weather";
@@ -44,21 +44,77 @@ export function createWaterGrid(quality: Quality) {
   const width = 2 * half + 1;
   const positions = new Float32Array(width * width * 3);
   const indices = new Uint16Array((width - 1) ** 2 * 6);
-  let triangle = 0;
   for (let z = 0; z < width; z++) {
     for (let x = 0; x < width; x++) {
       const vertex = z * width + x;
       positions[vertex * 3] = x - half;
       positions[vertex * 3 + 2] = z - half;
-      if (z === width - 1 || x === width - 1) continue;
-      indices.set([vertex, vertex + width, vertex + 1, vertex + 1, vertex + width, vertex + width + 1], triangle);
-      triangle += 6;
+    }
+  }
+
+  // Store patches in bearing order. Looking down the middle of that
+  // sequence lets us skip the water behind the camera in one draw.
+  // Both grids divide into 18 patches per side (14 or 9 quads each).
+  const size = (width - 1) / 18;
+  const extent = (cell: number) => {
+    const m = cell * gridStep(quality);
+    const u = Math.max(-1, Math.min(1, m / NEAR_SPAN));
+    return m + 7 * u ** 9 + 1173 * u ** 65;
+  };
+  const patches: { x: number; z: number; bounds: Box3; bearing: number }[] = [];
+  for (let z = -half; z < half; z += size) {
+    for (let x = -half; x < half; x += size) {
+      // The lattice can snap half a cell either way before stretching.
+      // Leave room for Gerstner displacement, swell and crossing wakes.
+      const bounds = new Box3(
+        new Vector3(extent(x - .6) - .5, -3, extent(z - .6) - .5),
+        new Vector3(extent(x + size + .6) + .5, 3, extent(z + size + .6) + .5),
+      );
+      // Sort from just behind the eye to keep the four nearest patches
+      // together even when the camera looks almost straight down.
+      patches.push({ x, z, bounds, bearing: Math.atan2(x + size / 2, size - z) });
+    }
+  }
+  patches.sort((a, b) => a.bearing - b.bearing);
+  let triangle = 0;
+  for (const patch of patches) {
+    for (let z = patch.z; z < patch.z + size; z++) {
+      for (let x = patch.x; x < patch.x + size; x++) {
+        const i = (z + half) * width + x + half;
+        indices[triangle++] = i;
+        indices[triangle++] = i + width;
+        indices[triangle++] = i + 1;
+        indices[triangle++] = i + 1;
+        indices[triangle++] = i + width;
+        indices[triangle++] = i + width + 1;
+      }
     }
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.setIndex(new BufferAttribute(indices, 1));
-  return geometry;
+  const clip = new Matrix4(), local = new Matrix4(), view = new Frustum();
+  const stride = size * size * 6;
+  return Object.assign(geometry, {
+    select(camera: Camera, scale = 1) {
+      // The art studio allows wave heights well beyond the sailing range.
+      if (Math.abs(scale) > 3) {
+        geometry.setDrawRange(0, indices.length);
+        return 1;
+      }
+      // A half-turn preserves every sample and each quad's diagonal.
+      // Work relative to the eye in xz, with sea level fixed at y = 0.
+      const eye = camera.matrixWorld.elements;
+      const turn = eye[10] < 0 ? -1 : 1;
+      local.makeScale(turn, 1, turn).setPosition(eye[12], 0, eye[14]);
+      view.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(local));
+      let start = 0, end = patches.length;
+      while (start < end && !view.intersectsBox(patches[start].bounds)) start++;
+      while (end > start && !view.intersectsBox(patches[end - 1].bounds)) end--;
+      geometry.setDrawRange(start * stride, (end - start) * stride);
+      return turn;
+    },
+  });
 }
 
 const HULL_HALF_LENGTH = 0.9;
@@ -197,6 +253,7 @@ export const waveVertex = /* glsl */ `
   uniform vec4 waves[WAVE_COUNT];
   uniform vec4 trains[${TRAINS}];
   uniform float phases[WAVE_COUNT];
+  uniform float gridTurn;
   uniform float time;
   varying vec3 vWaterPosition;
   varying vec3 vWaterNormal;
@@ -204,7 +261,7 @@ export const waveVertex = /* glsl */ `
   varying float vHullLift;
 
   void main() {
-    vec2 point = waterGridPoint(position.xz, cameraPosition.xz);
+    vec2 point = waterGridPoint(position.xz * gridTurn, cameraPosition.xz);
     vec2 displacement = vec2(0.0);
     vec2 slope = vec2(0.0);
     mat2 tangent = mat2(1.0);

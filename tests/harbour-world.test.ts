@@ -12,6 +12,7 @@ import { parseEnvironment } from "../src/render/environment/data";
 import { lightingFor } from "../src/render/environment/sun";
 import { createTrees } from "../src/render/environment/trees";
 import { HarbourView } from "../src/render/harbour";
+import { GroundShadows } from "../src/render/harbour/ground-shade";
 import { openingLeaf } from "../src/render/harbour/bridges";
 import { buildMask, buildTerrain, Ground, riverBank } from "../src/render/harbour/terrain";
 import type { ShoreMask, WaterView } from "../src/render/water";
@@ -89,7 +90,15 @@ test("the bridge throws shade in the sun direction without changing navigable de
   const under = at(HARBOUR.x - HARBOUR.height);
   expect(data[under]).toBe(255);
   expect(data[under + 2]).toBe(255);
-  expect(data[at(HARBOUR.x + HARBOUR.height) + 2]).toBe(0);
+  const opposite = at(HARBOUR.x + HARBOUR.height);
+  expect(data[opposite + 2]).toBe(0);
+  const sunset = buildMask(chart, HARBOUR, 30, new Vector3(-1, 1, 0).normalize(), mask.value, true);
+  let next = sunset.next();
+  while (!next.done) next = sunset.next();
+  const evening = featherShoreMask(next.value);
+  expect(evening[under + 2]).toBe(0);
+  expect(evening[opposite + 2]).toBe(255);
+  expect(evening.filter((_, i) => i % 4 !== 2)).toEqual(data.filter((_, i) => i % 4 !== 2));
   expect([...data.slice(0, 4)]).toEqual([255, 0, 0, 255]);
 });
 
@@ -155,6 +164,40 @@ test("late river houses build across frames without changing the visible bank if
     clock.mockRestore();
     dimensions.mockRestore();
   }
+});
+
+test("the shore keeps the last complete set of shadows through a cancelled rebuild and moves them with the light", () => {
+  const shade = new GroundShadows("high");
+  const site = { x: 3040, z: -1700 };
+  const group = new Group();
+  const trees = new InstancedMesh(new BufferGeometry(), new MeshBasicMaterial(), 16);
+  trees.name = "foreshore-trees";
+  group.add(trees);
+  for (let i = 0; i < trees.count; i++)
+    trees.setMatrixAt(i, new Matrix4().makeScale(5, 16, 2).setPosition(site.x, 4, -site.z - 5 * i));
+
+  const draw = (sun: Vector3) => {
+    for (const _ of shade.prepare(site, sun, group)) { /* Complete the tile. */ }
+    shade.install(site);
+    return shade.map.image.data!;
+  };
+  const left = draw(new Vector3(1, 1, 0).normalize());
+  const width = shade.map.image.width, middle = (width + 1) * width / 2;
+  const reach = Math.round(8.8 * width * shade.frame.z);
+  expect(left[middle]).toBeGreaterThan(100);
+  expect(left[middle - reach]).toBeGreaterThan(100);
+  expect(left[middle + reach]).toBe(0);
+  const original = left.slice();
+  const cancelled = shade.prepare({ x: site.x + 128, z: site.z }, new Vector3(0, 1, 0), group);
+  expect(cancelled.next().done).toBe(false);
+  cancelled.return();
+  expect(shade.map.image.data).toBe(left);
+  expect(shade.frame.x).toBe(site.x);
+  expect(Buffer.compare(Buffer.from(left.buffer), Buffer.from(original.buffer))).toBe(0);
+  const right = draw(new Vector3(-1, 1, 0).normalize());
+  expect(right[middle - reach]).toBe(0);
+  expect(right[middle + reach]).toBeGreaterThan(100);
+  expect(draw(new Vector3(0, 1, 0))).toBe(left);
 });
 
 test("river strips draw contiguous banks, including the last triangle, and reset for a race", () => {

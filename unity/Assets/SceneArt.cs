@@ -79,6 +79,7 @@ namespace TomTom
                 mat.SetFloat("_Hull", 1);
             }
             if (part.kind == "ground") mat.SetFloat("_Terrain", 1);
+            if (part.name.StartsWith("house-walls")) mat.SetFloat("_Windows", 1);
             if (part.kind == "bank" || part.kind == "ground") mat.SetFloat("_Distant", skyline ? 2 : 1);
             materials.Add(key, mat);
             return mat;

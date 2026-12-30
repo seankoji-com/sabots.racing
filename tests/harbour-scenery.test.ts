@@ -8,7 +8,7 @@ import { houseBase } from "../src/render/environment/houses";
 import { lightingFor } from "../src/render/environment/sun";
 import { createTrees } from "../src/render/environment/trees";
 import { treeFootings } from "../src/render/harbour";
-import { campground } from "../src/render/harbour/precincts";
+import { campground, eastQuay } from "../src/render/harbour/precincts";
 import { flight } from "../src/render/harbour/flight";
 import { clubSailing, Reach, reaches } from "../src/render/harbour/sailing";
 import { districts } from "../src/render/harbour/scenery";
@@ -118,14 +118,14 @@ for (const quality of ["low", "high"] as const) {
     const make = districts(ground, lightingFor("afternoon"), quality,
       { data, trees: new Group(), canopy: texture, spires: texture, facades: texture, treeWind: new Vector3() });
     const names = new Set<string>();
-    for (const [x, z] of [[-76, 112], [1150, 320], [-3800, -600], [8200, -2400], [10173, -690], [3508, -1422], [7810, -401]]) {
+    for (const [x, z] of [[-76, 112], [1150, 320], [-3800, -600], [8200, -2400], [10173, -690], [3508, -1422], [3875, -2428], [7810, -401], [10161, -567], [10540, 3920], [1870, -1515]]) {
       const group = finish(make({ x, z }));
       expect(group.children.length).toBeLessThanOrEqual(46);
       let count = 0;
       for (const mesh of group.children) {
         if (!(mesh instanceof InstancedMesh)) throw Error("Unbatched shore detail");
         count += mesh.count;
-        if (!/^foreshore-(boat-sheds|sea-walls|beach-chairs|dinghies|reef|passengers)$/.test(mesh.name)) continue;
+        if (!/^foreshore-(boat-sheds|slipways|sea-walls|beach-chairs|dinghies|reef|passengers|picnic-sails|boat-racks|lifebuoys|patrol-flags|rushes)$/.test(mesh.name)) continue;
         names.add(mesh.name);
         mesh.geometry.computeBoundingBox();
         const { min, max } = mesh.geometry.boundingBox!;
@@ -139,7 +139,41 @@ for (const quality of ["low", "high"] as const) {
       }
       expect(count).toBeLessThan(quality === "high" ? 48000 : 24000);
     }
-    expect(names.size).toBe(6);
+    expect([...names].sort()).toEqual([
+      "beach-chairs", "boat-racks", "boat-sheds", "dinghies", "lifebuoys", "passengers",
+      "patrol-flags", "picnic-sails", "reef", "rushes", "sea-walls", "slipways",
+    ].map(name => "foreshore-" + name));
+  });
+
+  test(quality + " sets the eastern Quay arcade back from the wall and keeps a level public walk", () => {
+    const ground = new Ground(chart);
+    const group = finish(districts(ground, lightingFor("afternoon"), quality)({ x: 3860, z: -2460 }));
+    const paving: Matrix4[] = [], tables: Vector3[] = [];
+    let balconyEdges = 0;
+    for (const mesh of group.children) {
+      if (!(mesh instanceof InstancedMesh) || !/^foreshore-(balconies|picnic-sails|houses|wharves)$/.test(mesh.name)) continue;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, transform);
+        vec.setFromMatrixPosition(transform);
+        if (!eastQuay(vec.x, -vec.z)) continue;
+        if (mesh.name === "foreshore-picnic-sails") tables.push(vec.clone());
+        if (mesh.name === "foreshore-wharves" && vec.y < 2.3) paving.push(transform.clone().invert());
+        if (mesh.name === "foreshore-balconies" && vec.y > 10) balconyEdges++;
+        for (const u of [-.5, .5]) for (const w of [-.5, .5]) {
+          vec.set(u, 0, w).applyMatrix4(transform);
+          if (protrudes(vec.x, -vec.z)) throw Error(mesh.name + " breaks the quay wall at " + vec.toArray());
+        }
+      }
+    }
+    expect(tables.length).toBeGreaterThan(8);
+    for (const table of tables) {
+      expect(ground.height(table.x, -table.z)).toBeLessThan(table.y);
+      expect(paving.some(inv => {
+        vec.copy(table).applyMatrix4(inv);
+        return Math.abs(vec.x) < .5 && Math.abs(vec.z) < .5 && Math.abs(vec.y - .5) < .001;
+      })).toBe(true);
+    }
+    expect(balconyEdges).toBeGreaterThan(40);
   });
 
   test(quality + " limits the sailing wash, keeps space for ferries and clears the buffer next frame", () => {
