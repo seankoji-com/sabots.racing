@@ -6,7 +6,7 @@ test("the sky and its reflection survive a graphics reset during a race", async 
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", entry => { if (entry.type() === "error") errors.push(entry.text()); });
   let clouds = 0;
-  page.on("request", request => { if (request.url().endsWith("/river-clouds.webp")) clouds++; });
+  page.on("request", request => { if (/\/river-clouds(-small)?\.webp$/.test(request.url())) clouds++; });
   await page.goto("/?fixedDpr&quality=" + info.project.name);
   await startRiver(page);
   await page.evaluate(() => window.__tomtom.look("club"));

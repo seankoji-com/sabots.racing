@@ -1,5 +1,5 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { Matrix4, Quaternion, Texture, Vector3, WebGLRenderer, type Material, type Object3D, type Scene } from "three";
+import { DefaultLoadingManager, Matrix4, Quaternion, Texture, Vector3, WebGLRenderer, type Material, type Object3D, type Scene } from "three";
 import { bindCouch } from "./couch";
 import { bindClubhouse, recordFinish, storageKey } from "./clubhouse";
 import { bindGamepad } from "./gamepad";
@@ -93,7 +93,16 @@ const quality: Quality = resolveQuality(
   matchMedia("(pointer: coarse)").matches,
   navigator.hardwareConcurrency,
 );
-/** Art-check views such as `?debugCam=abeam`; changes the camera only. */
+// Select assets before the first texture request. Low keeps every building
+// and all three lighting channels, saving 28 MiB of texture storage.
+if (quality === "low") {
+  DefaultLoadingManager.setURLModifier(url => {
+    if (url === "environment/river-frontages.webp") return "environment/river-frontages-small.webp";
+    if (url === "environment/river-clouds.webp") return "environment/river-clouds-small.webp";
+    return url;
+  });
+}
+/** Art-check views such as `?debugCam=abeam` hold the selected starting light. */
 let debugCam = params.get("debugCam");
 /** Which boat an art-check view frames: a rival's number in the fleet (`&debugBoat=2`) or `ghost`. Tom Tom when absent. */
 let debugBoat = params.get("debugBoat");
