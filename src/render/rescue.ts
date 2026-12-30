@@ -1,9 +1,8 @@
 import { Group, InstancedMesh, MeshBasicMaterial, Object3D, SphereGeometry } from "three";
 import type { Boat } from "../sim/boat";
-import { boarding, RESCUE_SECONDS } from "../sim/wash";
+import { boarding, rescuePose, RESCUE_SECONDS } from "../sim/wash";
 import { ClubRib } from "./club-rib";
 import { smoothstep } from "./sabot/dims";
-import { wreckOrigin } from "./wreck";
 
 export class Rescue {
   readonly group = new Group();
@@ -19,13 +18,11 @@ export class Rescue {
 
   update(boat: Boat, age: number) {
     const { push } = boat.wreck!;
-    const origin = wreckOrigin(boat,age);
-    const approach = Math.max(0,5.5-age), away = Math.max(0,age-8);
-    this.approach = 1.7 * approach ** 2;
-    const travel = this.approach - 2.7 * away ** 2;
-    const speed = Math.min(1,Math.abs(travel)*.45);
-    this.group.visible = age >= 1 && age < RESCUE_SECONDS;
-    this.group.position.set(origin.x + push.x*7.6 + push.z*travel, .032*Math.sin(age*4), -origin.z - push.z*7.6 + push.x*travel);
+    const pose = rescuePose(boat, age);
+    this.approach = pose.approach;
+    const speed = Math.min(1, Math.abs(pose.travel) * .45);
+    this.group.visible = pose.visible;
+    this.group.position.set(pose.x, .032 * Math.sin(age * 4), -pose.z);
     this.group.rotation.set(0, Math.atan2(push.z,push.x), 0);
     this.rib.steer(age);
     this.rib.rotation.x = speed*.055;

@@ -776,7 +776,7 @@ function update(f: Float32Array) {
     ghost: ghostVisible ? ghost.draw(race.tick) : undefined,
   });
   sound.update(chase.camera, !preview && !ladder.run ? drawnTick * TICK : null, docked, {
-    time: sceneTime, heightAt: packet.sample, birds: packet.birds, bow: packet.bow,
+    time: sceneTime, heightAt: packet.sample, birds: packet.birds, bow: packet.bow, still: reducedMotion.matches,
   });
   jump = false;
   drawnAt.x = shown.boat.x;

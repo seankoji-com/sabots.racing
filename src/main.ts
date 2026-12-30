@@ -32,7 +32,7 @@ import { bindInputMode, bindKeyboard, bindTouch, controlNames, type InputSink } 
 import { bindFeelMode, spinHud, syncHud } from "./hud";
 import { createBoatModel, fleetLivery, showWrecksStill, type BoatView } from "./render/boat";
 import { ClearView } from "./render/clear-view";
-import { ChaseCamera, debugView, frameSabot, overheadView } from "./render/camera";
+import { ChaseCamera, debugView, frameHarbourRescue, frameSabot, overheadView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
 import { PoseTrack } from "./render/pose-track";
 import { boatsNearestFirst, toWorld, type Quality } from "./render/frame";
@@ -640,6 +640,7 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   if (race.outing) {
     if (!script && freeFrom !== undefined) {
       harbour!.launch(race, freeFrom, homeClub);
+      views[0].prepareRescue(art => void compile(art, world.scene).catch(() => {}));
       rig.want();
     }
     try {
@@ -1261,7 +1262,9 @@ function frame(now: number) {
       chase.camera.translateZ(6 * pull);
       chase.camera.translateY(2.2 * pull);
       chase.camera.rotateX(-0.06 * pull);
-      if (shown.boat.wreck?.kind === "RiverCat" && wreckAt > 1.9 && !reducedMotion.matches) {
+      if (shown.voyage && shown.boat.wreck?.ferrySweep !== undefined) {
+        frameHarbourRescue(chase.camera, shown.voyage, shown.boat, wreckAt, reducedMotion.matches);
+      } else if (shown.boat.wreck?.kind === "RiverCat" && wreckAt > 1.9 && !reducedMotion.matches) {
         // Close in once the sailors land. Pan with the first few metres of the getaway.
         const camera = chase.camera;
         const { x, z } = wreckOrigin(shown.boat, wreckAt);
@@ -1374,7 +1377,7 @@ function frame(now: number) {
     // Boats near enough for it to show ride the slope of the waves, and their sailors sway with them.
     const near = Math.hypot(boat.x - camX, boat.z - camZ) < 32;
     views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : drawnTick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime),
-      surfaceAt: water.heightAt,
+      surfaceAt: water.heightAt, splash: near ? spray.splash : undefined,
       waterSlope: near ? water.slopeAt(boat.x, boat.z, boat.heading, sceneTime) : undefined, cameraDistance, lens: chase.camera.position });
     if (!boat.impact?.glareAt || boat.recover || preview || debugCam || shown.mode !== "sailing") return;
     const age = (drawnTick - boat.impact.tick) * TICK;
@@ -1422,7 +1425,7 @@ function frame(now: number) {
   // Birds hanging still in the air would look wrong, so reduced motion goes without them; art-check views too.
   gulls.update(sceneTime, sceneDt, shown.boat, !preview && !debugCam && !reducedMotion.matches, chase.camera.position);
   sound.update(chase.camera, rowingTime, docked, {
-    time: sceneTime, heightAt: water.heightAt, slaps: waterFrame.slaps, birds: gulls.poses,
+    time: sceneTime, heightAt: water.heightAt, slaps: waterFrame.slaps, birds: gulls.poses, still: reducedMotion.matches,
   });
   sailGuide(shown, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));

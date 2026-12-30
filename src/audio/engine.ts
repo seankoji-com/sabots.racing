@@ -19,6 +19,7 @@ export class AudioEngine {
   private readonly noise: AudioBuffer;
   private readonly voices: Record<Exclude<keyof Mix["levels"], "motor" | "bow">, Voice>;
   private readonly bow: ReturnType<Foley["loop"]>;
+  private readonly runoff: ReturnType<Foley["loop"]>;
   private readonly motors: ReturnType<AudioEngine["motor"]>[];
   private caller?: { bird: number; side: StereoPannerNode; until: number };
   private readonly rivals: { wash: Voice; luff: Voice; pan: AudioParam }[];
@@ -55,6 +56,7 @@ export class AudioEngine {
       data[i] = 0.55 * white + slow + fast;
     }
     this.bow = this.foley.loop("bow", this.spray);
+    this.runoff = this.foley.loop("bow", this.stern, 3.72);
     this.motors = [this.motor(0), this.motor(2.73)];
     this.voices = {
       wind: this.voice(850, 0.74, 0.31, 0.12, this.windSide),
@@ -199,7 +201,7 @@ export class AudioEngine {
         this.target(side.pan, pan * (large ? .85 : 1), now, .01);
         this.target(level.gain, note.level, now);
         this.target(prop.frequency, hz, now, .07);
-        this.target(harmonic.gain, fast ? .45 : sample ? .27 : .68, now);
+        this.target(harmonic.gain, fast ? .67 : sample ? .27 : .68, now);
         this.target(diesel.rate, Math.max(.55, hz / (large ? 53 : fast ? 80 : 60)), now, .002);
         this.target(diesel.level, sample ? fast ? 1.12 : large ? 2.55 : 2.05 : 0, now);
         this.target(churn.level, .57 * revs * near, now);
@@ -232,13 +234,21 @@ export class AudioEngine {
     const now = this.context.currentTime;
     this.foley.start();
     const v = this.voices;
+    const wet = this.foley.ready("bow");
     for (const key in v) {
       const layer = key as keyof typeof v;
-      const makeup = layer === "wash" ? (this.foley.ready("bow") ? .35 : .83) : 1;
+      // Leave space for the bubbles at the bow. Bring the synthetic wash
+      // back up if the recording is still loading or failed to decode.
+      const makeup = layer === "wash" ? (wet ? .19 : .83)
+        : layer === "wind" ? .74 : layer === "wake" && wet ? .64 : 1;
       this.target(v[layer].level, mix.levels[layer] * makeup, now);
     }
-    this.target(this.bow.level, this.foley.ready("bow") ? mix.levels.bow : 0, now);
+    this.target(this.bow.level, wet ? mix.levels.bow : 0, now);
     this.target(this.bow.rate, mix.bowRate, now, .004);
+    // At the transom the wake trails the turn. Let the water hiss die
+    // away behind the bow and run at its own pace, even on a steady reach.
+    this.target(this.runoff.level, wet ? .8 * mix.levels.wake : 0, now);
+    this.target(this.runoff.rate, .5 + .0013 * mix.wakeHz, now, .004);
     this.target(v.wind.hz, mix.windHz, now, 3);
     this.target(v.wash.hz, mix.washHz, now, 4);
     this.target(v.ripples.hz, mix.washHz + 550, now, 4);
@@ -284,7 +294,7 @@ export class AudioEngine {
   private play(cue: Cue, now: number) {
     const out = cue.name === "hull-slap" ? this.bus(cue.pan, 1.45) :
       cue.name === "wreck-crash" ? this.bus(cue.pan, 4.2) :
-      cue.name === "hull-impact" || cue.name === "buoy-impact" ? this.bus(cue.pan, 2.1) : this.master;
+      cue.name === "hull-impact" || cue.name === "buoy-impact" || cue.name === "swimmer-splash" ? this.bus(cue.pan, 2.1) : this.master;
     const burst = (from: number, to: number, q: number, duration: number, level: number, attack = 0.004) => {
       const source = this.noiseSource();
       const filter = this.context.createBiquadFilter();
@@ -376,11 +386,12 @@ export class AudioEngine {
         break;
       case "hull-slap": {
         const size = .77 + .45 * cue.strength;
-        const cut = waves[cue.strength > .65 ? 1 : 0];
-        const wet = this.foley.play("timber", cut, now, (1.03 + (cue.tick % 9) * .019) / size, .57 * cue.strength, out);
-        burst(1150 / size, 185, .85, .22 * size, wet ? .33 : .72, .012);
+        const variant = cue.tick % 11 < 5 ? 0 : 2;
+        const cut = waves[variant + (cue.strength > .65 ? 1 : 0)];
+        const wet = this.foley.play("timber", cut, now, (1.03 + (cue.tick % 9) * .019) / size, .68 * cue.strength, out);
+        burst(1150 / size, 185, .85, .22 * size, wet ? .25 : .72, .012);
         tone("sine", 148 / size, 78, .10 * size, .12);
-        burst(3600, 730, .85, .42 * size, wet ? .15 : .26, .065);
+        burst(3600, 730, .85, .42 * size, wet ? .095 : .26, .065);
         break;
       }
       case "cloth-rustle": burst(2300, 850, 0.9, 0.15, 0.21, 0.028); break;
@@ -417,22 +428,31 @@ export class AudioEngine {
           this.bus(cue.pan, 1.1), 0.03);
         break;
       case "rivercat-horn":
-        this.blast(now, 2.3, [92, 138], "sawtooth", 640 * (0.7 + 0.3 * cue.strength), 0.315 * cue.strength, 0.2,
+        this.blast(now, 2.3, [92, 138], "sawtooth", 820 * (0.7 + 0.3 * cue.strength), 0.46 * cue.strength, 0.2,
           this.bus(cue.pan, 2.35), 0.05);
         break;
       case "rowers-shout": this.shout(now, cue.strength, this.bus(cue.pan, 0.62)); break;
       // Run down by a powerboat: a splintering crunch, a deep thump, the mast going and a big splash.
       case "wreck-crash": {
         this.foley.play("timber", splinter, now, .86, .99 * cue.strength, out);
-        this.foley.play("timber", splash, now + .43, .73, .84 * cue.strength, out);
         this.foley.play("timber", knocks[1], now + .035, .69, .48 * cue.strength, out);
         burst(4200, 700, .7, .35, 1.02, .001);
         tone("triangle", 140, 48, .6, .37);
         tone("sine", 83, 36, 1.18, .54);
         burst(2600, 520, 1.4, .5, .9, .18);
-        burst(3100, 180, .55, 1.75, 1.27, .45);
+        burst(3100, 180, .55, 1.04, 1.16, .29);
         break;
       }
+      case "hull-landing":
+        this.foley.play("timber", splash, now, .83, .86, out);
+        tone("sine", 116, 53, .47, .31);
+        burst(2900, 225, .58, 1.1, 1.35, .038);
+        break;
+      case "swimmer-splash":
+        this.foley.play("timber", waves[cue.strength < .75 ? 0 : 1], now, 1.72 - cue.strength, .68 * cue.strength, out);
+        burst(3550, 360, .68, .58, .99, .018);
+        tone("sine", 174, 82, .21, .17);
+        break;
     }
   }
 

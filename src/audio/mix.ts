@@ -5,13 +5,13 @@ import { bowContact, type Waterline } from "../render/water/encounter";
 import { difference, radians, unit as unitHeading } from "../sim/math";
 import { gustFactor } from "../sim/gusts";
 import { sheetForWind } from "../sim/boat";
-import { inPathAhead, type Pass } from "../sim/wash";
+import { HULL_FLIGHT, inPathAhead, splashdown, type Pass } from "../sim/wash";
 import { racePlace, TICK_RATE, type RaceState } from "../sim/race";
 
 export type CueName = "countdown-pip" | "start-horn" | "finish-horn" | "rival-pip" |
   "warning-horn" | "preparatory-horn" | "one-minute-horn" | "recall-horn" |
   "hull-impact" | "buoy-impact" | "hull-slap" | "cloth-rustle" | "sail-fill" | "boom-crack" | "block-click" | "board-clunk" |
-  "tiller-creak" | "capsize-splash" | "afloat-splash" | "wreck-crash" |
+  "tiller-creak" | "capsize-splash" | "afloat-splash" | "wreck-crash" | "hull-landing" | "swimmer-splash" |
   "mark-chime" | "star-chime" | "fanfare-win" | "fanfare" | "gull" |
   "speedboat-horn" | "cruiser-horn" | "rivercat-horn" | "rowers-shout";
 /** `pan`, when set, places the sound left (−1) to right (1) of the listener. */
@@ -151,6 +151,19 @@ export function mixRace(
     else if (entry.text.startsWith("Started!") && race.startTime !== null && race.startTime <= 1) cue("star-chime", 1, tick);
   }
   if (nearestWreck) cues.push(nearestWreck);
+  // Let the sim time each landing. A pause mid-flight must also hold its sound.
+  if (b.wreck) {
+    const start = b.wreck.tick;
+    const landing = (delay: number, name: CueName, force: number, pan: number) => {
+      const tick = start + Math.ceil(delay * TICK_RATE);
+      if (prev.tick < tick && tick <= race.tick && race.tick - tick < TICK_RATE / 4) cue(name, force, tick, pan);
+    };
+    // On the harbour the shot looks back at the ferry from open water.
+    const side = b.wreck.ferrySweep === undefined ? .34 : -.34;
+    landing(HULL_FLIGHT, "hull-landing", 1, 0);
+    landing(splashdown(false), "swimmer-splash", .69, side);
+    if (race.assistance === "fun") landing(splashdown(true), "swimmer-splash", .79, -side);
+  }
   // A bow-first wash crossing earns a wash star in the finish card's logbook; let it be heard as it happens.
   if (next.cleanTacks > prev.cleanTacks && race.highlights) cue("star-chime", race.highlights.tacks.strength);
   else if (race.cleanCrossings > prev.crossings || (next.highlight && next.highlight !== prev.highlight)) cue("star-chime");
@@ -230,8 +243,8 @@ export function mixRace(
   const load = water?.load ?? speed, climb = water?.climb ?? 0;
   const lowRail = Math.max(-1, Math.min(1, b.heel / 25 + (water?.rail ?? 0))) * starboardPan;
   if (water?.strength && !prev.recovering) cue("hull-slap", water.strength, race.tick, water.side * starboardPan);
-  const motors = docked || race.mode !== "sailing" ? [] : race.voyage ? harbour?.motors ?? []
-    : pass && traffic ? [engineNote(pass, b, traffic)] : [];
+  const motors = docked || race.mode !== "sailing" ? [] : !race.voyage && pass && traffic
+    ? [engineNote(pass, b, traffic), ...(harbour?.motors ?? [])] : harbour?.motors ?? [];
   const sea = race.voyage?.sea;
   const seaNoise = sea ? .045 * Math.min(1, sea.fetch / 1800) + .09 * sea.swell : 0;
   const levels = {

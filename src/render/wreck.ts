@@ -2,17 +2,15 @@
 // rudder are torn off, the sailors fly out and splash down in their life jackets, and splinters rain on the water.
 // Everything is worked out from the seconds since the hit, so a replay draws the same wreck at the same tick.
 import {
-  BoxGeometry, Color, DoubleSide, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D,
-  Quaternion, RingGeometry, Vector3,
+  BoxGeometry, Color, Group, InstancedMesh, MeshStandardMaterial, Object3D, Quaternion, Vector3,
 } from "three";
 import type { Boat } from "../sim/boat";
-import { spunAngle, thrownDistance } from "../sim/wash";
+import { HULL_FLIGHT, spunAngle, thrownDistance } from "../sim/wash";
 import { seeded } from "./sabot/dims";
 import { toWorld, yawFor } from "./frame";
 
 const GRAVITY = 9.8;
-/** Seconds the hull is in the air, and how high it goes (metres). */
-export const HULL_FLIGHT = 1.3;
+/** Vertical speed just after the collision, metres per second. */
 const HULL_LIFT = 6.4;
 
 /** The hull's pose `age` seconds after the hit: lift above the water, roll and pitch in radians. Lands upside down. */
@@ -31,17 +29,20 @@ export function hullPose(age: number, side: number, time: number) {
   return { lift: 0.3 + 0.04 * Math.sin(time * 1.7), roll: side * Math.PI + 0.05 * Math.sin(time * 1.3), pitch: 0.04 * Math.sin(time * 1.1) };
 }
 
-/** Where the boat was struck, and which way she was heading: worked back from where the sim has thrown her since. */
+/** The point of impact, carried by the ferry's surge where there is one, and the original heading. */
 export function wreckOrigin(boat: Boat, age: number) {
   const w = boat.wreck!;
   const thrown = thrownDistance(age);
   return { x: boat.x - w.push.x * thrown, z: boat.z - w.push.z * thrown, heading: boat.heading - spunAngle(age, w.spin) };
 }
 
-/** Where to watch a wreck from: a little short of where she was struck, looking the way everything is thrown. */
+/** In the harbour the launch and debris are carried by the same surge.
+ * Keep the chase on the open side until the ferry has passed. */
 export function wreckView(boat: Boat, age: number) {
   const w = boat.wreck!;
   const origin = wreckOrigin(boat, age);
+  if (w.ferrySweep !== undefined)
+    return { x: origin.x + w.push.x * 3, z: origin.z + w.push.z * 3, heading: (Math.atan2(-w.push.x, -w.push.z) * 180 / Math.PI + 360) % 360 };
   return { x: origin.x - w.push.x * 2, z: origin.z - w.push.z * 2, heading: (Math.atan2(w.push.x, w.push.z) * 180 / Math.PI + 360) % 360 };
 }
 
@@ -102,12 +103,10 @@ export function placeThrow(object: Object3D, plan: Throw, boat: Boat, age: numbe
   return age - flight;
 }
 
-/** Splinters of hull and a few white rings where things hit the water, drawn in the scene's own frame. */
+/** Splinters of hull, drawn in the scene's own frame. */
 export class WreckDebris {
   readonly group = new Group();
   private readonly shards: InstancedMesh;
-  private readonly rings: Mesh[] = [];
-  private readonly ringMaterial: MeshBasicMaterial[] = [];
   private readonly flights: { v: Vector3; spin: Vector3; from: Vector3 }[] = [];
   private readonly pose = new Object3D();
 
@@ -135,22 +134,9 @@ export class WreckDebris {
       });
     }
     this.group.add(this.shards);
-    for (let i = 0; i < 4; i++) {
-      const material = new MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: DoubleSide });
-      const ring = new Mesh(new RingGeometry(0.55, 1, 28).rotateX(-Math.PI / 2), material);
-      ring.visible = false;
-      this.rings.push(ring);
-      this.ringMaterial.push(material);
-      this.group.add(ring);
-    }
   }
 
-  /**
-   * Draws the debris `age` seconds after the hit, struck at `origin` (sim metres) and pushed along `push`.
-   * `splashes` are where and how long ago things landed (negative: not yet).
-   */
-  update(origin: { x: number; z: number }, push: { x: number; z: number }, age: number, time: number,
-    splashes: { at: Vector3; since: number }[]) {
+  update(origin: { x: number; z: number }, push: { x: number; z: number }, age: number, time: number) {
     const centre = toWorld(origin.x, origin.z, 0, scratch);
     this.flights.forEach((f, i) => {
       // Thrown mostly the way the powerboat was going.
@@ -168,15 +154,6 @@ export class WreckDebris {
       this.shards.setMatrixAt(i, this.pose.matrix);
     });
     this.shards.instanceMatrix.needsUpdate = true;
-    this.rings.forEach((ring, i) => {
-      const splash = splashes[i];
-      const since = splash?.since ?? -1;
-      ring.visible = since >= 0 && since < 1.6;
-      if (!ring.visible) return;
-      ring.position.set(splash.at.x, 0.04, splash.at.z);
-      ring.scale.setScalar(0.6 + since * 3.2);
-      this.ringMaterial[i].opacity = 0.38 * (1 - since / 1.6) ** 1.5;
-    });
   }
 
   dispose() {
@@ -184,7 +161,5 @@ export class WreckDebris {
     this.shards.geometry.dispose();
     (this.shards.material as MeshStandardMaterial).dispose();
     this.shards.dispose();
-    for (const ring of this.rings) ring.geometry.dispose();
-    for (const material of this.ringMaterial) material.dispose();
   }
 }

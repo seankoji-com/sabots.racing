@@ -12,7 +12,8 @@ export const calls = [[0, .60], [.60, .75], [1.35, 1.25], [2.60, .85], [3.45, 1.
 export const knocks = [[0, .67], [.67, .66]] as const;
 export const splash = [1.33, 1.65] as const;
 export const splinter = [2.98, 3.22] as const;
-export const waves = [[6.20, 1.04], [7.24, 1.12]] as const;
+// Two pairs of light and heavy wave contacts.
+export const waves = [[6.20, 1.04], [7.24, 1.12], [8.36, .83], [9.19, .89]] as const;
 
 export class Foley {
   private readonly buffers: Partial<Record<Reel, AudioBuffer>> = {};

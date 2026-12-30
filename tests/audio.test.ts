@@ -424,6 +424,30 @@ describe("sailing sound", () => {
     camera.position.x = 5000;
     expect(mix().levels.motor).toBe(0);
   });
+
+  it("follows the rescue launch across the wreck, idling while the sailors climb aboard", () => {
+    const { race, b } = rig(), camera = new PerspectiveCamera(), right = new Vector3(1, 0, 0);
+    camera.position.set(0, 3, 9);
+    race.rivals.length = 0;
+    const listen = createListener();
+    Object.assign(b, { x: 0, z: 0, speed: 0, finished: true });
+    b.wreck = { kind: "RiverCat", tick: 0, spin: 220, push: { x: 0, z: 1 } };
+    const motor = (age: number, still = false) => {
+      race.tick = age * 60;
+      const scene = listen(race, camera, right, { ...field().frame, still });
+      return mixRace(race, snapshot(race), [], 0, 0, null, [], 1, false, scene).motors[0];
+    };
+    expect(motor(.5)).toBeUndefined();
+    const coming = motor(3), idle = motor(6), leaving = motor(10);
+    expect(coming.pan).toBeGreaterThan(.3);
+    expect(idle.revs).toBe(0);
+    expect(idle.level).toBeLessThan(coming.level);
+    expect(leaving.pan).toBeLessThan(-.3);
+    expect(leaving.hz).toBeGreaterThan(idle.hz);
+    expect(leaving.pass).toBe(coming.pass);
+    expect(motor(11)).toBeUndefined();
+    expect(motor(3, true)).toBeUndefined();
+  });
   it("turns the caller with the camera and makes no calls when there are no birds", () => {
     const { race, b } = rig(), camera = new PerspectiveCamera(), listen = createListener();
     const sea = field().frame;

@@ -384,7 +384,11 @@ export interface Boat {
    * Run down by a powerboat (src/sim/wash.ts): the tick it struck, what hit her, and the way she was thrown. A
    * wrecked boat is out of the race: `finished` is set with no finish time, and she drifts where she was thrown.
    */
-  wreck?: { tick: number; kind: string; push: Point; spin: number };
+  wreck?: {
+    tick: number; kind: string; push: Point; spin: number;
+    /** Extra metres carried out to the passing ferry's side by her bow wave. */
+    ferrySweep?: number;
+  };
   wake: WakePoint[];
   wakeClock: number;
 }
