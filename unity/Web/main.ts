@@ -34,7 +34,7 @@ import { bindFeelMode, spinHud, syncHud } from "../../src/hud";
 import { ClearView } from "../../src/render/clear-view";
 import { ChaseCamera, frameSabot, overheadView } from "../../src/render/camera";
 import { loadEnvironment } from "../../src/render/environment/data";
-import { lightingFor, parseTime } from "../../src/render/environment/sun";
+import { lightingFor, parseTime, sailSun } from "../../src/render/environment/sun";
 import { toWorld, type Quality } from "../../src/render/frame";
 import { Glide } from "../../src/render/glide";
 import { arrowTarget, createTargetArrow } from "../../src/render/target-arrow";
@@ -761,19 +761,22 @@ function update(f: Float32Array) {
       guide.style.top = (50 - projected.y * 50) + "%";
     }
   }
-  sound.update(chase.camera, !preview && !ladder.run ? drawnTick * TICK : null, docked);
   const moving = !preview && !overhead && heading === undefined && !shown.boat.wreck && !shown.boat.recover &&
     !shown.boat.finished && shown.mode === "sailing" && !shown.countdown;
   shutter = easeShutter(shutter, shutterTravel(moving ? shown.boat.speed : 0, blurOn, reducedMotion.matches), still ? 0 : dt);
   const ghostVisible = !race.freeSail && !preview && !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
+  const sunlight = sailSun(timeOfDay, preview || reducedMotion.matches ? 0 : drawnTick * TICK, sun);
   const version = packet.send(f, {
     state: shown, boats, selected: paint, twoUp, camera: chase.camera, preview,
     lesson: !!ladder.run, time: sceneTime, tick: drawnTick, preset, jump,
     dt, targets: preview ? undefined : ladder.run ?? shown.outing,
     showWind: running && !document.body.classList.contains("feel"), still: reducedMotion.matches,
-    daylight: timeOfDay === "afternoon" ? 0 : timeOfDay === "morning" ? -1 : 1, sun, shutter, ahead: clearView.ahead,
+    daylight: sunlight.blend, sun, shutter, ahead: clearView.ahead,
     goal: shown.boat.finished ? null : goal, line: finishing ? 2 : racing && shown.boat.phase === 0 ? 1 : 0,
     ghost: ghostVisible ? ghost.draw(race.tick) : undefined,
+  });
+  sound.update(chase.camera, !preview && !ladder.run ? drawnTick * TICK : null, docked, {
+    time: sceneTime, heightAt: packet.sample, birds: packet.birds, bow: packet.bow,
   });
   jump = false;
   drawnAt.x = shown.boat.x;

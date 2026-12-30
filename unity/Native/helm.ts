@@ -9,7 +9,7 @@ import { bearingTo, difference, distance } from "../../src/sim/math";
 import { ChaseCamera } from "../../src/render/camera";
 import { Glide } from "../../src/render/glide";
 import { wreckView } from "../../src/render/wreck";
-import { lightingFor } from "../../src/render/environment/sun";
+import { lightingFor, sailSun } from "../../src/render/environment/sun";
 import { Packet, PACKET_LENGTH } from "../Web/packet";
 
 const packet = new Packet(), sun = lightingFor("afternoon").direction, camera = new ChaseCamera(16/9);
@@ -103,11 +103,12 @@ export function render(dt:number, aspect:number, keys:number, command:number, le
   lens.updateMatrixWorld();
   const goal = race.freeSail ? race.outing?.course.targets[race.outing.index] : raceGuide(race).target;
   const line = !mode || race.freeSail || boat.finished ? 0 : boat.phase === 2 ? 2 : boat.phase === 0 ? 1 : 0;
+  const sunlight = sailSun("afternoon",mode ? tick*TICK : 0,sun);
   packet.send(message,{
     state:race, boats, selected:TOM_TOM, twoUp:race.assistance==="fun",
     camera:lens, preview:!mode,lesson:false,targets:mode ? race.outing : undefined,
     dt,showWind:!!mode && !boat.finished,still:false,time:elapsed,tick,preset:quality,jump,
-    daylight:0,sun,line,
+    daylight:sunlight.blend,sun,line,
   });
   hud[0]=mode; hud[1]=race.countdown; hud[2]=boat.finishTime ?? boat.time;
   hud[3]=boat.speed*1.944; hud[4]=racePlace(race); hud[5]=boat.phase;

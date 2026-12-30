@@ -18,9 +18,10 @@ export const waterFragment = /* glsl */ `
   ${leeGLSL}
   #include <shadowmap_pars_fragment>
   #ifdef HAS_SKY
-    // The sky as it is drawn behind the scenery, clouds and all.
+    // Three light channels and coverage, instead of a frozen sky.
     uniform samplerCube skyMap;
     uniform float skySize;
+    uniform vec3 dayChannels;
   #endif
   uniform sampler2D rippleMap;
   uniform vec2 shutterOffset;
@@ -34,6 +35,7 @@ export const waterFragment = /* glsl */ `
   uniform vec2 wakeOrigin;
   uniform vec3 sunDirection;
   uniform vec3 sunLight;
+  uniform float sparkle;
   uniform vec3 horizon;
   uniform vec3 subsurface;
   uniform vec3 downwind;
@@ -134,7 +136,17 @@ export const waterFragment = /* glsl */ `
 
   vec3 skyAlong(vec3 ray, float skyLod) {
     #ifdef HAS_SKY
-      vec3 light = textureLod(skyMap, ray, skyLod).rgb;
+      vec4 cloud = textureLod(skyMap, ray, skyLod);
+      float late = dayChannels.b;
+      float lit = dot(cloud.rgb, dayChannels);
+      vec3 air = mix(vec3(.035,.245,.685), vec3(.056,.113,.285), late);
+      air = mix(air, mix(vec3(.925,1.17,1.46),vec3(.92,.58,.46),late), exp(-6.9*ray.y));
+      vec3 silver = mix(vec3(.25,.32,.45), vec3(.14,.121,.192), late)
+        + lit * (lit * mix(vec3(3.51,3.44,3.3), vec3(2.65,1.1,.45), late) + vec3(.42,.33,.21));
+      vec3 light = mix(air, silver, cloud.a);
+      float beam = max(0., dot(ray, sunDirection));
+      light += mix(vec3(1.,.86,.68),vec3(1.,.45,.17),late)
+        * ((.3 + .67 * late) * pow(beam,5.) + (1. + 1.8 * late) * pow(beam,58.));
       // Ripples too fine to draw take the edge off a bright cloud. The sun's own glare is left to the glitter.
       return 1.32 * light / (1.0 + 0.85 * max(light.r, max(light.g, light.b)));
     #else
@@ -478,7 +490,7 @@ export const waterFragment = /* glsl */ `
     float edge = min(9.0, 1.4 * wide);
     float shallow = (1.0 - smoothstep(0.6, 15.0 + edge, offshore)) * (1.0 - smoothstep(220.0, 420.0, distanceToEye));
     vec3 bottom = mix(vec3(0.22, 0.43, 0.32), vec3(0.190, 0.190, 0.105), shore.a);
-    vec3 body = mix(subsurface, bottom, shallow * 0.85);
+    vec3 body = mix(subsurface * vec3(.82, 1.12, 1.18), bottom, shallow * 0.85);
     body = mix(body, vec3(0.20, 0.33, 0.27), 0.6 * underbody);
     float sunward = dot(lean, sunDirection.xz);
     body *= .94 + .86 * clamp(sunward, -.4, .5);
@@ -521,7 +533,8 @@ export const waterFragment = /* glsl */ `
     // The sun in it: how much of this patch of water leans just the right way to throw it at the eye.
     vec3 halfway = normalize(sunDirection + view);
     vec2 miss = halfway.xz / halfway.y - lean;
-    float spread = 1.5 * rough * rough + 0.0016;
+    float oblique = 1. - smoothstep(.07,.67,sunDirection.y);
+    float spread = (1.5 + .46 * oblique) * rough * rough + .0023;
     float glare = exp(-0.5 * dot(miss, miss) / spread) / (6.2832 * spread);
     // Where a pixel holds many ripples, one of them picked at random stands for the lot: now and then it is the one
     // that throws the sun at the eye, which is what glitter is. On average it comes to the same light.
@@ -538,11 +551,17 @@ export const waterFragment = /* glsl */ `
       // Well off the sun's path the odd one that does would be a lone white speck, so there it stays a sheen.
       float path = smoothstep(0.05, 0.5, glare);
       // Further off more of them share a pixel, and the sparks close up into a shimmer.
-      float fine = mix(7.0, 1.8, smoothstep(16.0, 90.0, distanceToEye));
+      float fine = mix(1., mix(9.8, 2.2, smoothstep(16.0, 90.0, distanceToEye)), sparkle);
       glare = mix(glare, exp(-0.5 * fine * dot(facet, facet)) * fine / (6.2832 * spread), path * smoothstep(0.12, 0.4, unseen));
     }
     float glancing = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(halfway, view)), 5.0);
-    colour += sunLight * min(glare * glancing / (4.0 * max(view.y, 0.05) * pow(halfway.y, 4.0)), mix(5.0, 1.3, smoothstep(8.0, 40.0, distanceToEye))) * shadow;
+    // At low sun the odd steeper ripple lights up well outside the
+    // bright core. Its fleck travels with the wave, never with the eye.
+    float shine = max(0., dot(bounce(view, lean), sunDirection));
+    float twinkle = smoothstep(.035, .119, abs(lean.x + lean.y * .63));
+    float skirt = pow(shine, 19.) * (.035 + .25 * oblique) * twinkle * sparkle;
+    colour += sunLight * min(glare * glancing / (3.3 * max(view.y, 0.05) * pow(halfway.y, 4.0)) + skirt,
+      mix(6.0, 2.05, smoothstep(8.0, 40.0, distanceToEye))) * shadow;
 
     float cap = 0.0;
     // Crests that have bunched up tight enough spill down their faces, torn along the ripples. On a sheltered river in

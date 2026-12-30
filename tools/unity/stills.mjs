@@ -9,9 +9,13 @@ process.env.TOMTOM_UNITY = "1";
 const outDir = resolve(".artifacts/unity-port/stills");
 await build({ build: { outDir, emptyOutDir: true }, logLevel: "error" });
 const server = await preview({ build: { outDir }, preview: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
-const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+// Stills are frozen. They don't need a physical GPU or three simultaneous
+// copies of the whole river on a build host.
+const browser = await chromium.launch({ channel: "chrome", args: [
+  "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+] });
 try {
-  await Promise.all(["morning", "afternoon", "evening"].map(async time => {
+  for (const time of ["morning", "afternoon", "evening"]) {
     const context = await browser.newContext({ viewport: { width: 1600, height: 900 }, reducedMotion: "reduce" });
     const page = await context.newPage();
     page.on("pageerror", error => console.error(error.message));
@@ -29,11 +33,12 @@ try {
     });
     await page.addStyleTag({ content: `body > :not(#scene) { display:none !important }
       #scene { position:fixed !important; inset:0 !important; width:100% !important; height:100% !important }` });
-    await page.waitForFunction(() => window.__tomtom.frames() > 90, null, { timeout: 90_000 });
+    await page.waitForFunction(() => window.__tomtom?.unity && window.__tomtom.environment().ready &&
+      window.__tomtom.frames() > 8, null, { timeout: 150_000 });
     const png = resolve(outDir, `river-${time}.png`);
     await page.screenshot({ path: png });
     execFileSync("cwebp", ["-quiet", "-q", "72", png, "-o", resolve("unity/Player", `river-${time}.webp`)]);
     await context.close();
-  }));
+  }
 } finally { await browser.close(); await server.close(); }
 console.log("River pictures taken");

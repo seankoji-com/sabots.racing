@@ -2,18 +2,18 @@
 // The far bank used to be a photo wrapped on a cylinder; it is now modelled in 3D from open
 // map and elevation data (see ./environment and docs/CREDITS-environment.md).
 import {
-  ACESFilmicToneMapping, Color, CubeCamera, DirectionalLight, FogExp2, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial,
+  ACESFilmicToneMapping, Color, CubeCamera, DirectionalLight, FogExp2, Group, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial,
   UnsignedByteType, Vector3, HemisphereLight, PMREMGenerator, Scene, SRGBColorSpace, WebGLCubeRenderTarget, WebGLRenderer,
 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { coursePoint, markPoint, RACE_MARKS, RIVER_COURSE, startLine } from "../sim/boat";
-import { MeshBuilder } from "./environment/build";
+import { MeshBuilder, sceneryLight } from "./environment/build";
 import { createEnvironment, type Environment } from "./environment";
-import { riverSky } from "./environment/sky";
-import { lightingFor, type Lighting, type TimeOfDay } from "./environment/sun";
+import { riverSky, type SkyLight } from "./environment/sky";
+import { advanceLight, lightingFor, type Lighting, type TimeOfDay } from "./environment/sun";
 import { toWorld, type Quality } from "./frame";
 import { FINISH_FLAG, startBuoy, turningMark } from "./marks";
-import { horizonHaze, useHaze } from "./haze";
+import { useHaze } from "./haze";
 import { lightFor } from "./picture";
 
 export interface World {
@@ -24,6 +24,7 @@ export interface World {
   /** The river banks, trees, houses, club and moorings; loads shortly after start-up. */
   environment: Environment;
   setHarbour(active: boolean): void;
+  setDaylight(seconds: number, still: boolean): void;
   /** Keeps the sun's shadow camera centred on the player. */
   follow(x: number, z: number, time: number): void;
   /**
@@ -45,11 +46,7 @@ export function configureRenderer(renderer: WebGLRenderer, quality: Quality, pix
 
 export function createWorld(renderer: WebGLRenderer, quality: Quality, time: TimeOfDay = "afternoon", riverStudy = false, developed = false): World {
   const lighting = lightingFor(time);
-  if (riverStudy && time === "afternoon") {
-    lighting.hazeDensity = 0.00091;
-    lighting.waterHorizon = 0x6488a9;
-    lighting.sunIntensity = 3.3;
-  }
+  advanceLight(lighting, 0, riverStudy);
   renderer.toneMappingExposure = lighting.exposure;
   const scene = new Scene();
   scene.background = new Color(lighting.haze);
@@ -84,7 +81,7 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
 
   // Environment lighting from the sky so water and sail pick up real reflections.
   const envScene = new Scene();
-  envScene.add(riverStudy ? sky : sky.clone());
+  envScene.add(sky.clone());
   function lightScene() {
     const pmrem = new PMREMGenerator(renderer);
     if (riverStudy) uniforms.indirect.value = true;
@@ -93,60 +90,40 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     pmrem.dispose();
   }
   lightScene();
+  let reflected: SkyLight | undefined;
   if (riverStudy) {
-    scene.environmentIntensity = time === "evening" ? 1.65 : 2.4;
-    // The sky and its reflection always use the same light, even before the cloud map arrives.
-    const halfFloat = renderer.extensions.has("EXT_color_buffer_half_float")
-      || (renderer.capabilities.isWebGL2 && renderer.extensions.has("EXT_color_buffer_float"));
-    // Baked at startup, never per frame. 1024px per face gives crisp clouds & reflections.
-    const skyTarget = new WebGLCubeRenderTarget(quality === "high" ? 1024 : 256, {
-      type: halfFloat ? HalfFloatType : UnsignedByteType,
-      // Smaller copies for the water, whose ripples blur the sky they mirror.
-      minFilter: LinearMipmapLinearFilter,
-      magFilter: LinearFilter,
-      generateMipmaps: true,
-      depthBuffer: false,
-      stencilBuffer: false,
+    // Keep the cloud projection, not a photograph of a fixed sun. The
+    // river needs only the blurred levels. The visible sky samples the
+    // original high-resolution cloud atlas after the solids hide it.
+    const size = quality === "high" ? 256 : 128;
+    const skyTarget = new WebGLCubeRenderTarget(size, {
+      type: UnsignedByteType, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter,
+      generateMipmaps: true, depthBuffer: false, stencilBuffer: false,
     });
     const cubeCam = new CubeCamera(1, 10000, skyTarget);
-    const paintSky = (cloudy: boolean) => {
-      if (!renderer.getContext().isContextLost()) cubeCam.update(renderer, envScene);
-      // Kept until the clouds arrive: making the shader again would wait behind all the scenery's.
-      if (!cloudy) return;
-      // Keep the image on the CPU. It can be uploaded again even when offline.
-      uniforms.clouds.value?.dispose();
-      sky.geometry.dispose();
-      sky.material.dispose();
+    const paintClouds = () => {
+      if (renderer.getContext().isContextLost()) return;
+      uniforms.cloudMask.value = true;
+      try { cubeCam.update(renderer, envScene); }
+      finally { uniforms.cloudMask.value = false; }
     };
-    paintSky(!fillClouds);
-    fillClouds?.(() => paintSky(true));
-    // WebGL restores the renderer but the new render targets contain no pixels.
-    // Refill the same cube: the river and sunglasses both keep its texture.
-    renderer.domElement.addEventListener("webglcontextrestored", () => {
-      lightScene();
-      paintSky(true);
-    });
-    scene.background = skyTarget.texture;
-    if (developed) {
-      const haze = horizonHaze(renderer, skyTarget.texture, sunDirection);
-      (scene.fog as FogExp2).color.copy(haze.away);
-      // Haze mixed into open-ended light tells sooner than it did over the finished picture.
-      (scene.fog as FogExp2).density *= 0.82;
-      useHaze(haze, haze.away, sunDirection);
-    }
-  } else {
-    scene.add(sky);
-    renderer.domElement.addEventListener("webglcontextrestored", lightScene);
-  }
+    paintClouds();
+    fillClouds?.(paintClouds);
+    renderer.domElement.addEventListener("webglcontextrestored", () => { lightScene(); paintClouds(); });
+    scene.background = null;
+    sky.userData.noReflect = true;
+    sky.renderOrder = 100;
+    reflected = { map: skyTarget.texture, size, channels: uniforms.channels.value, sun: sunDirection, still: false };
+    scene.userData.skyLight = reflected;
+    if (developed) useHaze();
+  } else renderer.domElement.addEventListener("webglcontextrestored", lightScene);
+  scene.add(sky);
   const backdrop = northSydney();
-  const riverHaze = scene.fog.density;
+  const fog = scene.fog as FogExp2;
+  let harbour = false;
   scene.add(backdrop);
 
   const fill = new HemisphereLight(lighting.skyColour, lighting.groundColour, lighting.hemisphere);
-  if (riverStudy) {
-    fill.intensity *= time === "evening" ? 1.35 : 1.87;
-    fill.groundColor.set(time === "evening" ? 0x886e64 : 0x79969d);
-  }
   scene.add(fill);
   const sun = new DirectionalLight(lighting.sunColour, lighting.sunIntensity);
   sun.position.copy(sunDirection).multiplyScalar(80);
@@ -166,6 +143,40 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   sun.shadow.radius = 1.45;
   scene.add(sun, sun.target);
 
+  const ground = new Color(), sunset = new Color(0x886e64);
+  const applyHaze = () => { fog.density = lighting.hazeDensity * (riverStudy && developed ? .82 : 1) * (harbour ? .79 : 1); };
+  let previous = -1;
+  function setDaylight(seconds: number, still: boolean) {
+    if (reflected) {
+      reflected.still = still;
+      uniforms.sunburst.value = !still && !developed;
+    }
+    if (seconds === previous) return;
+    previous = seconds;
+    const blend = advanceLight(lighting, seconds, riverStudy), west = Math.max(0, blend);
+    uniforms.sunPosition.value.copy(sunDirection);
+    sun.color.setHex(lighting.sunColour);
+    sun.intensity = lighting.sunIntensity;
+    fill.color.setHex(lighting.skyColour);
+    fill.intensity = lighting.hemisphere * (riverStudy ? 1.87 - .52 * west : 1);
+    if (reflected) {
+      reflected.channels.set(Math.max(0, -blend), 1 - Math.abs(blend), west);
+      fill.groundColor.copy(ground.setHex(0x79969d).lerp(sunset, west));
+      scene.environmentIntensity = 2.4 - .75 * west;
+    } else fill.groundColor.setHex(lighting.groundColour);
+    renderer.toneMappingExposure = lighting.exposure;
+    if (riverStudy && developed) {
+      // Linear radiance a few degrees above the horizon (sky.ts).
+      fog.color.setRGB(.63 + .03 * west, .86 - .43 * west, 1.2 - .79 * west);
+    } else {
+      fog.color.setHex(lighting.haze);
+      if (developed) lightFor(fog.color, lighting.exposure, fog.color);
+    }
+    applyHaze();
+    sceneryLight.fill.value.setHex(lighting.skyColour).multiplyScalar(lighting.sceneryFill);
+    sceneryLight.gain.value = lighting.sceneryGain;
+  }
+  setDaylight(0, false);
   const environment = createEnvironment(scene, renderer, quality, lighting, riverStudy);
   const markBobs = addMarks(scene, quality, riverStudy);
   const shadowAt = new Vector3(), shadowKept = new Matrix4(), carried = new Matrix4();
@@ -181,9 +192,11 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     sun,
     lighting,
     environment,
+    setDaylight,
     setHarbour(active) {
       backdrop.visible = !active;
-      (scene.fog as FogExp2).density = active ? riverHaze * .79 : riverHaze;
+      harbour = active;
+      applyHaze();
       environment.setHarbour(active);
     },
     markBobs,

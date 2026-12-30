@@ -5,6 +5,26 @@ import { describe, expect, it, vi } from "vitest";
 import { shadeBanks } from "../src/render/environment/bank-shadow";
 
 describe("riverbank shadow map", () => {
+  it("updates from a new bearing without detaching the houses or drawing every frame", () => {
+    const house = new Mesh(new BufferGeometry(), new MeshLambertMaterial());
+    const bank = new Mesh();
+    bank.add(house);
+    const renderer = {
+      shadowMap: { needsUpdate: true }, getRenderTarget: vi.fn(),
+      setRenderTarget: vi.fn(), clear: vi.fn(), render: vi.fn(),
+    };
+    const sun = new Vector3(0, .8, .6);
+    const redraw = shadeBanks(renderer as unknown as WebGLRenderer, sun, [house], []);
+    sun.x += .001;
+    redraw();
+    expect(renderer.render).toHaveBeenCalledTimes(1);
+    sun.set(-.8, .6, 0);
+    redraw();
+    expect(renderer.render).toHaveBeenCalledTimes(2);
+    expect(house.parent).toBe(bank);
+    expect(bank.children).toEqual([house]);
+  });
+
   for (const failure of [true, false]) {
     it("restores the scene and releases the shadow map " + (failure ? "on a failed draw" : "with the terrain"), () => {
       const wall = new MeshLambertMaterial();

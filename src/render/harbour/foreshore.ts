@@ -11,8 +11,9 @@ const SHEDS = [0x54707a, 0x31716e, 0xa04633, 0x526253, 0xddd6bc, 0x56617f, 0x363
 export const CANVAS = [0xf24830, 0x13999c, 0xffba27, 0x3278b7, 0x4eaa8c, 0xec665a];
 type Plant = (x: number, z: number, y: number, h: number, seed: number, tile?: number) => void;
 interface Furniture {
-  deck: Batch; pile: Batch; rock: Batch; wall: Batch; sheds: Batch;
-  umbrellas: Batch; tenders: Batch; tree: Plant;
+  deck: Batch; pile: Batch; rock: Batch; wall: Batch; sheds: Batch; slips: Batch;
+  umbrellas: Batch; tenders: Batch; tree: Plant; people: Batch; trim: Batch;
+  shells: Batch; rings: Batch; sunshades: Batch; flags: Batch; grass: Batch;
 }
 
 // The centre of an outer ring lies in water. Islands can have either
@@ -37,11 +38,13 @@ function runs(rings: number[][]) {
 }
 
 export function foreshore(ground: Ground, high: boolean, reserved: (x: number, z: number) => boolean,
-    { deck, pile, rock, wall, sheds, umbrellas, tenders, tree }: Furniture) {
+    { deck, pile, rock, wall, sheds, slips, umbrellas, tenders, tree, people, shells,
+      rings, sunshades, flags, grass, trim }: Furniture) {
   const { chart } = ground;
   const coast = runs(chart.data.rings);
   const reach = high ? 980 : 740;
   const near = high ? 515 : 365;
+  const detail = high ? 370 : 263;
 
   return function* place(at: Point) {
     for (const { ring, start, end, west, east, south, north, sign } of coast) {
@@ -63,6 +66,8 @@ export function foreshore(ground: Ground, high: boolean, reserved: (x: number, z
           const kind = chart.landUse(bx, bz);
           const beach = kind === 4 || chart.landUse(x, z) === 4;
           const oldBank = home < 914 ** 2;
+          const detailed = d2 < detail * detail && !oldBank && step > 4.8;
+          const colour = CANVAS[Math.floor(r * CANVAS.length)];
           const park = kind === 3, wild = kind === 2 || kind === 5 || kind === 7 || bushPoint(x, z);
           const built = !wild && (kind === 6 || kind === 9 || builtSite(x, z)) ||
             (x > 2700 && x < 5510 && z < -1880 && !park && !wild);
@@ -82,7 +87,22 @@ export function foreshore(ground: Ground, high: boolean, reserved: (x: number, z
                 built ? 0x998b79 : 0xb6a17f, .84 + .26 * r);
               if (close) {
                 deck.put(x + nx * .68, h, z + nz * .68, step + .18, .23, 1.68, angle, 0xc6bba7, .82 + .2 * r);
-                if (built && step > 6 && v > .45) {
+                if (detailed && (built || park)) {
+                  if (v < .18) {
+                    rings.put(x + nx * .67, h + .1, z + nz * .67, 1, 1, 1, angle, 0xffffff);
+                  } else if (v < .59) {
+                    // Sailors stand behind a powder-coated promenade rail.
+                    const post = built ? 0x39505a : 0xe9e6d4;
+                    for (const k of [-.46, 0, .46]) {
+                      trim.put(x + nx * .31 + nz * k * step, h + .67, z + nz * .31 - nx * k * step,
+                        .103, 1.2, .103, angle, post);
+                    }
+                    for (const up of [.67, 1.24])
+                      trim.put(x + nx * .31, h + up, z + nz * .31, step * .94, .077, .09, angle, post);
+                    if (r < .63) people.put(x + nx, h + .1, z + nz, 1, 1, 1, angle + r * .8 - .24, colour);
+                  }
+                }
+                if (built && step > 6 && v > .59) {
                   pile.put(x + nx * .33, h + .32, z + nz * .33, .53, .52, .53, angle, 0x302e29);
                   deck.put(x + nx * .33, h + .59, z + nz * .33, .81, .16, .36, angle, 0xe6a324);
                 }
@@ -102,9 +122,55 @@ export function foreshore(ground: Ground, high: boolean, reserved: (x: number, z
           // yards. The front of a full-size shed is still inside the bank.
           if (step < 3 || chart.distance(bx, bz) > -6 || reserved(bx, bz)) continue;
           const y = ground.height(bx, bz);
+          // One prop family per frontage. The hash depends only on chart
+          // metres so re-centring the sailing grid never redecorates a bay.
+          if (detailed && !builtSite(bx, bz) && !clubGround(bx, bz, 12)) {
+            if (beach && kind === 4 && y < 2 && v >= .42) {
+              if (step > 8.1 && v < .55) flags.put(bx, y, bz, 1, 1, 1, angle, 0xffffff);
+              else if (v < .72) {
+                const u = x + nx * 5.8, w = z + nz * 5.8;
+                people.put(u, ground.height(u, w), w, 1, .94, 1, angle + r * 1.8, colour);
+                for (const k of [-.63, .63])
+                  trim.put(bx + k * nz, y + .036, bz - k * nx, .99, .068, 1.9, angle + .19, k < 0 ? 0xf4edcb : colour);
+              } else if (step > 7 && v < .82) shells.put(bx, y, bz, .87, .83, 1, angle, colour);
+            } else if (!beach && (wild || !wallHere && park)) {
+              // Rushes and saltbush follow the seams at the rock lip.
+              const u = x + nx * 4.78, w = z + nz * 4.78;
+              if (chart.distance(u, w) < -3.7 && v < .86)
+                grass.put(u, ground.height(u, w) - .22, w, .8 + r * .5, .62 + r * .67, 1,
+                  angle + v * .52, kind === 7 ? 0x92b488 : 0xcbcc94);
+            }
+            if (!beach && (park || built && !wild) && step > 6.3 && y < 4.8 && v < (park ? .49 : .24)) {
+              const terrace = Math.max(y, 2.31);
+              const outlook = hash(Math.floor(bx / 31), Math.floor(bz / 31));
+              if (v < .26 && outlook < .68) {
+                const span = .81 + .17 * outlook;
+                deck.put(bx, terrace - .61, bz, 5.2 * span, 1.22, 4.18 * span, angle, park ? 0x948168 : 0xb69174);
+                sunshades.put(bx, terrace, bz, span, .84 + .23 * r, span, angle + .17 * (r - .5),
+                  r < .3 ? 0xffefc4 : colour);
+                if (r > .62) people.put(bx + 1.56 * nz, terrace, bz - 1.56 * nx, .88, .94, 1, angle - .76, 0x226bb2);
+              } else if (v > .18 && outlook > .33) {
+                // A bench just above the walkway. Keep the timber slats
+                // parallel to the contour, with their backs to the park.
+                const stain = r < .5 ? 0xb1815b : 0x487064;
+                trim.put(bx, y + .47, bz, 2.54, .16, .69, angle, stain);
+                trim.put(bx + nx * .33, y + .83, bz + nz * .33, 2.54, .5, .09, angle, stain);
+                for (const side of [-.91, .91])
+                  trim.put(bx + side * nz, y + .13, bz - side * nx, .16, .75, .51, angle, 0x333932);
+                if (r < .32) people.put(bx - 1.8 * nz, y, bz + 1.8 * nx, .94, .95, 1, angle + .81, colour);
+              } else if (park) tree(bx, bz, y - .33, 7 + 6 * r, v, r > .55 ? 6 : 0);
+              continue;
+            }
+            if (!beach && residential && step > 7.2 && y < 4.9 && v > .84) {
+              const level = Math.max(2.13, y + .15);
+              deck.put(bx, level - .45, bz, 7.56, .9, 2.54, angle, 0x947761);
+              shells.put(bx, level, bz, 1, .97, 1, angle, colour);
+              continue;
+            }
+          }
           if (beach) {
             if (close && kind === 4 && y < 2 && step > 5 && v < .42) {
-              const scale = .83 + r * .37, colour = CANVAS[Math.floor(r * CANVAS.length)];
+              const scale = .83 + r * .37;
               if (v < .13) tenders.put(bx, y - .14, bz, scale, 1, scale, angle + .54 * r, colour);
               else {
                 umbrellas.put(bx, y - .05, bz, scale, scale, scale, angle + r - .5, colour);
@@ -124,7 +190,8 @@ export function foreshore(ground: Ground, high: boolean, reserved: (x: number, z
             const scale = .76 + .25 * r, top = Math.max(1.9, ground.height(x + 4 * nx, z + 4 * nz));
             const sx = x + 5.5 * nx, sz = z + 5.5 * nz;
             if (chart.distance(sx, sz) < -4.8 && (!nearClub(sx, sz) || !clubGround(sx, sz, 15))) {
-              sheds.put(sx, top, sz, scale, .86 + r * .19, scale, angle, SHEDS[Math.floor(r * SHEDS.length)]);
+              const model = hash(sx, sz) < .44 ? slips : sheds;
+              model.put(sx, top, sz, scale, .8 + v * 1.54, scale, angle, SHEDS[Math.floor(r * SHEDS.length)]);
               continue;
             }
           }

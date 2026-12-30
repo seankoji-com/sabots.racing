@@ -1,13 +1,15 @@
 // Major structures are built in metres in their own local frames. The
 // resulting meshes live at chart coordinates, in the same reflection and
 // lighting passes as the river. One draw per site, culled independently.
-import { Group, Mesh, Vector3 } from "three";
+import { DoubleSide, Group, Mesh, MeshLambertMaterial, Vector3 } from "three";
 import type { HarbourChart } from "../../harbour/chart";
 import { CROSSINGS, GLADESVILLE, HARBOUR, LIGHTS } from "../../harbour/crossings";
 import type { Point } from "../../sim/math";
 import { bigWheel, northShoreLine } from "./transit";
 import type { MeshBuilder } from "../environment/build";
-import { sceneryMaterial } from "../environment/build";
+import { sceneryMaterial, sceneryShader } from "../environment/build";
+import type { Lighting } from "../environment/sun";
+import { pylons } from "./pylons";
 import { spanModel, openingLeaf } from "./bridges";
 import { circularQuay, manlyWharf } from "./wharves";
 import { site, STEEL, RIVET, STONE, GRANITE, WHITE, INK, RED } from "./site";
@@ -15,7 +17,8 @@ import { site, STEEL, RIVET, STONE, GRANITE, WHITE, INK, RED } from "./site";
 const tau = 2 * Math.PI;
 
 function harbourBridge() {
-  const { at, b, box, bar } = site(HARBOUR.x, HARBOUR.z, HARBOUR.heading);
+  const bridge = site(HARBOUR.x, HARBOUR.z, HARBOUR.heading);
+  const { at, b, box, bar } = bridge;
   // The suspended deck is clear underneath. The four masonry pylons sit
   // beyond the arch bearings, on the tips of the two headlands.
   box(0, 55, 0, 49, 4, 1149, STEEL, 0x595756);
@@ -26,6 +29,9 @@ function harbourBridge() {
     const x = side * 15;
     box(side * 24, 57.5, 0, 1.5, 1, 1149, RIVET);
     box(side * 24.6, 59.2, 0, .25, .25, 1149, STEEL);
+    box(side * 24.6, 58.5, 0, .16, .16, 511, RIVET);
+    // Maintenance rails, and the two narrow inspection ways on the arch.
+    for (const track of [12, 21]) box(side * track, 52.2, 0, .62, .72, 512, RIVET);
     for (let i = 0; i <= panels; i++) {
       const t = 2 * i / panels - 1;
       const low = arch(x, t), high = arch(x, t, true);
@@ -41,29 +47,24 @@ function harbourBridge() {
         bar(a, d, 2.12, STEEL, 2.7);
         bar(a, arch(-x, n, upper), .57, RIVET);
         if (side === 1) bar(a, arch(-x, t, upper), .92);
+        if (upper) {
+          const rail = (r: number) => arch(x + side * .9, r, true).add(new Vector3(0, 2.44, 0));
+          bar(rail(t), rail(n), .16, 0x8b9089);
+          bar(a, rail(t), .18, RIVET);
+        }
+        // Gussets pick out the truss joints in silhouette without an
+        // extra instance or a separate pass for the rivets.
+        const plate = (dx: number, y: number) => at(x + side * 1.14, a.y + y, t * half + dx);
+        b.quad(plate(-1.9, -.6), plate(1.9, -.6), plate(.8, 1.6), plate(-.8, 1.6), RIVET);
       }
       bar(t < 0 ? low : high, arch(x, n, t < 0), 1.36, STEEL);
     }
-    const end = side * 277;
-    box(0, 5, end, 55, 16, 40, STONE, GRANITE);
-    for (const sx of [-1, 1]) {
-      const px = sx * 20.3;
-      // Courses of granite narrow towards the cornice.
-      for (let i = 0; i < 13; i++) {
-        const y = 12 + 5.7 * i;
-        box(px, y + 2.85, end, 15.6 - i * .33, 5.71, 26 - i * .5, i % 2 ? 0xb2aa9c : 0xbab1a2);
-      }
-      box(px, 86.7, end, 13.5, 1.8, 21, STONE);
-      box(px, 88.3, end, 12.8, 1.4, 21, GRANITE);
-      for (let j = -2; j <= 2; j++) {
-        box(px + sx * 6.1, 76.8, end + j * 3.1, .38, 8.5, 1.35, INK);
-      }
-      for (const dir of [-1, 1]) box(px, 72, end + 10.9 * dir, 2.1, 15, 1.2, INK);
-    }
-    box(0, 51, end, 34, 5, 22, STONE);
+    pylons(bridge, side);
     for (let i = 0; i < 5; i++) {
       const z = side * (308 + i * 55);
+      b.tint = 1;
       box(0, 20, z, 34, 50, 8.5, STONE, GRANITE);
+      b.tint = 0;
       box(0, 46, z, 43, 3, 10, GRANITE);
       for (const sx of [-1, 1]) {
         const u = 19 * sx;
@@ -78,7 +79,9 @@ function harbourBridge() {
       const u = side * (574 + 36 * j), v = u + 36 * side;
       const h = 55 - j * 4.7;
       bar(at(0, h, u), at(0, h - 4.7, v), 48.6, 0x575a59, 4);
+      b.tint = 1;
       box(0, (h - 4) / 2, (u + v) / 2, 42, h - 4, 36.1, STONE);
+      b.tint = 0;
       for (const sx of [-1, 1]) {
         bar(at(sx * 24, h + 2, u), at(sx * 24, h - 2.7, v), 1.3, GRANITE, 1.5);
         box(22 * sx, h * .46, u, 2.2, h - 2, 3, GRANITE);
@@ -108,7 +111,9 @@ function operaHouse(near: boolean) {
   const { at, box, b, bar } = site(4185, -2212, 9);
   const bronze = 0x986e48, glass = 0x3b5155, lip = 0xe2d9bd;
   // Quay promenade, recessed lower level and the stepped granite podium.
+  b.tint = 1;
   box(0, 1.1, 0, 115, 5.8, 174, 0xbca088, 0xd7b999);
+  b.tint = 0;
   box(0, 6.5, 6, 103, 5.2, 143, glass);
   box(0, 10.7, 6, 109, 4.3, 154, 0xcaac90, 0xdfc6ab);
   box(0, 13.2, 6, 105, .8, 150, 0xaf9272, 0xe2c8ac);
@@ -154,7 +159,9 @@ function operaHouse(near: boolean) {
           const a = surface(i, j), d = surface(i + 1, j);
           const c = surface(i + 1, j + 1), e = surface(i, j + 1);
           const colour = [0xf7f3e5, 0xfffbef, 0xf7f6ef, 0xf9f6eb][j % 4];
+          b.tint = 2;
           b.quad(a, d, c, e, colour, new Vector3(side, 1, 0));
+          b.tint = 0;
         }
         // Cream fascia, shadowed soffit and narrow dark reveal.
         if (!near) {
@@ -309,7 +316,46 @@ function pileLight({ x, z, colour, height: h }: typeof LIGHTS[number]) {
   return b;
 }
 
-export function landmarks(chart: HarbourChart) {
+// These two sites share a finish. On these uninstanced meshes the spare
+// tint channel selects untreated paint, dressed granite or glazed tile.
+function landmarkFinish(light: Lighting) {
+  return sceneryShader(new MeshLambertMaterial({ side: DoubleSide, vertexColors: true }), "landmarks", shader => {
+    shader.uniforms.sunward = { value: light.direction };
+    const v = "varying vec4 facing; varying float glaze;\n";
+    shader.vertexShader = v + "attribute float tint; uniform vec3 sunward;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", `#include <begin_vertex>
+        vec3 eye = (modelMatrix * vec4(position, 1.)).xyz - cameraPosition;
+        facing = vec4(dot(position.xz, vec2(-normal.z, normal.x)), position.y, position.z, tint);
+        glaze = max(0., dot(reflect(normalize(eye), normal), sunward));`);
+    shader.fragmentShader = v + shader.fragmentShader.replace(
+      "#include <color_fragment>", `#include <color_fragment>
+      if (facing.w > 1.5) {
+        // Pale chevrons in the large ribs catch a different amount of
+        // light on gloss and satin clay. Fade the joints before aliasing.
+        vec2 tile = vec2(facing.x + .47 * facing.y, facing.z - .6 * facing.y);
+        float stripe = tile.y + abs(fract(tile.x * .19) - .5) * 4.;
+        float shine = .5 + .5 * cos(2.3 * stripe) * (1. - smoothstep(.38, 1.4, fwidth(stripe)));
+        diffuseColor.rgb *= .9 + .08 * shine;
+        totalEmissiveRadiance += vec3(1.,.89,.68) * pow(glaze, 26.) * (.23 + .74 * shine);
+      } else if (facing.w > .5) {
+        vec2 bond = facing.xy / vec2(1.88,.85);
+        vec2 footprint = max(vec2(.005), fwidth(bond));
+        bond.x += .5 * mod(floor(bond.y), 2.);
+        vec2 block = floor(bond);
+        float fleck = fract(sin(dot(block, vec2(3.61, 11.73))) * 1431.);
+        vec2 edge = abs(fract(bond) - .5);
+        vec2 joint = smoothstep(.465 - .46 * footprint, .465 + .46 * footprint, edge);
+        float mortar = max(joint.x, joint.y);
+        float coverage = 1. - smoothstep(.45, 1.6, max(footprint.x, footprint.y));
+        float weather = sin(facing.x * .69) * sin(facing.x * 1.37 + facing.y * .11);
+        float damp = 1. - smoothstep(.9, 2.43, facing.y + .24 * weather);
+        diffuseColor.rgb *= .968 + .049 * weather + coverage * (.24 * (fleck - .5) - .34 * mortar);
+        diffuseColor.rgb *= mix(vec3(1.), vec3(.29,.38,.32), damp);
+      }`);
+  });
+}
+
+export function landmarks(chart: HarbourChart, lighting: Lighting) {
   const group = new Group();
   const material = sceneryMaterial({ doubleSided: true });
   const add = (name: string, builder: MeshBuilder) => {
@@ -320,8 +366,10 @@ export function landmarks(chart: HarbourChart) {
     group.add(mesh);
     return mesh;
   };
-  add("Harbour Bridge", harbourBridge());
+  const finish = landmarkFinish(lighting);
+  add("Harbour Bridge", harbourBridge()).material = finish;
   const opera = add("Opera House", operaHouse(false));
+  opera.material = finish;
   const outerShells = opera.geometry;
   const fullShells = operaHouse(true).build();
   add("Circular Quay", circularQuay());

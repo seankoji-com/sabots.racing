@@ -2,10 +2,11 @@
 // sharpened onto the screen in one go, with the glow a lens puts round the sun's glints. Drawing the scene a little
 // smaller than the screen and scaling it up here costs far less than drawing every pixel, and keeps its edges.
 import {
-  Color, HalfFloatType, LinearFilter, Mesh, NoBlending, PlaneGeometry, RGBFormat, ShaderMaterial, UnsignedInt101111Type, Vector2, WebGLRenderTarget,
+  Color, HalfFloatType, LinearFilter, Mesh, NoBlending, PlaneGeometry, RGBFormat, ShaderMaterial, UnsignedInt101111Type, Vector2, Vector3, WebGLRenderTarget,
   type Camera, type Material, type Object3D, type Scene, type Texture, type WebGLRenderer,
 } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { skyLight } from "./environment/sky";
 import { filmGLSL, filmTable } from "./film-table";
 
 /**
@@ -95,6 +96,29 @@ const spreadFragment = /* glsl */ `
   }
 `;
 
+// The sun is the only source brighter than the sky and a white sail.
+// Read it from the frame in the three vertices of the existing film pass:
+// the mast, a ridge or a thick cloud can eclipse it without a depth pass.
+const lensVertex = /* glsl */ `
+  uniform sampler2D scene;
+  uniform vec3 solar;
+  uniform vec2 size;
+  varying float visibleSun;
+  varying vec2 vUv;
+  float light(vec2 where) { return smoothstep(10., 63., textureLod(scene, where, 0.).r); }
+  void main() {
+    vUv = uv;
+    visibleSun = 0.;
+    if (solar.z > 0.) {
+      vec2 r = vec2(.004 * size.y / size.x, .004);
+      vec2 p = solar.xy;
+      visibleSun = .2 * solar.z * (light(p) + light(p+r) + light(p-r)
+        + light(p+vec2(r.x,-r.y)) + light(p+vec2(-r.x,r.y)));
+    }
+    gl_Position = vec4(position.xy, 0., 1.);
+  }
+`;
+
 const developFragment = /* glsl */ `
   uniform sampler2D scene;
   uniform sampler2D glow;
@@ -102,7 +126,28 @@ const developFragment = /* glsl */ `
   uniform float exposure;
   uniform float glowing;
   uniform float sharpness;
+  uniform vec3 solar;
+  uniform float amber;
+  varying float visibleSun;
   varying vec2 vUv;
+
+  float ghost(vec2 offset) {
+    float d = max(abs(offset.y), dot(abs(offset), vec2(.866025, .5)));
+    return .081 * max(0., 1. - d*d) + .036 * smoothstep(.64,.84,d) * (1.-smoothstep(.84,.98,d));
+  }
+  vec3 flare(vec2 uv) {
+    vec2 frame = vec2(size.x/size.y, 1.);
+    vec2 axis = (solar.xy-.5) * frame;
+    vec2 p = (uv-.5) * frame;
+    vec2 q = abs(p-axis);
+    float ray = min(q.y, abs(.866025*q.x-.5*q.y));
+    float halo = .36/(1.+1520.*dot(q,q)) + .25*max(0.,1.-length(q)*4.)/(1.+740.*ray);
+    vec3 veil = mix(vec3(1.,.89,.68),vec3(1.,.52,.21),amber) * halo;
+    veil += vec3(1.,.43,.11) * (ghost((p-.66*axis)*45.) + ghost((p+1.16*axis)*8.7));
+    veil += vec3(.21,.78,.71) * (ghost((p-.28*axis)*87.) + ghost((p+.86*axis)*16.));
+    veil += vec3(.52,.82,.23) * (ghost((p+.24*axis)*36.) + ghost((p+.47*axis)*80.));
+    return veil * visibleSun;
+  }
 
   ${filmGLSL}
   // Brightness as the eye takes it, for comparing neighbours: a glint must not outweigh everything about it.
@@ -140,6 +185,7 @@ const developFragment = /* glsl */ `
     colour = unease(colour);
 
     colour += glowing * texture2D(glow, vUv).rgb;
+    if (visibleSun > .005) colour += flare(vUv);
     vec2 corner = vUv - 0.5;
     colour *= 1.0 - 0.34 * smoothstep(0.12, 0.62, dot(corner, corner));
     // Film, grade and the screen's own scale, all from one table.
@@ -210,11 +256,14 @@ export function createPicture(renderer: WebGLRenderer, ratio: number, { smooth, 
   const shrink = pass(shrinkFragment, { source: { ...none }, texel: { value: new Vector2() }, first: { value: true } });
   const widen = pass(spreadFragment, { source: { ...none }, wider: { ...none }, texel: { value: new Vector2() } });
   const table = filmTable();
+  const solar = new Vector3(), axis = new Vector3();
   const develop = pass(developFragment, {
+    solar: { value: solar }, amber: { value: 0 },
     film: { value: table },
     scene: { value: target.texture }, glow: { value: spread[0].texture }, size: { value: new Vector2(1, 1) },
     exposure: { value: 1 }, glowing: { value: 0.16 }, sharpness: { value: ENLARGED },
   });
+  develop.vertexShader = lensVertex;
   const quad = new FullScreenQuad();
   // Like the quad's own shape, which has no normals: with them, the shaders would be different ones.
   const plane = new PlaneGeometry(2, 2).deleteAttribute("normal");
@@ -269,6 +318,14 @@ export function createPicture(renderer: WebGLRenderer, ratio: number, { smooth, 
         widen.uniforms.wider.value = wider.texture;
         widen.uniforms.texel.value.set(0.5 / wider.width, 0.5 / wider.height);
         put(widen, spread[i]);
+      }
+      const light = skyLight(scene);
+      solar.z = 0;
+      if (light && !light.still && axis.copy(light.sun).transformDirection(camera.matrixWorldInverse).z < -.05) {
+        axis.applyMatrix4(camera.projectionMatrix);
+        const edge = Math.max(Math.abs(axis.x), Math.abs(axis.y));
+        solar.set(.5 + axis.x * .5, .5 + axis.y * .5, Math.max(0, Math.min(1, (1 - edge) * 16)));
+        develop.uniforms.amber.value = light.channels.z;
       }
       develop.uniforms.exposure.value = renderer.toneMappingExposure;
       if (!unseen) put(develop, null);

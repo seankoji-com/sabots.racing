@@ -45,6 +45,10 @@ The rules still run at 60 simulation ticks per second. The Web host uses the exi
 
 `unity/Web/packet.ts` and `unity/Assets/FleetFrame.cs` define the versioned buffer shared by the two hosts. On Web, a C# update reads the buffer from the browser through the WebGL plug-in. On Mac, the game copies a typed array out of JavaScriptCore. A reset flag clears the previous pose after a jump or restart. The packet includes the eight wave components, each helm's local wind and sheet position, the powerboat crossing, the gust field, the gulls, the fish, the jellyfish and the rowing crews.
 
+The sun follows a compressed summer day in Sydney. The player gets a direction and a blend of the morning, afternoon and evening light at each sailing tick. The sky and water use the same direction. A small cached picture supplies the blurred cloud reflections. The lens checks the reflected bank and nearby sails before it draws a flare.
+
+The bow samples the water at the centre of the hull and at both shoulders. The Web Audio mixer and the Unity spray use the same wave height relative to the hull, rate of rise and side of impact. Jumping in a replay clears the previous sample.
+
 While a race is paused, the Web edition stops drawing the 3D scene but still refreshes its instruments every frame.
 
 ### Graphics settings
@@ -59,7 +63,7 @@ Balanced keeps about 18% of the full reflection pixels. The main view stays at t
 
 ## Changing the player
 
-GitHub and Vercel have no Unity editor, so the finished player is kept in `unity/Player` and the website build copies it. A test fails if anything it was built from has changed since: the C#, shaders and packages, the packet layout or `tools/unity/author.ts`. Artwork that `author.ts` borrows from `src/render` is not covered by that test. **After changing how the boats, houses, trees, yachts or crew look in Three.js, build the player again** or the two will drift apart.
+GitHub and Vercel have no Unity editor, so the website copies the finished player from `unity/Player`. The build test checks the files listed in `tools/unity/stamp.mjs`, including the Unity sources, packet layout, baker and shared river scenery. Rebuild after changing any other artwork the baker uses, including the hull and crew.
 
 Each build adds about 23 MB to the repository for good. Try changes with `--quick` and commit a finished player once.
 

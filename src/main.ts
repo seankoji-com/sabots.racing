@@ -188,7 +188,7 @@ if (debugCam === "regatta") {
   chase.camera.updateProjectionMatrix();
 }
 const water = createWater(world.scene, quality, {
-  horizon: world.lighting.waterHorizon, body: world.lighting.waterBody, reflections: riverStudy,
+  horizon: world.lighting.waterHorizon, body: world.lighting.waterBody, reflections: riverStudy, light: world.lighting,
 });
 // A powerboat's shaders are compiled as she is built, or the race would stop for them when she first came past.
 const compile = (object: Object3D, scene?: Scene): Promise<unknown> =>
@@ -1318,12 +1318,12 @@ function frame(now: number) {
   const rowerTime = drawnTick * TICK;
   const club = venue(), away = club !== HOME;
   rowingTime = !preview && !ladder.run && !away ? rowerTime : null;
-  sound.update(chase.camera, rowingTime, docked);
   // The ghost is a learn-mode best race; it doesn't line up with a club start.
   const ghostVisible = !race.freeSail && !preview && !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
   ghost.update(race.tick, ghostVisible, elapsed, dt, water.heightAt, 1 + drawnTick - shown.tick);
   const camMs = telemetry ? performance.now() - camFrom : 0;
   const envFrom1 = telemetry ? performance.now() : 0;
+  if (!studio) world.setDaylight(preview || reducedMotion.matches || debugCam ? 0 : drawnTick * TICK, reducedMotion.matches);
   world.follow(shown.boat.x, shown.boat.z, sceneTime);
   views.forEach((view, i) => { view.group.visible = i < boats.length; });
   drawTargets(preview ? null : ladder.run ?? shown.outing ?? null, sceneTime);
@@ -1421,6 +1421,9 @@ function frame(now: number) {
   windArrows.update(waterFrame, showWind && !document.body.classList.contains("feel"), reducedMotion.matches);
   // Birds hanging still in the air would look wrong, so reduced motion goes without them; art-check views too.
   gulls.update(sceneTime, sceneDt, shown.boat, !preview && !debugCam && !reducedMotion.matches, chase.camera.position);
+  sound.update(chase.camera, rowingTime, docked, {
+    time: sceneTime, heightAt: water.heightAt, slaps: waterFrame.slaps, birds: gulls.poses,
+  });
   sailGuide(shown, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
   const { marks } = shown.boat.course, pin = finishPin(shown.boat.course);

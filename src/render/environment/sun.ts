@@ -1,6 +1,6 @@
 // Time of day: where the sun really is over the Lane Cove River in mid-December, and the
 // light, haze and water colours that go with it. Chosen with `?time=morning|afternoon|evening`.
-import { Vector3 } from "three";
+import { Color, Vector3 } from "three";
 
 export type TimeOfDay = "morning" | "afternoon" | "evening";
 
@@ -82,11 +82,74 @@ export function parseTime(value: string | null): TimeOfDay {
   return value === "morning" || value === "evening" ? value : "afternoon";
 }
 
+/** Sail on a compressed summer day. The first few minutes cover the
+ * afternoon, then the clock eases toward the last light above the Heads.
+ * Taking elapsed sailing time makes seeking and restarting reversible. */
+export function solarClock(start: TimeOfDay, seconds: number) {
+  const morning = start === "morning";
+  const elapsed = Math.max(0, seconds);
+  if (morning && elapsed < 150) return LOOKS.morning.clock + 6.5 * elapsed / 150;
+  const initial = LOOKS[morning ? "afternoon" : start].clock;
+  const t = morning ? elapsed - 150 : elapsed;
+  const tail = start === "evening" ? 115 : 134;
+  return initial + (19.86 - initial) * (1 - 1 / (1 + t / tail) ** 2);
+}
+
+const ease = (x: number) => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
+
+/** The three lighting channels in the cloud atlas, encoded as a signed
+ * blend. Hold the blue of the day until the sun has cleared the hilltops. */
+export function skyBlend(clock: number) {
+  return clock < 13 ? ease((clock - 9) / 4) - 1 : ease((clock - 16.25) / 3);
+}
+
+function point(direction: Vector3, azimuth: number, elevation: number) {
+  const az = (azimuth * Math.PI) / 180, el = (elevation * Math.PI) / 180;
+  return direction.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+}
+
+/** The native, WebGL and classic renderers share the same bearings. */
+export function sailSun(start: TimeOfDay, seconds: number, direction: Vector3) {
+  const clock = solarClock(start, seconds);
+  const { azimuth, elevation } = sunPosition(clock);
+  point(direction, azimuth, elevation);
+  return { clock, azimuth, elevation, blend: skyBlend(clock) };
+}
+
+const day = new Color(), other = new Color();
+/** Blend colours in linear light. The vector and Lighting object are held
+ * by the scenery, so advance both in place. */
+export function advanceLight(light: Lighting, seconds: number, river: boolean) {
+  const { clock, azimuth, elevation, blend } = sailSun(light.time, seconds, light.direction);
+  light.clock = clock;
+  light.azimuth = azimuth;
+  light.elevation = elevation;
+  const a = LOOKS.afternoon, b = blend < 0 ? LOOKS.morning : LOOKS.evening;
+  const weight = Math.abs(blend);
+  const value = (start: number, end: number) => start + weight * (end - start);
+  const colour = (start: number, end: number) => day.setHex(start).lerp(other.setHex(end), weight).getHex();
+  light.sunColour = colour(a.sunColour, b.sunColour);
+  light.sunIntensity = value(river ? 3.3 : a.sunIntensity, b.sunIntensity);
+  light.skyColour = colour(a.skyColour, b.skyColour);
+  light.groundColour = colour(a.groundColour, b.groundColour);
+  light.hemisphere = value(a.hemisphere, b.hemisphere);
+  light.exposure = value(a.exposure, b.exposure);
+  light.haze = colour(a.haze, b.haze);
+  light.hazeDensity = value(river ? .00091 : a.hazeDensity, b.hazeDensity);
+  light.waterHorizon = colour(river ? 0x6488a9 : a.waterHorizon, b.waterHorizon);
+  light.waterBody = colour(a.waterBody, b.waterBody);
+  light.sceneryFill = value(a.sceneryFill, b.sceneryFill);
+  light.sceneryGain = value(a.sceneryGain, b.sceneryGain);
+  light.windowGlow = value(a.windowGlow, b.windowGlow);
+  return blend;
+}
+
 export function lightingFor(time: TimeOfDay): Lighting {
   const look = LOOKS[time];
   const { azimuth, elevation } = sunPosition(look.clock);
-  const az = (azimuth * Math.PI) / 180;
-  const el = (elevation * Math.PI) / 180;
-  const direction = new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  const direction = point(new Vector3(), azimuth, elevation);
   return { time, azimuth, elevation, direction, ...look };
 }

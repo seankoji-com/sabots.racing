@@ -1,5 +1,7 @@
 // RaceState is mutable. Retain scalar values to detect edges between renders.
 import type { Boat } from "../sim/boat";
+import { engineNote, type SoundField } from "./harbour";
+import { bowContact, type Waterline } from "../render/water/encounter";
 import { difference, radians, unit as unitHeading } from "../sim/math";
 import { gustFactor } from "../sim/gusts";
 import { sheetForWind } from "../sim/boat";
@@ -13,17 +15,15 @@ export type CueName = "countdown-pip" | "start-horn" | "finish-horn" | "rival-pi
   "mark-chime" | "star-chime" | "fanfare-win" | "fanfare" | "gull" |
   "speedboat-horn" | "cruiser-horn" | "rivercat-horn" | "rowers-shout";
 /** `pan`, when set, places the sound left (−1) to right (1) of the listener. */
-export interface Cue { tick: number; name: CueName; strength: number; pan?: number }
+export interface Cue { tick: number; name: CueName; strength: number; pan?: number; bird?: number }
 export interface RivalPosition { pan: number; distance: number }
 /** A rowing quad as heard from the camera: where it is and which way it heads (sim metres, compass degrees). */
 export interface Rowers extends RivalPosition { x: number; z: number; heading: number }
 
 /** Seconds before the horn that a learn start pips: ten to go, then every second of the last five. */
 export const COUNTDOWN_PIPS = [10, 5, 4, 3, 2, 1];
-/** A gull may call once in each window of this many ticks (nine seconds). */
-const GULL_WINDOW = 9 * TICK_RATE;
-/** Engine note in hertz and loudness alongside, for each kind of passing boat. */
-const MOTORS = { Speedboat: { hz: 104, level: 0.3 }, Cruiser: { hz: 66, level: 0.26 }, RiverCat: { hz: 52, level: 0.22 } };
+/** Vary the silence between calls without depending on frame rate. */
+const GULL_WINDOW = 15 * TICK_RATE;
 /**
  * Each powerboat's horn, and the seconds before she sounds it again while a Sabot stays in her path: the
  * speedboat's quick beeps come round soonest, the ferry's long blast least often.
@@ -51,7 +51,8 @@ export function snapshot(race: RaceState) {
     tick: race.tick, countdown: race.countdown, log: (race.logStart ?? 0) + race.log.length,
     sheet: b.sheet, boomSide: Math.sign(b.boom), trim: b.trimState,
     board: b.boardRaised, luffTicks: 0, recovering: b.recover > 0, steerAnchor: b.steer,
-    rivalFinishes: race.rivals.map(r => r.finished), sheetTravel: 0, ropeRun: 0, slapPhase: 0,
+    rivalFinishes: race.rivals.map(r => r.finished), sheetTravel: 0, ropeRun: 0,
+    waterline: undefined as Waterline | undefined, lastBird: -1,
     crossings: race.cleanCrossings, highlight: race.highlights?.until, cleanTacks: race.highlights?.cleanTacks ?? 0,
     /** The crossing whose horn sounded last and at which tick, and each rowing crew's last shout. */
     hornFor: null as Pass | null, hornTick: -Infinity, shoutTicks: [] as number[],
@@ -84,7 +85,7 @@ export function gustComing(race: RaceState) {
  */
 export function mixRace(
   race: RaceState, prev: Snapshot, positions: readonly RivalPosition[], sternPan = 0, windPan = 0,
-  traffic: RivalPosition | null = null, rowers: readonly Rowers[] = [], starboardPan = 1, docked = false,
+  traffic: RivalPosition | null = null, rowers: readonly Rowers[] = [], starboardPan = 1, docked = false, harbour?: SoundField,
 ) {
   const b = race.boat;
   const next = snapshot(race);
@@ -105,7 +106,7 @@ export function mixRace(
   next.ropeRun = dt > 0 ? unit(sheetDelta / dt / 0.65) : prev.ropeRun;
 
   if (b.impact && b.impact.tick > prev.tick && b.impact.tick <= race.tick) {
-    cue(b.impact.buoy === undefined ? "hull-impact" : "buoy-impact", b.impact.strength, b.impact.tick);
+    cue(b.impact.buoy === undefined ? "hull-impact" : "buoy-impact", b.impact.strength, b.impact.tick, harbour?.impactPan);
   }
   if (race.startMode === "learn") {
     for (const seconds of COUNTDOWN_PIPS) {
@@ -116,7 +117,7 @@ export function mixRace(
     }
   }
   // Announcements retain the exact tick even when a frame spans several steps.
-  let heardGybe = false;
+  let heardGybe = false, nearestWreck: Cue | undefined;
   const hitRowerTicks = new Map<number, number>();
   for (let i = Math.max(0, prev.log - (race.logStart ?? 0)); i < race.log.length; i++) {
     const entry = race.log[i];
@@ -126,8 +127,12 @@ export function mixRace(
         cue("boom-crack", signal === "crash-gybe" ? 1.45 : 0.6 + 0.4 * b.sheetLoad, tick);
         heardGybe = true;
       }
-    } else if (signal === "wreck") cue("wreck-crash", entry.gybeBoat === 0 ? 1 : 0.45, tick);
-    else if (signal === "rower-hit") {
+    } else if (signal === "wreck") {
+      // One splintering crash, even if the ferry sweeps up half the fleet.
+      const at = entry.gybeBoat ? positions[entry.gybeBoat - 1] : traffic;
+      const strength = entry.gybeBoat ? .76 / (1 + ((at?.distance ?? 25) / 24) ** 2) : 1;
+      if (strength > (nearestWreck?.strength ?? .025)) nearestWreck = { name: "wreck-crash", tick, strength, pan: at?.pan };
+    } else if (signal === "rower-hit") {
       const crew = entry.rower !== undefined ? rowers[entry.rower] : undefined;
       const strength = entry.gybeBoat === 0 ? 1 : crew ? carry(crew.distance, 25) : 0.45;
       cue("rowers-shout", strength, tick, crew?.pan);
@@ -145,17 +150,32 @@ export function mixRace(
     else if (/^(Found |Gate \d!|Slalom complete!)/.test(entry.text) || entry.text.startsWith("All buoys") || /\brounded\./.test(entry.text)) cue("mark-chime", 1, tick);
     else if (entry.text.startsWith("Started!") && race.startTime !== null && race.startTime <= 1) cue("star-chime", 1, tick);
   }
+  if (nearestWreck) cues.push(nearestWreck);
   // A bow-first wash crossing earns a wash star in the finish card's logbook; let it be heard as it happens.
   if (next.cleanTacks > prev.cleanTacks && race.highlights) cue("star-chime", race.highlights.tacks.strength);
   else if (race.cleanCrossings > prev.crossings || (next.highlight && next.highlight !== prev.highlight)) cue("star-chime");
   race.rivals.forEach((rival, i) => {
     if (rival.finished && !prev.rivalFinishes[i]) cue("rival-pip");
   });
-  // River life: a gull calls now and then while a boat is out. The window's number decides, so a replay hears
-  // the same birds, and a frame that spans several ticks still gets at most one call.
+  // Favour a close bird flying across the view. Keep its index so the
+  // stereo position can follow the wings all the way through a long cry.
+  next.lastBird = prev.lastBird;
+  const birds = harbour?.birds ?? [];
   const window = Math.floor(race.tick / GULL_WINDOW);
-  if (race.mode === "sailing" && window > Math.floor(prev.tick / GULL_WINDOW) && chance(window) < 0.3) {
-    cue("gull", 0.55 + 0.45 * chance(window + 0.5));
+  const call = window * GULL_WINDOW + Math.round(TICK_RATE * (window ? 1 + chance(window) * 8 : 2.6));
+  if (sailing && prev.tick < call && call <= race.tick && race.tick - call < TICK_RATE) {
+    let caller = -1, score = 0;
+    for (let i = 0; i < birds.length; i++) {
+      const { distance, ahead } = birds[i];
+      if (distance < 3.4 || distance > 55) continue;
+      const weight = (1.2 + .54 * ahead + .35 * chance(window + i / 7)) / (8 + distance) * (prev.lastBird === i ? .51 : 1);
+      if (weight > score) { caller = i; score = weight; }
+    }
+    if (caller >= 0) {
+      const bird = birds[caller];
+      next.lastBird = caller;
+      cues.push({ name: "gull", tick: call, bird: caller, strength: carry(bird.distance, 21), pan: bird.pan * .92 });
+    }
   }
   // A powerboat with a Sabot in her path ahead sounds her horn, and again while one stays there. Every Sabot
   // afloat counts, the rivals too; one wrecked is past warning.
@@ -205,41 +225,28 @@ export function mixRace(
     else next.steerAnchor = prev.steerAnchor;
   }
   next.luffTicks = luff ? prev.luffTicks + (race.tick - prev.tick) : 0;
-  // Integrate a wave encounter rate. A stationary hull still rocks.
-  const wave = Math.sin(race.tick * 0.013 + Math.sin(race.tick * 0.027));
-  next.slapPhase = prev.slapPhase + dt * (0.46 + speed * 1.65) * (1 + 0.27 * wave);
-  // Water piles up on the low rail, which changes ears when looking astern.
-  const lowRail = Math.max(-1, Math.min(1, b.heel / 25)) * starboardPan;
-  if (next.slapPhase >= 1) {
-    next.slapPhase %= 1;
-    if (!next.recovering) {
-      const side = chance(race.tick) * 2 - 1;
-      cue("hull-slap", (0.32 + speed * 0.68) * (0.8 + wave * 0.2), race.tick, 0.55 * side + 0.45 * lowRail);
-    }
-  }
-  // A powerboat is heard well before it is close: loud alongside, a murmur at the far end of its pass.
-  const motor = race.pass && traffic && race.mode === "sailing" ? MOTORS[race.pass.kind] : null;
+  const water = sailing && harbour ? harbour.frame.bow ?? bowContact(b, harbour.frame, prev.waterline) : undefined;
+  next.waterline = water?.waterline;
+  const load = water?.load ?? speed, climb = water?.climb ?? 0;
+  const lowRail = Math.max(-1, Math.min(1, b.heel / 25 + (water?.rail ?? 0))) * starboardPan;
+  if (water?.strength && !prev.recovering) cue("hull-slap", water.strength, race.tick, water.side * starboardPan);
+  const motors = docked || race.mode !== "sailing" ? [] : race.voyage ? harbour?.motors ?? []
+    : pass && traffic ? [engineNote(pass, b, traffic)] : [];
   const sea = race.voyage?.sea;
   const seaNoise = sea ? .045 * Math.min(1, sea.fetch / 1800) + .09 * sea.swell : 0;
-  const revs = race.pass?.service ? unit(race.pass.speed / 8) : 1;
-  // Project the motor's velocity toward the sailor for a pitch drop as it passes.
-  let closing = 0;
-  if (pass) {
-    const dx = b.x - pass.x, dz = b.z - pass.z;
-    const dir = unitHeading(pass.heading);
-    closing = pass.speed * (dx * dir.x + dz * dir.z) / Math.max(1, Math.hypot(dx, dz));
-  }
   const levels = {
-    wind: 0.045 + 0.38 * wind * wind, wash: 0.48 * speed ** 1.45 + (race.assistance ? 0.09 * unit(Math.abs(b.trimPitch ?? 0) / 8) : 0),
-    wake: speed * 0.32 + (next.recovering ? 0.62 : 0), lap: 0.14 + seaNoise,
-    ripples: 0.16 + 0.13 * speed + (next.recovering ? 0.25 : 0),
+    wind: 0.045 + 0.38 * wind * wind,
+    wash: .34 * speed * load + .09 * climb + (sailing ? .055 * speed * unit(Math.abs(b.trimPitch ?? 0) / 8) : 0),
+    wake: speed * (.15 + .17 * load) + (next.recovering ? .62 : 0), lap: .14 + seaNoise + .10 * climb,
+    ripples: .16 + .13 * load + .05 * climb + (next.recovering ? 0.25 : 0),
     luff: 0.58 * luff, rope: 0.30 * next.ropeRun,
     creak: sailing ? 0.40 * unit((b.sheetLoad - 0.55) / 0.24) : 0,
     // A rudder held hard over at speed drags and hums.
     hum: sailing ? 0.22 * unit((Math.abs(b.steer) - 0.6) / 0.4) * unit((b.speed - 1.3) / 0.8) : 0,
     // The rush of a stronger breeze, heard from upwind just before it arrives.
     gust: sailing ? 0.3 * unit(gustComing(race) * 5) : 0,
-    motor: motor && traffic ? motor.level * (.35 + .65 * revs) / (1 + (traffic.distance / (pass?.service === "F1" ? 65 : 30)) ** 2) : 0,
+    motor: motors[0]?.level ?? 0,
+    bow: sailing || docked ? .073 + .46 * load + .13 * climb : 0,
   };
   // The dock previews a boat from the race, sometimes still at speed or capsized.
   // Keep only the breeze and water here, independent of that frozen state.
@@ -253,12 +260,13 @@ export function mixRace(
     return { pan, distance, wash: 0.48 * unit(rival.speed / 2.6) * attenuation, luff: 0.58 * flutter(rival) * attenuation };
   });
   return {
-    next, cues, levels, rivals, sternPan, lowRail, windPan: Math.max(-1, Math.min(1, windPan)) * 0.75,
-    windHz: docked ? 740 : 310 + 1850 * wind * wind, washHz: 1250 + speed * 2400,
+    next, cues, levels, rivals, motors, birds, sternPan, lowRail,
+    bowRate: .68 + .34 * speed + .19 * load + .08 * climb, windPan: Math.max(-1, Math.min(1, windPan)) * 0.75,
+    windHz: docked ? 740 : 310 + 1850 * wind * wind, washHz: 1050 + speed * 1630 + load * 985 + 730 * climb,
     flutterHz: 6 + luff * 3 + wind * 3, clothHz: 650 + 1100 * luff,
     creakHz: 195 + 170 * b.sheetLoad, wakeHz: next.recovering ? 370 : 175 + speed * 150,
-    motorHz: (pass?.service === "F1" ? 40 : motor?.hz ?? MOTORS.Speedboat.hz) * (.72 + .28 * revs) * 343 / (343 - closing),
-    motorPan: motor && traffic ? Math.max(-1, Math.min(1, traffic.pan)) * 0.85 : 0,
+    motorHz: motors[0]?.hz ?? 104,
+    motorPan: motors[0]?.pan ?? 0,
   };
 }
 export type Mix = ReturnType<typeof mixRace>;

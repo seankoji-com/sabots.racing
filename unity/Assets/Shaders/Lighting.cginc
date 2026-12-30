@@ -45,13 +45,13 @@ float3 develop(float3 light)
 // As ../../../src/render/environment/sky.ts. Hour holds which of the cloud picture's three lights is on, then the exposure.
 sampler2D _Clouds, _Dome;
 float4 _Hour;
-float3 skyLight(float3 ray)
+float3 skyLight(float3 ray, float disk)
 {
     float height = max(0,ray.y);
     float toward = saturate(dot(ray,_Sun.xyz));
     float west = _Hour.z;
     float scatter = pow(toward,5), glow = pow(toward,58);
-    float disc = smoothstep(.99994,.999978,toward);
+    float disc = disk*smoothstep(.99994,.999978,toward);
     float3 horizon = lerp(float3(.925,1.17,1.46),float3(.92,.58,.46),west);
     float3 zenith = lerp(float3(.035,.245,.685),float3(.056,.113,.285),west);
     float3 air = lerp(horizon,zenith,1-exp(-6.9*height));
@@ -66,14 +66,17 @@ float3 skyLight(float3 ray)
     float3 direct = lerp(float3(3.51,3.44,3.3),float3(2.65,1.1,.45),west);
     float3 light = base+direct*sun*sun+gold*(.42*sun+glow*(1.5+3*sun));
     light += gold*(1-cloud.a)*scatter*1.35;
-    float3 colour = lerp(air,light,cloud.a*smoothstep(.04,.23,height));
-    return colour+gold*(85*disc+7*pow(toward,620))*(1-.96*cloud.a);
+    float cover = cloud.a*smoothstep(.04,.23,height);
+    float3 colour = lerp(air,light,cover);
+    // Breaks in the clouds catch a narrow band of brilliant backlight.
+    colour += gold*glow*cover*(1-cover)*5;
+    return colour + gold*(85*disc+(7*disk)*pow(toward,620))*(1-.998*cover);
 }
 
-/** The same sky from the picture of it, blurred by `level`. */
+/** The cached cloud reflection, blurred by `level`. */
 float3 skyColour(float3 dir, float level)
 {
-    return tex2Dlod(_Dome,float4(atan2(dir.x,dir.z)/6.2831853+.5,asin(saturate(dir.y))/1.5707963,0,level)).rgb;
+    return tex2Dlod(_Dome,float4(atan2(dir.x,dir.z)/6.2831853+.5,asin(saturate(dir.y))/1.5707963,0,max(0,level-1))).rgb;
 }
 
 /** The light the far banks fade into, warm on the sun's side of the river. */

@@ -6,6 +6,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createBoatModel, fleetLivery } from "../../src/render/boat";
 import { createEnvironment } from "../../src/render/environment";
+import { riverFrontage } from "../../src/render/environment/houses";
 import { northSydney } from "../../src/render/world";
 import { lightingFor } from "../../src/render/environment/sun";
 import { FLEET, TOM_TOM } from "../../src/sim/fleet";
@@ -25,7 +26,7 @@ import { createSculls } from "../../src/render/craft/sculls";
 import { CREW, crewParts, HAIR, PLAIN, SHIRT, SKIN } from "../../unity/Web/crew";
 import { silverGull } from "../../src/render/silver-gull";
 import { jellyfish } from "../../src/render/jellyfish";
-import type { GroundShade } from "../../src/render/environment/surface";
+import { shadeTexture, type GroundShade } from "../../src/render/environment/surface";
 import { createFish } from "../../src/render/fish";
 import { ClubRib } from "../../src/render/club-rib";
 import { createChallengeProps } from "../../src/render/challenge-props";
@@ -110,7 +111,6 @@ async function field(source: ReturnType<typeof createFoamTexture>, name: string)
 
 const vector = new Vector3(), normal = new Vector3(), colour = new Color();
 const rgb = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
-const frac = (n: number) => n - Math.floor(n);
 
 // Write the vertices once in Unity's handedness, with the normal, UV and colour in one stream.
 // Tree and house instances are batched offline. The larger yacht meshes keep an instance list.
@@ -142,7 +142,7 @@ async function geometry(mesh: Mesh, name: string, kind: string, origin: Object3D
     const span = Math.hypot(e[0],e[1],e[2]), tall = Math.hypot(e[4],e[5],e[6]);
     const turns = !!a.bush && Math.hypot(e[8],e[9],e[10]) > 1.5;
     const across = transform.determinant() < 0 ? -span : span;
-    const style = Math.floor(4 * frac(transform.elements[12] * .137 + transform.elements[14] * .291));
+    const style = mesh.name.startsWith("house-walls") ? riverFrontage(e[12], e[14]) : -1;
     for (let i = 0; i < verts; i++) {
       const at = (n * verts + i) * 9;
       mesh.getVertexPosition(i, vector);
@@ -162,9 +162,9 @@ async function geometry(mesh: Mesh, name: string, kind: string, origin: Object3D
       } else if (kind === "canopy") normal.set(0,flex,0);
       else if (a.normal) normal.fromBufferAttribute(a.normal, i).applyNormalMatrix(norm);
       else normal.set(0, 1, 0);
-      if (mesh.name.startsWith("house-walls")) {
-        u = ((style % 2) + .012 + u * .976) * .5;
-        v = (Math.floor(style / 2) + .012 + v * .976) * .5;
+      if (style >= 0) {
+        u = ((style % 8) + .016 + u * .968) / 8;
+        v = (7 - Math.floor(style / 8) + .016 + v * .968) / 8;
       }
       vector.applyMatrix4(transform);
       f[at] = vector.x; f[at + 1] = vector.y; f[at + 2] = -vector.z;
@@ -231,12 +231,17 @@ async function river() {
       : name.startsWith("terrain") ? "ground" : "bank";
     await geometry(mesh, name, kind, null);
   }
-  return groundShade(world.assets!.shade!);
+  const assets = world.assets!;
+  return groundShade([shadeTexture(assets.data, lightingFor("morning")), assets.shade!,
+    shadeTexture(assets.data, lightingFor("evening"))]);
 }
 
 /** Where trees, houses and jetties darken the ground, as one picture of the river from above, 1280 m a side. */
-async function groundShade({ broad }: GroundShade) {
-  const { data, width, height } = broad.image as { data: Uint8Array; width: number; height: number };
+async function groundShade(shades: GroundShade[]) {
+  // Morning, afternoon and evening in RGB. The player blends the same
+  // three channels as the clouds with no extra texture read.
+  const skies = shades.map(s => s.broad.image as { data: Uint8Array; width: number; height: number });
+  const { width, height } = skies[0];
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -245,8 +250,11 @@ async function groundShade({ broad }: GroundShade) {
     const k = 4 * (j * width + i), at = 4 * ((height - 1 - j) * width + i);
     // The edge is carried on past the picture, so leave it clear.
     const edge = !i || !j || i === width - 1 || j === height - 1;
-    const light = edge ? 1 : (1 - .72 * data[k] / 255) * (1 - .36 * data[k + 2] / 255);
-    picture.data[at] = picture.data[at+1] = picture.data[at+2] = rgb(light ** (1 / 2.2));
+    for (let c = 0; c < 3; c++) {
+      const { data } = skies[c];
+      const light = edge ? 1 : (1 - .72 * data[k] / 255) * (1 - .36 * data[k + 2] / 255);
+      picture.data[at+c] = rgb(light ** (1 / 2.2));
+    }
     picture.data[at+3] = 255;
   }
   ctx.putImageData(picture, 0, 0);

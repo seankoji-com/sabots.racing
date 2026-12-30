@@ -1,3 +1,5 @@
+import { calls, Foley, knocks, splash, splinter, waves } from "./foley";
+import type { EngineNote } from "./harbour";
 import type { Cue, Mix } from "./mix";
 
 interface Voice {
@@ -15,12 +17,14 @@ export class AudioEngine {
   /** The wind is panned to the side it blows from. */
   private readonly windSide = this.context.createStereoPanner();
   private readonly noise: AudioBuffer;
-  private readonly voices: Record<keyof Mix["levels"], Voice>;
+  private readonly voices: Record<Exclude<keyof Mix["levels"], "motor" | "bow">, Voice>;
+  private readonly bow: ReturnType<Foley["loop"]>;
+  private readonly motors: ReturnType<AudioEngine["motor"]>[];
+  private caller?: { bird: number; side: StereoPannerNode; until: number };
   private readonly rivals: { wash: Voice; luff: Voice; pan: AudioParam }[];
-  /** Where the passing powerboat's engine is heard, left to right. */
-  private readonly motorPan: AudioParam;
   private readonly targets = new WeakMap<AudioParam, number>();
   private readonly shots = new Set<AudioScheduledSourceNode>();
+  private readonly foley = new Foley(this.context, this.shots);
 
   constructor(low: boolean) {
     const ctx = this.context;
@@ -50,21 +54,19 @@ export class AudioEngine {
       fast = fast * 0.89 + white * 0.19;
       data[i] = 0.55 * white + slow + fast;
     }
-    const motorSide = ctx.createStereoPanner();
-    motorSide.connect(this.master);
-    this.motorPan = motorSide.pan;
+    this.bow = this.foley.loop("bow", this.spray);
+    this.motors = [this.motor(0), this.motor(2.73)];
     this.voices = {
-      wind: this.voice(850, 0.48, 0.31, 0.12, this.windSide),
-      wash: this.voice(2200, 0.56, 1.28, 0.25, this.spray),
+      wind: this.voice(850, 0.74, 0.31, 0.12, this.windSide),
+      wash: this.voice(2200, 0.86, 0, 0, this.spray),
       ripples: this.ripples(low),
       lap: this.voice(440, 0.8, 0.43, 0.75),
-      wake: this.voice(270, 2.8, 4.73, 0.72, this.stern),
+      wake: this.voice(270, 1.6, 0, 0, this.stern),
       luff: this.voice(1300, 0.72, 8.5, 0.97),
       rope: this.voice(2000, 1.15, 24, 0.46),
       creak: this.voice(340, 7.2, 19, 0.90),
       hum: this.voice(115, 9, 31, 0.5, this.stern),
       gust: this.voice(520, 0.7, 2.3, 0.3, this.windSide),
-      motor: this.motor(motorSide),
     };
     this.rivals = Array.from({ length: low ? 1 : 3 }, (_, i) => {
       const panner = ctx.createStereoPanner();
@@ -161,44 +163,50 @@ export class AudioEngine {
     return voice;
   }
 
-  /**
-   * A powerboat engine: a buzzing note with a rumble an octave below, muffled as if heard across the water and
-   * pulsing at the engine's beat. One pitch control moves both notes, so each kind of boat has its own.
-   */
-  private motor(out: AudioNode): Voice {
+  /** One engine bed per hull. The propeller beats below the exhaust
+   * note. Upper harmonics keep the rumble audible on small speakers. */
+  private motor(offset: number) {
     const ctx = this.context;
-    const pitch = ctx.createConstantSource();
-    pitch.offset.value = 104;
-    const muffle = ctx.createBiquadFilter();
-    muffle.type = "lowpass";
-    muffle.frequency.value = 620;
-    muffle.Q.value = 0.8;
-    const beat = ctx.createGain();
-    beat.gain.value = 0.78;
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    for (const [type, octave, share] of [["sawtooth", 1, 0.5], ["square", 0.5, 0.34]] as const) {
-      const osc = ctx.createOscillator();
-      osc.type = type;
-      // The oscillator's own frequency is zero; the shared pitch drives it.
-      osc.frequency.value = 0;
-      const tune = ctx.createGain();
-      tune.gain.value = octave;
-      pitch.connect(tune).connect(osc.frequency);
-      const part = ctx.createGain();
-      part.gain.value = share;
-      osc.connect(part).connect(muffle);
-      osc.start();
-    }
-    const lfo = ctx.createOscillator();
-    const depth = ctx.createGain();
-    lfo.frequency.value = 11.5;
-    depth.gain.value = 0.22;
-    lfo.connect(depth).connect(beat.gain);
-    muffle.connect(beat).connect(gain).connect(out);
-    pitch.start();
-    lfo.start();
-    return { level: gain.gain, hz: pitch.offset };
+    const side = ctx.createStereoPanner(), filter = ctx.createBiquadFilter();
+    const level = ctx.createGain(), harmonic = ctx.createGain();
+    level.gain.value = harmonic.gain.value = 0;
+    filter.type = "lowpass";
+    filter.Q.value = .5;
+    filter.connect(level).connect(side).connect(this.master);
+    const diesel = this.foley.loop("diesel", filter, offset);
+    const prop = ctx.createOscillator();
+    const partials = new Float32Array([0, .61, .38, .23, .14, .09, .075, .022, .036, .013]);
+    prop.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(partials.length), partials));
+    prop.connect(harmonic).connect(filter);
+    prop.start();
+    const churn = this.voice(680, .68, 0, 0, filter);
+    let vessel: EngineNote["pass"] | undefined, silentAt = 0;
+    return {
+      owns: (note: EngineNote) => vessel === note.pass,
+      update: (note: EngineNote | undefined, now: number) => {
+        if (vessel && vessel !== note?.pass) {
+          this.target(level.gain, 0, now);
+          silentAt ||= now + .13;
+          if (now < silentAt) return;
+          vessel = undefined;
+        }
+        if (!note) return;
+        vessel = note.pass;
+        silentAt = 0;
+        const { hz, near, revs, pan } = note;
+        const fast = vessel.kind === "Speedboat", large = vessel.stern > 20;
+        const sample = this.foley.ready("diesel");
+        this.target(side.pan, pan * (large ? .85 : 1), now, .01);
+        this.target(level.gain, note.level, now);
+        this.target(prop.frequency, hz, now, .07);
+        this.target(harmonic.gain, fast ? .45 : sample ? .27 : .68, now);
+        this.target(diesel.rate, Math.max(.55, hz / (large ? 53 : fast ? 80 : 60)), now, .002);
+        this.target(diesel.level, sample ? fast ? 1.12 : large ? 2.55 : 2.05 : 0, now);
+        this.target(churn.level, .57 * revs * near, now);
+        this.target(churn.hz, 290 + 540 * revs, now, 6);
+        this.target(filter.frequency, 220 + near * (fast ? 1850 : 1250), now, 8);
+      },
+    };
   }
 
   private target(param: AudioParam, value: number, now: number, tolerance = 0.001) {
@@ -222,11 +230,15 @@ export class AudioEngine {
 
   update(mix: Mix) {
     const now = this.context.currentTime;
+    this.foley.start();
     const v = this.voices;
     for (const key in v) {
       const layer = key as keyof typeof v;
-      this.target(v[layer].level, mix.levels[layer], now);
+      const makeup = layer === "wash" ? (this.foley.ready("bow") ? .35 : .83) : 1;
+      this.target(v[layer].level, mix.levels[layer] * makeup, now);
     }
+    this.target(this.bow.level, this.foley.ready("bow") ? mix.levels.bow : 0, now);
+    this.target(this.bow.rate, mix.bowRate, now, .004);
     this.target(v.wind.hz, mix.windHz, now, 3);
     this.target(v.wash.hz, mix.washHz, now, 4);
     this.target(v.ripples.hz, mix.washHz + 550, now, 4);
@@ -237,8 +249,16 @@ export class AudioEngine {
     this.target(v.luff.hz, mix.clothHz, now, 2);
     this.target(v.luff.rate!, mix.flutterHz, now, 0.04);
     this.target(v.creak.hz, mix.creakHz, now, 1);
-    this.target(v.motor.hz, mix.motorHz, now, 0.1);
-    this.target(this.motorPan, mix.motorPan, now, 0.01);
+    // Keep the same two voices when the two ferries exchange places.
+    const [a, b] = mix.motors, [first, second] = this.motors;
+    const swap = (a && second.owns(a)) || (b && first.owns(b));
+    first.update(swap ? b : a, now);
+    second.update(swap ? a : b, now);
+    if (this.caller) {
+      const bird = mix.birds[this.caller.bird];
+      if (now >= this.caller.until) this.caller = undefined;
+      else if (bird) this.target(this.caller.side.pan, bird.pan * .92, now, .01);
+    }
     // A few rival voices go to the nearest boats; the fleet can be larger than the voice count.
     const nearest = [...mix.rivals].sort((a, b) => a.distance - b.distance);
     this.rivals.forEach((voice, i) => {
@@ -255,13 +275,16 @@ export class AudioEngine {
   }
 
   stopShots() {
+    this.caller = undefined;
     for (const source of this.shots) source.stop();
   }
 
   // A resonant noise burst models the attack. Sweeping its resonant frequency
   // downwards gives a hollow hull knock or a splash falling back into the river.
   private play(cue: Cue, now: number) {
-    const out = cue.name === "hull-slap" ? this.bus(cue.pan, 0.55) : this.master;
+    const out = cue.name === "hull-slap" ? this.bus(cue.pan, 1.45) :
+      cue.name === "wreck-crash" ? this.bus(cue.pan, 4.2) :
+      cue.name === "hull-impact" || cue.name === "buoy-impact" ? this.bus(cue.pan, 2.1) : this.master;
     const burst = (from: number, to: number, q: number, duration: number, level: number, attack = 0.004) => {
       const source = this.noiseSource();
       const filter = this.context.createBiquadFilter();
@@ -314,7 +337,7 @@ export class AudioEngine {
         bell(523.25, 1.09, 0.22, 0.12, "triangle");
         bell(659.25, 1.23, 0.95, 0.13, "triangle");
         break;
-      case "gull": this.gull(now, cue.strength); break;
+      case "gull": this.gull(now, cue); break;
       case "rival-pip": tone("triangle", 510, 495, 0.25, 0.13); break;
       case "warning-horn":
       case "preparatory-horn":
@@ -330,22 +353,34 @@ export class AudioEngine {
         burst(1500, 900, 0.8, 0.16, 0.18);
         break;
       }
-      case "hull-impact":
-        burst(3300, 620, 0.9, 0.12, 1.12, 0.001);
-        tone("triangle", 185, 82, 0.32, 0.35);
-        tone("sine", 98, 54, 0.48, 0.25);
-        burst(1500, 270, 0.65, 0.57, 0.85, 0.05);
+      case "hull-impact": {
+        const force = cue.strength, rate = 1.19 - .31 * force;
+        const hit = this.foley.play("timber", knocks[cue.tick % 2], now, rate, .98 * force, out);
+        burst(3300, 620, .9, .12, hit ? .48 : 1.12, .001);
+        tone("triangle", 185 * rate, 82, .32, .27);
+        tone("sine", 103, 50, .59, .32);
+        burst(1500, 270, .65, .68, .85, .05);
+        // On a hard hit the rig kicks back against the hull before the
+        // displaced water lands. Leave a glancing contact dry and short.
+        if (force > .55) {
+          const kick = (force - .55) / .45;
+          this.foley.play("timber", knocks[1 - cue.tick % 2], now + .085, .72, .38 * kick, out);
+          this.foley.play("timber", splash, now + .13, rate, .57 * kick, out);
+        }
         break;
+      }
       case "buoy-impact":
         burst(850, 170, 0.8, 0.29, 1.05);
         tone("sine", 265, 79, 0.41, 0.42);
         burst(2200, 280, 0.7, 0.48, 0.74, 0.035);
         break;
       case "hull-slap": {
-        const size = 0.78 + 0.44 * Math.random();
-        burst(1150 / size, 185, 0.85, 0.22 * size, 0.7, 0.012);
-        tone("sine", 148 / size, 78, 0.10 * size, 0.12);
-        burst(3600, 730, 0.85, 0.42 * size, 0.26, 0.065);
+        const size = .77 + .45 * cue.strength;
+        const cut = waves[cue.strength > .65 ? 1 : 0];
+        const wet = this.foley.play("timber", cut, now, (1.03 + (cue.tick % 9) * .019) / size, .57 * cue.strength, out);
+        burst(1150 / size, 185, .85, .22 * size, wet ? .33 : .72, .012);
+        tone("sine", 148 / size, 78, .10 * size, .12);
+        burst(3600, 730, .85, .42 * size, wet ? .15 : .26, .065);
         break;
       }
       case "cloth-rustle": burst(2300, 850, 0.9, 0.15, 0.21, 0.028); break;
@@ -364,7 +399,10 @@ export class AudioEngine {
         tone("triangle", 155, 88, 0.14, 0.23);
         break;
       case "tiller-creak": burst(340, 500, 6, 0.18, 0.48, 0.023); break;
-      case "capsize-splash": burst(3100, 180, 0.55, 1.05, 1.42, 0.055); break;
+      case "capsize-splash":
+        this.foley.play("timber", splash, now, .83, .89, out);
+        burst(3100, 180, 0.55, 1.05, 1.42, 0.055);
+        break;
       case "afloat-splash": burst(1600, 330, 0.75, 0.43, 0.8, 0.028); break;
       // A powerboat warning a Sabot in her path, each with a horn her size: two quick beeps from the speedboat's
       // little electric horn, a brassy chord from the cruiser's air horn, the ferry's one long, deep blast.
@@ -375,23 +413,24 @@ export class AudioEngine {
         break;
       }
       case "cruiser-horn":
-        this.blast(now, 1.05, [233, 294, 349], "sawtooth", 1700 * (0.6 + 0.4 * cue.strength), 0.17 * cue.strength, 0.04,
+        this.blast(now, 1.05, [233, 294, 349], "sawtooth", 1700 * (0.6 + 0.4 * cue.strength), 0.23 * cue.strength, 0.04,
           this.bus(cue.pan, 1.1), 0.03);
         break;
       case "rivercat-horn":
-        this.blast(now, 2.3, [92, 138], "sawtooth", 640 * (0.7 + 0.3 * cue.strength), 0.2 * cue.strength, 0.2,
+        this.blast(now, 2.3, [92, 138], "sawtooth", 640 * (0.7 + 0.3 * cue.strength), 0.315 * cue.strength, 0.2,
           this.bus(cue.pan, 2.35), 0.05);
         break;
       case "rowers-shout": this.shout(now, cue.strength, this.bus(cue.pan, 0.62)); break;
       // Run down by a powerboat: a splintering crunch, a deep thump, the mast going and a big splash.
       case "wreck-crash": {
-        const s = cue.strength;
-        burst(4200, 700, 0.7, 0.35, 1.5 * s, 0.001);
-        tone("triangle", 140, 48, 0.6, 0.45 * s);
-        tone("sine", 80, 36, 0.9, 0.4 * s);
-        burst(2600, 520, 1.4, 0.5, 1.1 * s, 0.18);
-        tone("triangle", 230, 95, 0.35, 0.2 * s);
-        burst(3100, 180, 0.55, 1.6, 1.3 * s, 0.45);
+        this.foley.play("timber", splinter, now, .86, .99 * cue.strength, out);
+        this.foley.play("timber", splash, now + .43, .73, .84 * cue.strength, out);
+        this.foley.play("timber", knocks[1], now + .035, .69, .48 * cue.strength, out);
+        burst(4200, 700, .7, .35, 1.02, .001);
+        tone("triangle", 140, 48, .6, .37);
+        tone("sine", 83, 36, 1.18, .54);
+        burst(2600, 520, 1.4, .5, .9, .18);
+        burst(3100, 180, .55, 1.75, 1.27, .45);
         break;
       }
     }
@@ -501,33 +540,31 @@ export class AudioEngine {
     }
   }
 
-  /**
-   * A silver gull somewhere off to one side: two to four cries, each a quick slide up and a longer fall, quiet
-   * and thinned so it sits behind the boat's own sounds.
-   */
-  private gull(now: number, strength: number) {
-    const ctx = this.context;
-    const side = ctx.createStereoPanner();
-    side.pan.value = Math.random() * 1.6 - 0.8;
-    side.connect(this.master);
+  private gull(now: number, { strength, bird = 0, pan, tick }: Cue) {
+    const ctx = this.context, side = this.bus(pan, 1.9);
+    const call = calls[(bird + Math.floor(tick / 61)) % calls.length];
+    const rate = .82 + .035 * bird;
+    this.caller = { bird, side, until: now + call[1] / rate };
+    if (this.foley.play("gulls", call, now, rate, .565 * strength, side)) return;
+    // Procedural fallback while the reel loads or if decoding failed.
     const thin = ctx.createBiquadFilter();
     thin.type = "bandpass";
     thin.frequency.value = 1750;
     thin.Q.value = 1.1;
     thin.connect(side);
-    const cries = 2 + Math.floor(Math.random() * 3);
+    const cries = 2 + bird % 3;
     let at = now;
     for (let i = 0; i < cries; i++) {
       const osc = ctx.createOscillator();
       osc.type = "triangle";
-      const low = 1050 + Math.random() * 160, high = 1820 + Math.random() * 260;
+      const low = 1240 * rate, high = 2130 * rate;
       osc.frequency.setValueAtTime(low, at);
       osc.frequency.linearRampToValueAtTime(high, at + 0.07);
       osc.frequency.exponentialRampToValueAtTime(low * 1.06, at + 0.27);
       // Later cries fade, as a call does.
-      this.envelope(osc, osc, at, 0.29, 0.035, 0.05 * strength * (1 - i * 0.14), 0, thin);
-      if (i === cries - 1) osc.addEventListener("ended", () => { thin.disconnect(); side.disconnect(); });
-      at += 0.31 + Math.random() * 0.09;
+      this.envelope(osc, osc, at, 0.29, 0.035, 0.11 * strength * (1 - i * 0.14), 0, thin);
+      if (i === cries - 1) osc.addEventListener("ended", () => thin.disconnect());
+      at += .34 / rate;
     }
   }
 

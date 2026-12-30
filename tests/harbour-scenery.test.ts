@@ -118,14 +118,14 @@ for (const quality of ["low", "high"] as const) {
     const make = districts(ground, lightingFor("afternoon"), quality,
       { data, trees: new Group(), canopy: texture, spires: texture, facades: texture, treeWind: new Vector3() });
     const names = new Set<string>();
-    for (const [x, z] of [[-76, 112], [1150, 320], [-3800, -600], [8200, -2400], [10173, -690], [3508, -1422], [7810, -401]]) {
+    for (const [x, z] of [[-76, 112], [1150, 320], [-3800, -600], [8200, -2400], [10173, -690], [3508, -1422], [7810, -401], [10161, -567], [10540, 3920], [1870, -1515]]) {
       const group = finish(make({ x, z }));
       expect(group.children.length).toBeLessThanOrEqual(46);
       let count = 0;
       for (const mesh of group.children) {
         if (!(mesh instanceof InstancedMesh)) throw Error("Unbatched shore detail");
         count += mesh.count;
-        if (!/^foreshore-(boat-sheds|sea-walls|beach-chairs|dinghies|reef|passengers)$/.test(mesh.name)) continue;
+        if (!/^foreshore-(boat-sheds|slipways|sea-walls|beach-chairs|dinghies|reef|passengers|picnic-sails|boat-racks|lifebuoys|patrol-flags|rushes)$/.test(mesh.name)) continue;
         names.add(mesh.name);
         mesh.geometry.computeBoundingBox();
         const { min, max } = mesh.geometry.boundingBox!;
@@ -139,7 +139,10 @@ for (const quality of ["low", "high"] as const) {
       }
       expect(count).toBeLessThan(quality === "high" ? 48000 : 24000);
     }
-    expect(names.size).toBe(6);
+    expect([...names].sort()).toEqual([
+      "beach-chairs", "boat-racks", "boat-sheds", "dinghies", "lifebuoys", "passengers",
+      "patrol-flags", "picnic-sails", "reef", "rushes", "sea-walls", "slipways",
+    ].map(name => "foreshore-" + name));
   });
 
   test(quality + " limits the sailing wash, keeps space for ferries and clears the buffer next frame", () => {

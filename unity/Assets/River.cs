@@ -14,6 +14,7 @@ namespace TomTom
         readonly Vector4[] hits = new Vector4[FleetFrame.MaxHits];
         readonly RenderTexture dome;
         readonly Material painter;
+        readonly MeshRenderer lens;
         Vector4 painted;
         readonly byte[] gusts = new byte[FleetFrame.Grid * FleetFrame.Grid];
         float lastShadow = -1;
@@ -26,9 +27,9 @@ namespace TomTom
             breeze = art.Own(new Texture2D(FleetFrame.Grid,FleetFrame.Grid,TextureFormat.R8,false,true)
                 { name = "Gusts and lulls", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear });
             art.wave.SetTexture("_Gusts",breeze);
-            // The whole sky, painted once, for the river to mirror and the hills to fade into.
+            // The water only needs a soft, low-resolution reflection. The visible sky is live.
             painter = art.Material("SkyMap");
-            dome = art.Own(new RenderTexture(1024,256,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear)
+            dome = art.Own(new RenderTexture(512,128,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear)
                 { name = "Painted sky", wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp,
                     filterMode = FilterMode.Trilinear, useMipMap = true, autoGenerateMips = true });
             dome.Create();
@@ -57,7 +58,9 @@ namespace TomTom
             reflection.allowHDR = false;
             reflection.useOcclusionCulling = false;
             reflection.clearFlags = CameraClearFlags.SolidColor;
-            reflection.backgroundColor = new Color(.76f,.83f,.89f);
+            // Clear sky is transparent. The river looks it up separately,
+            // so the reflection camera can skip the entire sky and lens.
+            reflection.backgroundColor = new Color(.76f,.83f,.89f,0);
             fine = Grid(120);
             coarse = Grid(76);
             surface = SceneArt.Draw(art.root, fine, art.wave, SceneArt.Water).transform;
@@ -67,7 +70,35 @@ namespace TomTom
             }, triangles = new[] { 0,1,2,0,2,3, 5,4,7,5,7,6, 4,0,3,4,3,7, 1,5,6,1,6,2,
                                   3,2,6,3,6,7, 4,5,1,4,1,0 },
                 bounds = new Bounds(Vector3.zero,Vector3.one*9000) });
-            SceneArt.Draw(art.root, sky, art.sky);
+            SceneArt.Draw(art.root, sky, art.sky, SceneArt.Overlay);
+            lens = SceneArt.Draw(art.root, Lens(), art.Material("SunLens"), SceneArt.Overlay);
+        }
+
+        // One small mesh for the sunburst and six internal lens reflections.
+        // The shader projects them along the optical axis, without a full-screen pass.
+        Mesh Lens()
+        {
+            var ghosts = new[] {
+                // Distance along the axis from the centre, radius in screen half-heights.
+                new Vector2(1,.54f), new Vector2(.66f,.042f), new Vector2(.28f,.022f),
+                new Vector2(-.24f,.055f), new Vector2(-.47f,.025f), new Vector2(-.86f,.126f), new Vector2(-1.16f,.24f)
+            };
+            var corners = new Vector3[4*ghosts.Length];
+            var lenses = new Vector2[corners.Length];
+            var triangles = new int[6*ghosts.Length];
+            for (int i = 0; i < ghosts.Length; i++)
+            {
+                int a = 4*i, t = 6*i;
+                for (int j = 0; j < 4; j++)
+                {
+                    corners[a+j] = new Vector3((j & 1)*2-1,(j & 2)-1,0);
+                    lenses[a+j] = ghosts[i];
+                }
+                triangles[t] = a; triangles[t+1] = a+1; triangles[t+2] = a+2;
+                triangles[t+3] = a+1; triangles[t+4] = a+3; triangles[t+5] = a+2;
+            }
+            return art.Own(new Mesh { name = "Sun through the lens", vertices = corners, uv = lenses,
+                triangles = triangles, bounds = new Bounds(Vector3.zero, Vector3.one*9000) });
         }
 
         Mesh Grid(int half)
@@ -110,12 +141,10 @@ namespace TomTom
             float lowSun = Mathf.Max(0,daylight);
             var dir = frame.Sun.normalized;
             Shader.SetGlobalVector("_Sun", new Vector4(dir.x,dir.y,dir.z,0));
-            var look = new Vector4(dir.x,dir.y,dir.z,daylight);
-            if (look != painted || !dome.IsCreated())
-            {
-                painted = look;
-                PaintSky(dir,daylight);
-            }
+            PaintSky(dir,daylight);
+            var at = camera.WorldToViewportPoint(eye + dir*800);
+            lens.enabled = !frame.Still && at.z > 0 && at.x > -.025f && at.x < 1.025f && at.y > -.025f && at.y < 1.025f;
+            art.wave.SetFloat("_Sparkle",frame.Still ? .28f : 1);
             art.wave.SetVector("_Shutter",frame.Shutter);
             for (int i = 0; i < hits.Length; i++)
             {
@@ -138,7 +167,7 @@ namespace TomTom
             Shader.SetGlobalVector("_Sunlight", Vector4.Lerp(new Vector4(1.04f,1,.96f,1),new Vector4(1.14f,.82f,.62f,1.45f),lowSun));
             Shader.SetGlobalVector("_Skylight", Vector4.Lerp(new Vector4(.99f,.995f,1.02f,1),new Vector4(.82f,.77f,.83f,1),lowSun));
             // As ../../src/render/world.ts and environment/sun.ts.
-            Shader.SetGlobalFloat("_HazeDensity",daylight > 0 ? .00054f : daylight < 0 ? .00048f : .00075f);
+            Shader.SetGlobalFloat("_HazeDensity",.00075f - .00021f*lowSun - .00027f*Mathf.Max(0,-daylight));
             var motor = Vector4.zero;
             if (frame.Traffic != 0)
             {
@@ -178,6 +207,7 @@ namespace TomTom
                 mirror.Create();
                 reflection.targetTexture = mirror;
                 art.wave.SetTexture("_Mirror",mirror);
+                lens.sharedMaterial.SetTexture("_Mirror",mirror);
             }
             if (frame.Preset == 2 && !resized && !frame.Reset && (number & 1) != 0) return;
             reflection.cullingMask = (1 << 0) | (1 << SceneArt.Fleet) | (frame.Preset == 1 ? 1 << SceneArt.Detail : 0);
@@ -188,43 +218,25 @@ namespace TomTom
             Reflections++;
         }
 
-        // As ../../src/render/environment/sky.ts and haze.ts: the sky for the hour, and the light just over the horizon
-        // toward the sun and away from it, which is what the far banks fade into.
-        void PaintSky(Vector3 sun, float daylight)
+        // Fit the two ends of the haze gradient analytically. The old
+        // ReadPixels here forced the CPU to wait on the graphics card.
+        void PaintSky(Vector3 dir, float daylight)
         {
-            Shader.SetGlobalVector("_Hour",new Vector4(daylight < 0 ? 1 : 0,daylight == 0 ? 1 : 0,daylight > 0 ? 1 : 0,
-                daylight < 0 ? .55f : daylight > 0 ? .76f : .66f));
+            float dawn = Mathf.Max(0,-daylight), gold = Mathf.Max(0,daylight);
+            Shader.SetGlobalVector("_Hour",new Vector4(dawn,1-dawn-gold,gold,.66f-.11f*dawn+.10f*gold));
+            var bearing = new Vector2(dir.x,dir.z).normalized;
+            Shader.SetGlobalVector("_SunBearing",bearing);
+            float low = 1 - Mathf.SmoothStep(0,1,Mathf.InverseLerp(.055f,.82f,dir.y));
+            var away = Vector4.Lerp(new Vector4(.766f,.832f,.894f,1),new Vector4(.821f,.712f,.662f,1),gold);
+            var warm = Vector4.Lerp(new Vector4(.12f,.092f,.053f,0),new Vector4(.16f,.125f,.043f,0),gold);
+            Shader.SetGlobalVector("_Horizon",away);
+            Shader.SetGlobalVector("_HorizonGlow",warm*(.18f+.82f*low));
+            // A change smaller than a blurred texel of reflected cloud can
+            // wait. The disk, glitter path, shadows and sunlight move every frame.
+            var look = new Vector4(dir.x,dir.y,dir.z,daylight);
+            if ((look-painted).sqrMagnitude < .0011f && dome.IsCreated()) return;
+            painted = look;
             Graphics.Blit(null,dome,painter);
-            const int bearings = 64;
-            var low = new RenderTexture(bearings,1,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear);
-            painter.SetFloat("_Low",1);
-            Graphics.Blit(null,low,painter);
-            painter.SetFloat("_Low",0);
-            var before = RenderTexture.active;
-            RenderTexture.active = low;
-            var strip = new Texture2D(bearings,1,TextureFormat.RGBA32,false,true);
-            strip.ReadPixels(new Rect(0,0,bearings,1),0,0);
-            RenderTexture.active = before;
-            var flat = new Vector2(sun.x,sun.z).normalized;
-            Vector4 sum = Vector4.zero, across = Vector4.zero;
-            float middle = 0, square = 0;
-            for (int i = 0; i < bearings; i++)
-            {
-                float bearing = 2*Mathf.PI*(i+.5f)/bearings-Mathf.PI;
-                float glow = Mathf.Pow(Mathf.Max(0,Mathf.Sin(bearing)*flat.x+Mathf.Cos(bearing)*flat.y),3);
-                Vector4 light = strip.GetPixel(i,0);
-                sum += light/bearings; across += light*(glow/bearings);
-                middle += glow/bearings; square += glow*glow/bearings;
-            }
-            // Least squares: light = away + glow × (sunward − away).
-            var slope = (across-sum*middle)/Mathf.Max(.0001f,square-middle*middle);
-            var away = sum-slope*middle;
-            Shader.SetGlobalVector("_Horizon",new Vector4(Mathf.Clamp01(away.x),Mathf.Clamp01(away.y),Mathf.Clamp01(away.z),1));
-            Shader.SetGlobalVector("_HorizonGlow",slope);
-            Shader.SetGlobalVector("_SunBearing",flat);
-            Object.Destroy(strip);
-            low.Release();
-            Object.Destroy(low);
         }
 
         public void Release()

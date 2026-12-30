@@ -26,6 +26,39 @@ describe("the kept Unity player", () => {
         known[name] = numbers.split("+").reduce((total, term) => total + term.split("*").reduce((product, n) => product * Number(n), 1), 0);
       }
     }
+    const state = createRace({ assistance: "club" }), packet = new Packet();
+    const f = new Float32Array(PACKET_LENGTH);
+    for (const still of [true, false]) {
+      packet.send(f, {
+        state, boats: [state.boat], selected: TOM_TOM, twoUp: true, camera: new PerspectiveCamera(),
+        preview: false, lesson: false, dt: 0, showWind: false, still, time: 0, tick: 0,
+        preset: 0, daylight: .5, sun: { x: -.75, y: .25, z: .5 }, jump: true, line: 0,
+      });
+      expect([...f.slice(known.Sunlight, known.Sunlight + 3)]).toEqual([-.75, .25, -.5]);
+      expect(f[known.Sunlight + 7]).toBe(Number(still));
+    }
+    // A stationary hull meets a wake on its starboard bow. The
+    // audio impulse and the Unity spray must start on the same frame.
+    Object.assign(state.boat, { speed: 0, heading: 0 });
+    packet.heightAt = (x, _z, time) => time >= 1.05 && x > state.boat.x ? .106 : 0;
+    const sample = (time: number, jump: boolean) => packet.send(f, {
+      state, boats: [state.boat], selected: TOM_TOM, twoUp: true, camera: new PerspectiveCamera(),
+      preview: false, lesson: false, dt: .05, showWind: false, still: false, time, tick: time * 60,
+      preset: 0, daylight: .5, sun: { x: -.75, y: .25, z: .5 }, jump, line: 0,
+    });
+    sample(1, true);
+    expect(f[known.Bow + 2]).toBe(0);
+    sample(1.05, false);
+    const impact = packet.bow!.strength;
+    expect(impact).toBeGreaterThan(.3);
+    expect(f[known.Bow + 2]).toBeCloseTo(impact);
+    expect(f[known.Bow + 3]).toBe(0);
+    sample(1.10, false);
+    expect(packet.bow!.strength).toBe(0);
+    expect(f[known.Bow + 2]).toBeCloseTo(impact);
+    expect(f[known.Bow + 3]).toBeCloseTo(.05);
+    sample(1.15, true);
+    expect(f[known.Bow + 2]).toBe(0);
     expect(known.Version).toBe(VERSION);
     expect(reader).toContain("new float[Quads + Lanes * Quad]");
     expect(known.Quads + known.Lanes * known.Quad).toBe(PACKET_LENGTH);

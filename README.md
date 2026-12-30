@@ -15,6 +15,10 @@ A tap on a steering key nudges the bow; holding it builds up to a full turn, and
 
 The game is built for a 10-year-old who is learning to sail. The breeze is a north-easterly, 9 knots in a learn race. Watch the faint arrows on the boatshed map to see which way it blows. On the water, look for dark ripples in gusts and lighter, glassy patches in lulls.
 
+Try sailing west in the late afternoon. The sun drops towards the horizon as you sail, and its reflection breaks up in the chop. Add `?time=morning` or `?time=evening` to change the starting light. The game holds that light and turns off lens flare when your device requests reduced motion.
+
+With headphones, you can follow a gull as it crosses the boat. Listen for a low engine note before the ferry passes, then for its wake hitting the bow. The horn is still a warning that a boat is in its path.
+
 ## Production
 
 GitHub Actions deploys [sabots.racing](https://sabots.racing) after the build and tests pass on `main`. The deploy job uploads the checkout directly to Vercel. Pull requests skip deployment.
@@ -139,7 +143,7 @@ Touch devices and low-core laptops default to low quality, and rendering resolut
 
 - `src/sim/`: the sailing model and race rules. Plain TypeScript with no browser code, stepped at a fixed 60 ticks per second, so a recorded race always replays the same way.
 - `src/render/`: Three.js scene: water, boats, sailor, camera, course marks and the river.
-- `src/audio/`: sound synthesised with the Web Audio API. `mix.ts` decides what should sound from the race state; `engine.ts` plays it.
+- The Web Audio mixer in `src/audio/` uses the wave heights at both sides of the bow, the visible birds and nearby vessels. `mix.ts` sets the levels and timing. `engine.ts` plays the sounds and keeps synthesised voices available if a sample fails to load.
 - `src/input.ts`, `src/hud.ts`, `src/main.ts`: keyboard and touch input, the on-screen display, and the game loop.
 - `src/replay/moments.ts` scores the skill stars from the race as it is sailed, and `src/stars.ts` keeps the best for each course. `src/celebrate.ts` draws the finish confetti on its own 2D canvas.
 
@@ -161,4 +165,4 @@ The browser tests use the installed Google Chrome and start their own preview se
 
 ## Assets and credits
 
-The owner supplied the view from the boat shed in `public/fleet/river.jpg`. Sounds are synthesised in code. The boat, sail and course marks are modelled in code from photos of the real boat. `public/lane-cove-river-view.jpg` is a generated image of the river based on the owner's photos. Players reach the full list of sources and licences from the "Credits" link in the game, which opens `public/credits.html`.
+The owner supplied the view from the boat shed in `public/fleet/river.jpg`. The game mixes synthesised sound with original effects created with OpenAI Sound in `src/audio/foley/`. The 64 building fronts in `public/environment/river-frontages.webp` were made with OpenAI image generation. The boat, sail and course marks are modelled in code from photos of the real boat. `public/lane-cove-river-view.jpg` is a generated image of the river based on the owner's photos. Players reach the full list of sources and licences from the "Credits" link in the game, which opens `public/credits.html`.

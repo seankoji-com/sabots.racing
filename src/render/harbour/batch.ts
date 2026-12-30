@@ -1,4 +1,4 @@
-import { Color, InstancedMesh, Sphere, Vector3, type BufferGeometry, type Group, type Material } from "three";
+import { Box3, Color, InstancedMesh, Sphere, Vector3, type BufferGeometry, type Frustum, type Group, type Material } from "three";
 import type { Point } from "../../sim/math";
 
 // Reuse the staging area on the next trip through the neighbourhood. Only
@@ -6,6 +6,15 @@ import type { Point } from "../../sim/math";
 const STRIDE = 10;
 const ink = new Color();
 const palette = new Map<number, Color>();
+const check = new Box3();
+
+/** Wedges of a district are much taller or wider than they are deep.
+ * The renderer's sphere alone frequently admits the bank behind us. */
+export function cullDistrict(group: Group, frustum: Frustum, shift: Vector3) {
+  for (const mesh of group.children) if (mesh instanceof InstancedMesh && mesh.boundingBox) {
+    mesh.visible = frustum.intersectsBox(check.copy(mesh.boundingBox).translate(shift));
+  }
+}
 
 export class Batch {
   private records = new Float32Array(STRIDE * 128);
@@ -79,6 +88,10 @@ export class Batch {
       mesh.renderOrder = this.order;
       mesh.boundingSphere = new Sphere(new Vector3((west + east) / 2, (bottom + top) / 2, (front + back) / 2),
         Math.hypot(east - west, top - bottom, back - front) / 2);
+      // The water camera looks up from below. Include reflected heights
+      // in the same bounds, so culling cannot cut a silhouette in half.
+      const height = Math.max(Math.abs(bottom), Math.abs(top));
+      mesh.boundingBox = new Box3(new Vector3(west, -height, front), new Vector3(east, height, back));
       group.add(mesh);
       yield;
     }

@@ -86,7 +86,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
   sceneryLight.fill.value.set(lighting.skyColour).multiplyScalar(lighting.sceneryFill);
   sceneryLight.gain.value = lighting.sceneryGain;
   // Start decoding while the terrain is built. Keep modelled trees on a failed download.
-  const textures = riverStudy ? Promise.all(["canopy", "spires", "houses"].map(studyTexture)) : [];
+  const textures = riverStudy ? Promise.all(["canopy", "spires", "frontages"].map(studyTexture)) : [];
   const terrain = createTerrain(data, quality, lighting, riverStudy);
   await yieldMain();
   const shore = createShore(data, quality, riverStudy, terrain.userData.shade);
@@ -135,7 +135,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
     }
   }
   const tufts = riverStudy && quality === "high" ? createTufts(data, lighting, waterside(data), ground, terrain.userData.shade) : null;
-  if (tufts) shadeBanks(renderer, lighting.direction, [trees, houses, clubMesh, waterfront, tufts], [terrain, shore]);
+  const shadows = tufts && shadeBanks(renderer, lighting.direction, [trees, houses, clubMesh, waterfront, tufts], [terrain, shore]);
   group.add(terrain, shore, trees, houses, clubMesh, waterfront, yachts.group);
   if (riverStudy) group.add(harbourSkyline(lighting));
   if (tufts) group.add(tufts);
@@ -143,7 +143,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
     ? createPilingRings([...clubBuilder.piles, ...jettyBuilder.piles], createFoamTexture(), lighting) : null;
   if (rings) group.add(rings.mesh);
   const stats = { trees: trees.userData.trees as number, houses: houses.userData.houses as number, yachts: data.manifest.yachts.length };
-  return { group, yachts, rings, treeWind: trees.wind, stats,
+  return { group, yachts, shadows, rings, treeWind: trees.wind, stats,
     assets: { data, trees, canopy, spires, facades, shade: terrain.userData.shade, treeWind: trees.wind } };
 }
 
@@ -155,6 +155,7 @@ export function createEnvironment(scene: Scene, renderer: WebGLRenderer, quality
   let treeWind: Vector3 | undefined;
   let rings: ReturnType<typeof createPilingRings> | null = null;
   let harbour = false;
+  let shadows: (() => void) | null = null;
   const environment: Environment = {
     group,
     stats: {},
@@ -171,6 +172,7 @@ export function createEnvironment(scene: Scene, renderer: WebGLRenderer, quality
       environment.assets = built.assets;
       environment.setHarbour(harbour);
       yachts = built.yachts;
+      shadows = built.shadows;
       rings = built.rings;
       treeWind = built.treeWind;
       Object.assign(environment.stats, built.stats);
@@ -181,6 +183,8 @@ export function createEnvironment(scene: Scene, renderer: WebGLRenderer, quality
         windToward(windFrom, treeWind);
         treeWind.y = time;
       }
+      if (shadows && group.visible && !group.position.lengthSq() &&
+          (!harbour || (camera && camera.position.lengthSq() < 680 ** 2))) shadows();
       if (!harbour) yachts?.update(time, windFrom, camera);
       rings?.update(time);
     },

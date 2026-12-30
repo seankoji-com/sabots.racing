@@ -6,6 +6,7 @@ import { type BufferGeometry, Matrix4, ShapeUtils, TorusGeometry, Vector2, Vecto
 import { cabinLaunch, dinghy, rigPlan, supportRib } from "../craft/club-fleet";
 import type { MeshBuilder } from "./build";
 import { clubLayout } from "./club-layout";
+import { lifebuoy, onlooker, shellRack } from "./waterside";
 import {
   boards, bollard, brickwork, concrete, type Face, glazing, ledge, Paint, panel, roundPile, sail, sign, tiles, tone, weatherboards,
 } from "./club-fittings";
@@ -285,6 +286,32 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
     const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2);
     builder.graft(model, place.setPosition(at(u, y, f)));
   };
+  // A race day at the club. Signal flags sag on their own line between
+  // the balcony poles. Keep the middle of the apron clear for launching.
+  const colours = [0xb42726, 0xffcc26, 0x187d99, WHITE, 0x1e4280];
+  const pole = awningFrom - 1.4, span = w / 2 - .35 - pole;
+  const cord = (t: number) => at(pole + span * t,
+    upper + 4.65 - 3.75 * t * (1 - t), railFront - .1);
+  for (let i = 0; i < 22; i++) {
+    const left = cord(i / 22), right = cord((i + 1) / 22);
+    builder.bar(left, right, .026, DARK_RAIL);
+    const edge = left.clone().lerp(right, .78);
+    const tip = left.clone().lerp(edge, .46).addScaledVector(frontNormal, .24 + .14 * Math.sin(i));
+    tip.y -= .55;
+    builder.tri(left, edge, tip, colours[i % colours.length], frontNormal);
+  }
+  const facing = Math.atan2(frontNormal.x, frontNormal.z);
+  const watch = (u: number, y: number, f: number, variant: number, angle: number) => {
+    const pose = new Matrix4().makeRotationY(angle).setPosition(at(u, y, f));
+    builder.graft(onlooker(variant, colours[variant % colours.length]), pose);
+  };
+  if (fine) {
+    for (const [u, variant] of [[-6.9, 3], [-3.54, 0], [-2.87, 1], [1.32, 4], [5.29, 2], [6.08, 5]]) {
+      watch(u, upper + .15, railFront - .41 - .12 * (variant % 2), variant, facing + .33 * Math.sin(u));
+    }
+    moor(lifebuoy(), deckSide * (w / 2 - .19), upper + .15, frontFace + .81, 0);
+  }
+
   const addDinghy = (u: number, f: number, y: number, deltaYaw: number, kind: SailKind) => {
     const skiff = kind === "skiff";
     const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2).setPosition(at(u, y, f));
@@ -688,6 +715,24 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   for (let i=0;i<24;i++) box(-11.2-i*.4,1-i*.035,rowing+4,.41,.19,10,i%2?DECK:BOARD_SILVER);
   box(-22,.08,rowing+4,3,.32,21,DARK_TIMBER,BOARD_SILVER);
 
+  // Crew rigging on the landing and two racks of sculls along the
+  // rowing deck. Keep the full width of the sloping pontoon open.
+  moor(shellRack(fine, true), -7.2, 1.16, rowing + 8.76, Math.PI);
+  if (fine) {
+    moor(shellRack(true, true), -9.64, 1.16, rowing + 1.96, Math.PI);
+    moor(lifebuoy(), -10.43, 1.16, rowing + 9.8, 0);
+    watch(-7.43, 1.16, rowing + 5.54, 1, bearing(rowing) - 1.2);
+    watch(-8.15, 1.16, rowing + 5.73, 4, bearing(rowing) - 1.9);
+    watch(-21.64, .24, rowing + 11.21, 2, bearing(rowing) - 1.45);
+    // Long, slender blades, laid on the timber out of the path of the crews.
+    for (let i = 0; i < 5; i++) {
+      const u = -22.93 + i * .31;
+      box(u, .298, rowing - 1.4, .049, .055, 2.64, DARK_RAIL);
+      box(u, .301, rowing - 2.98, .211, .06, .56, i % 2 === 0 ? 0x1c5173 : WHITE);
+      box(u, .34, rowing - 2.98, .211, .02, .128, SAFETY_YELLOW);
+    }
+  }
+
   // 8. LONGUEVILLE WHARF (preserved on its mapped footprint, right of clubhouse)
   // ============================================================================
   const ring: Vector2[] = [];
@@ -715,6 +760,15 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
       builder.box(mid.clone().setY(wharfTop + 0.5), new Vector3(length, 0.07, 0.06), Math.atan2(q.y - p.y, q.x - p.x), WHITE);
     }
   });
+
+  if (fine) {
+    // Longueville's wharf is surveyed. Place the ferry queue on its wide
+    // inner return and the ring stand on the outer landing.
+    for (const [x, north, n] of [[-45.1, 122.13, 1], [-44.23, 121.78, 2], [-47.04, 124.93, 4], [-47.25, 126.02, 3]]) {
+      builder.graft(onlooker(n, colours[n]), new Matrix4().makeRotationY(-.42 + n * .17).setPosition(x, wharfTop, -north));
+    }
+    builder.graft(lifebuoy(), new Matrix4().setPosition(-51.66, wharfTop, -121.86));
+  }
 
   // The waiting shed stands on the bank at the head of the jetty: uphill from the deck's centre.
   let inland = new Vector2(0, 1);

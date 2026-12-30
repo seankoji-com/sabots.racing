@@ -3,6 +3,7 @@ import { toWorld, windToward, type Quality } from "../render/frame";
 import { radians } from "../sim/math";
 import type { RaceState } from "../sim/race";
 import { AudioEngine } from "./engine";
+import { createListener, type SoundFrame } from "./harbour";
 import { ROWING_LANES, rowingPose } from "../render/traffic";
 import { mixRace, snapshot, type Mix, type Rowers } from "./mix";
 
@@ -31,6 +32,7 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   let prev = snapshot(race());
   let levels: Partial<Mix["levels"] & { windPan: number }> = {};
   const cues: { tick: number; name: string }[] = [];
+  const listen = createListener();
   const point = new Vector3();
   const right = new Vector3();
   // One slot per rival; the fleet size changes between learn and club races.
@@ -152,7 +154,7 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
       engine?.stopShots();
     },
     /** `rowing` is the scene time the rowing quads are drawn at, or null while they are not on the water. */
-    update(camera: Camera, rowing: number | null = null, docked = false) {
+    update(camera: Camera, rowing: number | null = null, docked = false, frame?: SoundFrame) {
       if (!engine || document.hidden) return;
       if (engine.context.state !== "running") {
         // Still waiting for the browser to allow sound: what is missed meanwhile must not play later.
@@ -195,7 +197,8 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
       windToward(state.boat.from, point).negate();
       const windPan = point.dot(right);
       const starboardPan = right.x * Math.cos(heading) + right.z * Math.sin(heading);
-      const mix = mixRace(state, prev, positions, sternPan, windPan, traffic, crews, starboardPan, docked);
+      const harbour = frame && !docked ? listen(state, camera, right, frame) : undefined;
+      const mix = mixRace(state, prev, positions, sternPan, windPan, traffic, crews, starboardPan, docked, harbour);
       prev = mix.next;
       levels = { ...mix.levels, windPan: mix.windPan };
       engine.update(mix);
