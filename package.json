@@ -5,6 +5,7 @@
   "type": "module",
   "description": "sabots.racing: a 3D dinghy race on the Lane Cove River for a young Sabot sailor.",
   "scripts": {
+    "test:related": "vitest related --run",
     "dev": "vite",
     "dev:telemetry": "TOMTOM_TELEMETRY=1 vite",
     "bench": "node tools/benchmark.mjs",
