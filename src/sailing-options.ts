@@ -1,8 +1,8 @@
 import { storageKey } from "./clubhouse/profiles";
 import type { Assistance } from "./sim/race";
 import type { HarbourChart } from "./harbour/chart";
-import { HOME } from "./harbour/clubs";
-import { chartPreview } from "./harbour/navigation";
+import type { Club } from "./harbour/clubs";
+import { chartPreview, launches, type Launch } from "./harbour/navigation";
 import { BREEZES } from "./harbour/weather";
 import "./sailing-options.css";
 
@@ -11,8 +11,8 @@ const notes = {
   club: "1-up · Tiller & mainsheet. Steady wind.",
   expert: "1-up · Tiller & mainsheet. Gusts, lulls and small wind shifts.",
 };
-export function sailingOptions(change: (level: Assistance) => void, free: (wind: number, from: number) => void,
-    prepare: () => Promise<HarbourChart>, club = () => HOME) {
+export function sailingOptions(change: (level: Assistance) => void, free: (wind: number, from: number, start: Launch) => void,
+    prepare: () => Promise<HarbourChart>, home: () => Club) {
   const level = document.querySelector<HTMLSelectElement>("#assist")!;
   const settings = document.querySelector("#sailing-settings")!;
   const copy = level.parentElement!.cloneNode(true) as HTMLElement;
@@ -22,7 +22,6 @@ export function sailingOptions(change: (level: Assistance) => void, free: (wind:
   const key = storageKey("tom-tom-help");
   const buttons = document.querySelectorAll<HTMLButtonElement>("#difficulty [data-level]");
   function sync(value: string | null): Assistance {
-    // Easy, until the sailor chooses.
     const next = value === "club" || value === "expert" ? value : "fun";
     level.value = paused.value = next;
     document.querySelector("#assist-note")!.textContent = notes[next];
@@ -56,12 +55,68 @@ export function sailingOptions(change: (level: Assistance) => void, free: (wind:
   const winds = outing.querySelectorAll<HTMLButtonElement>("button[data-wind]");
   const canvas = outing.querySelector("canvas")!;
   let chart: HarbourChart | undefined;
+  const list = outing.querySelector<HTMLSelectElement>("#launch-site")!;
+  for (const title of ["Clubs", "Landmarks"]) {
+    const group = document.createElement("optgroup");
+    group.label = title;
+    for (const site of launches.filter(s => !!s.club === (title === "Clubs")).sort((a, b) => a.name.localeCompare(b.name))) {
+      group.append(new Option(site.name, String(launches.indexOf(site))));
+    }
+    list.append(group);
+  }
+  let selected: Launch;
+  function overview() {
+    const aspect = canvas.clientWidth / canvas.clientHeight;
+    if (canvas.clientWidth < 330) return { x: 2700, z: -1350, span: 7800 };
+    return aspect < 1.45
+      ? { x: 3000, z: -750, span: 9600 }
+      : { x: 3200, z: -1950, span: Math.max(13500, 5100 * aspect) };
+  }
+  let frame: ReturnType<typeof overview>;
+  let exploring = false;
+  let hit: ReturnType<typeof chartPreview> | undefined;
+  function draw() {
+    if (chart && outing.open && canvas.clientWidth) hit = chartPreview(canvas, chart, frame, selected);
+  }
+  function chooseStart(site: Launch, centre = false) {
+    selected = site;
+    list.value = String(launches.indexOf(site));
+    if (centre) exploring = true;
+    if (centre) frame = { x: site.x, z: site.z, span: Math.min(frame.span, 6500) };
+    draw();
+  }
+  list.onchange = () => chooseStart(launches[Number(list.value)], true);
+  function zoom(factor: number) {
+    exploring = true;
+    frame.span = Math.max(900, Math.min(36000, frame.span * factor));
+    draw();
+  }
+  outing.querySelector<HTMLButtonElement>("#launch-in")!.onclick = () => zoom(.5);
+  outing.querySelector<HTMLButtonElement>("#launch-out")!.onclick = () => zoom(2);
+  canvas.onpointerdown = e => {
+    canvas.setPointerCapture(e.pointerId);
+    const start = { ...frame }, scale = frame.span / canvas.clientWidth;
+    let dragged = false;
+    canvas.onpointermove = move => {
+      if (!canvas.hasPointerCapture(move.pointerId)) return;
+      const dx = move.clientX - e.clientX, dy = move.clientY - e.clientY;
+      if (!dragged && Math.hypot(dx, dy) < 5) return;
+      exploring = dragged = true;
+      frame.x = Math.min(12500, Math.max(-15500, start.x - dx * scale));
+      frame.z = Math.min(8200, Math.max(-4600, start.z + dy * scale));
+      draw();
+    };
+    canvas.onpointerup = up => {
+      const site = !dragged && hit?.(up.offsetX, up.offsetY);
+      if (site) chooseStart(site);
+    };
+  };
   async function load() {
     status.textContent = "Loading the harbour chart…";
     status.hidden = false;
     try {
       chart = await prepare();
-      if (outing.open) chartPreview(canvas, chart, club());
+      draw();
       status.hidden = true;
       for (const button of winds) button.disabled = false;
     } catch (error) {
@@ -73,9 +128,16 @@ export function sailingOptions(change: (level: Assistance) => void, free: (wind:
       status.append(retry);
     }
   }
-  const resize = new ResizeObserver(() => { if (chart && outing.open) chartPreview(canvas, chart, club()); });
+  const resize = new ResizeObserver(() => {
+    if (!exploring && outing.open) frame = overview();
+    draw();
+  });
   document.querySelector("#free-open")!.addEventListener("click", () => {
     outing.showModal();
+    const club = launches.find(site => site.club === home())!;
+    exploring = false;
+    frame = overview();
+    chooseStart(club);
     resize.observe(canvas);
     if (!chart) void load();
   });
@@ -85,7 +147,7 @@ export function sailingOptions(change: (level: Assistance) => void, free: (wind:
     button.onclick = () => {
       if (!chart) return;
       outing.close();
-      free(Number(button.dataset.wind), from);
+      free(Number(button.dataset.wind), from, selected);
     };
   }
   const camera = document.querySelector<HTMLButtonElement>("#camera-choice")!;

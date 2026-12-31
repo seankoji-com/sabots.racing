@@ -49,7 +49,7 @@ test("a club chosen at the menu is where races and Free sail begin, now and on t
   await drawing(page);
   await expect(page.locator("#current-club")).toHaveText("Rose Bay");
   await page.locator("#free-open").click();
-  await expect(page.locator("#outing")).toContainText("Cast off from Rose Bay.");
+  await expect(page.locator("#launch-site option:checked")).toHaveText("Rose Bay");
   await page.locator("[data-wind='9']").click();
   await sailing(page);
   const out = await race(page);
@@ -57,7 +57,7 @@ test("a club chosen at the menu is where races and Free sail begin, now and on t
   // In harbour metres, off the Rose Bay ramp and nowhere near Lane Cove.
   expect(Math.hypot(out.x - 8750, out.z + 3600)).toBeLessThan(400);
   await page.keyboard.press("r");
-  await expect(page.locator("#end-voyage")).toContainText("Every new sail starts at Rose Bay.");
+  await expect(page.locator("#end-voyage")).toContainText("You’ll restart at Rose Bay.");
   await page.locator("#end-voyage").getByRole("button", { name: "Start over" }).click();
   await sailing(page);
   expect((await race(page)).freeSail).toBe(true);

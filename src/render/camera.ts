@@ -127,7 +127,8 @@ export class ChaseCamera {
 
     // Follow the boat a touch behind, unless she was put somewhere else.
     toWorld(boat.x, boat.z, 0, this.target);
-    if (!snap && Math.hypot(this.target.x - this.followX.x, this.target.z - this.followZ.x) > JUMP) {
+    // At 15× speed the real-time spring would repeatedly hit the teleport threshold.
+    if (boat.finished || !snap && Math.hypot(this.target.x - this.followX.x, this.target.z - this.followZ.x) > JUMP) {
       this.followX.snap(this.target.x);
       this.followZ.snap(this.target.z);
     }

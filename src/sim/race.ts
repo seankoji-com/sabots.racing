@@ -75,6 +75,7 @@ export interface RaceOptions {
   freeWind?: number;
   /** Prevailing wind direction on a harbour outing. Kept on a deliberate restart. */
   freeFrom?: number;
+  freeStart?: { name: string; x: number; z: number; clubId?: string };
   /** Older ghosts sailed through marks. Replay their original path from the stored controls. */
   buoyContacts?: boolean;
   /** One random draw per race. Older recordings omit it to keep their original crossings. */

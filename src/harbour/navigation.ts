@@ -4,26 +4,27 @@ import { swing } from "../sim/mooring";
 import type { RaceState } from "../sim/race";
 import type { HarbourChart } from "./chart";
 import { CLUBS, HOME, type Club } from "./clubs";
-import { CROSSINGS, LIGHTS } from "./crossings";
+import { bridgeIcon } from "./bridge-icon";
+import { CROSSINGS, HARBOUR, LIGHTS } from "./crossings";
 
 export const places: readonly [string, number, number][] = [
-  ["Lane Cove", -300, 113], ["Cockatoo Island", 195, -1112], ["Goat Island", 2506, -1720],
-  ["Harbour Bridge", 3753, -1676], ["Opera House", 4185, -2212], ["Fort Denison", 5150, -1965],
-  ["Bradleys Head", 7103, -1823], ["Shark Island", 8100, -2380], ["Watsons Bay", 10038, -708],
-  ["Sydney Heads", 11166, 980], ["Middle Head", 8673, 1040], ["Manly", 10539, 4069],
-  ["Middle Harbour", 7470, 3340], ["The Spit", 7055, 3860], ["North Harbour", 9670, 2750],
+  ["Lane Cove", -300, 113], ["Cockatoo Island", 173, -943], ["Goat Island", 2596, -1720],
+  ["Harbour Bridge", 3753, -1676], ["Opera House", 4265, -2212], ["Fort Denison", 5169, -2011],
+  ["Bradleys Head", 7133, -1823], ["Shark Island", 8054, -2399], ["Watsons Bay", 10038, -708],
+  ["Sydney Heads", 11170, 1010], ["Middle Head", 8808, 937], ["Manly", 10515, 4037],
+  ["Middle Harbour", 7470, 3340], ["The Spit", 7095, 3860], ["North Harbour", 9670, 2750],
   ["Rose Bay", 8480, -3520], ["Double Bay", 6760, -3470], ["Circular Quay", 3835, -2548],
-  ["Darling Harbour", 2780, -3240], ["Parramatta River", -3600, -615], ["Gladesville", -1980, -552],
+  ["Darling Harbour", 2780, -3240], ["Parramatta River", -3600, -615], ["Gladesville", -1969, -524],
   ["Homebush Bay", -8450, 570], ["Parramatta", -14080, 2370], ["Iron Cove", -1212, -3072],
-  ["Taronga", 6480, -893], ["Mosman Bay", 5640, -208], ["Balls Head", 2050, -976],
+  ["Taronga", 6493, -992], ["Mosman Bay", 5610, -204], ["Balls Head", 2050, -976],
   ["Balmoral", 8210, 2610], ["Sailors Bay", 5350, 3770], ["Bantry Bay", 5570, 7010],
-  ["Blackwattle Bay", 1720, -3960], ["Ryde", -6926, 1527], ["Meadowbank", -7501, 1712],
-  ["Roseville", 3097, 7137], ["Woodford Bay", -881, 730], ["Hunters Hill", -2350, 800],
-  ["Birchgrove", 1310, -1630], ["Kirribilli", 4650, -1340], ["Neutral Bay", 4480, -585],
+  ["Blackwattle Bay", 1720, -3960], ["Ryde", -6954, 1538], ["Meadowbank", -7481, 1709],
+  ["Roseville", 3122, 7094], ["Woodford Bay", -870, 758], ["Hunters Hill", -2298, 830],
+  ["Birchgrove", 1426, -1781], ["Kirribilli", 4700, -1340], ["Neutral Bay", 4480, -585],
   ["Clontarf", 7460, 3060], ["Vaucluse Bay", 9460, -1620], ["Chowder Bay", 7315, -925],
-  ["Burns Bay", -1710, 1520], ["Woolwich", -615, -456], ["Lane Cove River", -2400, 3480],
-  ["Five Dock Bay", -2490, -1600], ["Abbotsford", -3724, -890], ["Canada Bay", -3880, -2540],
-  ["Farm Cove", 4520, -2620], ["Rushcutters Bay", 5750, -3500],
+  ["Burns Bay", -1731, 1541], ["Woolwich", -598, -585], ["Lane Cove River", -2400, 3480],
+  ["Five Dock Bay", -2505, -1637], ["Abbotsford", -3637, -840], ["Canada Bay", -3880, -2540],
+  ["Garden Island Naval Base", 5464, -2748], ["Farm Cove", 4520, -2620], ["Rushcutters Bay", 5790, -3500],
   ["Silverwater", -10965, 1458], ["Darling Point", 5790, -2788], ["Point Piper", 6940, -2845],
 ];
 
@@ -50,7 +51,7 @@ function trace(lines: number[][], close: boolean) {
   return path;
 }
 
-const chartPaths = new WeakMap<HarbourChart, { water: Path2D; ocean: Path2D; lanes: Path2D }>();
+const chartPaths = new WeakMap<HarbourChart, { water: Path2D; ocean: Path2D }>();
 function paths(chart: HarbourChart) {
   let cached = chartPaths.get(chart);
   if (!cached) {
@@ -65,7 +66,6 @@ function paths(chart: HarbourChart) {
     const coast = [...outer.slice(0, south), ...ocean, ...outer.slice(north + 2)];
     cached = {
       water: trace([coast, ...islands], true), ocean: trace([ocean], true),
-      lanes: trace(chart.data.routes.map(r => r.points), false),
     };
     chartPaths.set(chart, cached);
   }
@@ -105,7 +105,7 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
   const ctx = canvas.getContext("2d")!;
   const scale = w / frame.span;
   const x = (e: number) => w * .5 + (e - frame.x) * scale, y = (n: number) => h * .5 - (n - frame.z) * scale;
-  const { water, ocean, lanes } = paths(chart);
+  const { water, ocean } = paths(chart);
   ctx.setTransform(pixel, 0, 0, pixel, 0, 0);
   ctx.fillStyle = land;
   ctx.fillRect(0, 0, w, h);
@@ -142,10 +142,6 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
       }
     }
   }
-  ctx.strokeStyle = preview ? "#b8ecff70" : "#a1dbeb80";
-  ctx.lineWidth = (mini ? 1.15 : 1.4) / scale;
-  ctx.setLineDash([3 / scale, 4 / scale]);
-  ctx.stroke(lanes);
   ctx.restore();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
@@ -175,12 +171,28 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
   ctx.setLineDash([6, 4]);
   line(sx, sz, nx, nz, "#ff9271", 2.7);
   ctx.setLineDash([]);
-  for (const { x: e, z: n, s, c, length, piers } of CROSSINGS) {
-    if (length * scale < 9) continue;
-    const u = s * length * .5, v = c * length * .5;
-    line(e - u, n - v, e + u, n + v, ink, 4);
-    line(e - u, n - v, e + u, n + v, "#dce4df", 1.6);
-    if (scale > .16) for (const t of piers) {
+  const bridges = [];
+  for (const span of CROSSINGS) {
+    const { x: e, z: n, s, c, length, piers } = span;
+    const pixels = length * scale;
+    if (pixels < 9) continue;
+    const width = mini ? 24 : span === HARBOUR ? clamp(pixels, 38, 64) : clamp(pixels, 24, 44);
+    const left = x(e), top = y(n);
+    const radius = Math.max(width, pixels / 2);
+    if (left < -radius || left > w + radius || top < -radius || top > h + radius) continue;
+    bridges.push({ span, x: left, y: top, width });
+    if (!preview && pixels > width * 1.6) {
+      // At close range orient the elevation along the surveyed crossing.
+      ctx.save();
+      ctx.translate(left, top);
+      ctx.rotate(Math.atan2(-c, s));
+      ctx.scale(pixels / width, 1);
+      bridgeIcon(ctx, span, 0, 0, width);
+      ctx.restore();
+    } else if (!preview) bridgeIcon(ctx, span, left, top, width);
+    // Keep the real footing positions on close charts, even if the centre
+    // of the bridge has scrolled off the edge.
+    if (!preview && scale > .16) for (const t of piers) {
       ctx.beginPath(); ctx.arc(x(e + s * t), y(n + c * t), 2.6, 0, Math.PI * 2);
       ctx.fillStyle = ink; ctx.fill();
     }
@@ -190,6 +202,7 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
     ctx.fillStyle = "#" + light.colour.toString(16); ctx.fill();
     ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.2; ctx.stroke();
   }
+  if (preview && nameOffset === undefined) return bridges;
   const voyage = race?.voyage;
   if (voyage) {
     ctx.beginPath();
@@ -242,7 +255,7 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
     const compact = preview && w < 290;
     (nameOffset === undefined ? [-17, 24] : [nameOffset]).some(offset => pointName(club.name, club.launch.x, club.launch.z, offset, mint));
     pointName(compact ? "Heads" : "Sydney Heads", (nx + sx) / 2, (nz + sz) / 2, compact ? -10 : -19, "#ffdfb0");
-    if (!compact) pointName("Harbour Bridge", 3753, -1676, -12);
+    if (!compact) pointName("Harbour Bridge", 3753, -1676, -30);
     pointName("Opera House", 4185, -2212, 17);
     pointName("Manly", 10539, 4069, -6);
     if (!compact && club.name !== "Watsons Bay") pointName("Watsons Bay", 9784, -862, 16);
@@ -291,9 +304,126 @@ export function harbourInset(canvas: HTMLCanvasElement, state: RaceState) {
   canvas.setAttribute("aria-label", locality(boat) + ". North up. Heading " + Math.round(boat.heading) + "°.");
 }
 
-export function chartPreview(canvas: HTMLCanvasElement, chart: HarbourChart, club = HOME) {
-  paint(canvas, chart, harbourFrom(club, chart, canvas.clientWidth, canvas.clientHeight), "preview", undefined, club);
+export type Launch = Point & { name: string; club?: Club };
+const chartSites: Launch[] = [
+  ...CLUBS.map(club => ({ club, name: club.name, ...club.launch })),
+  ...places.slice(1).map(([name, x, z]) => ({ name, x, z })),
+];
+
+export const launches = chartSites.filter(site => site.name !== HARBOUR.name);
+
+const featured = [HARBOUR.name, "Circular Quay", "Opera House", "Garden Island Naval Base", "Cockatoo Island", "Darling Harbour"];
+
+export function chartPreview(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, selected: Launch) {
+  const bridges = paint(canvas, chart, frame, "preview")!;
+  const ctx = canvas.getContext("2d")!;
+  const w = canvas.clientWidth, h = canvas.clientHeight, scale = w / frame.span;
+  const dots = chartSites.map(site => ({ site, x: w / 2 + (site.x - frame.x) * scale, y: h / 2 - (site.z - frame.z) * scale }))
+    .filter(p => p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h);
+  // At overview scale the artwork replaces the dot for the adjacent launch.
+  // Zooming in separates them again so the precise start remains visible.
+  const bridgeStarts = bridges.map(b => ({
+    ...b, dot: dots.find(d => !d.site.club && distance(b.span.x, b.span.z, d.site) < 85 &&
+      Math.abs(d.x - b.x) < b.width / 2 + 4 && Math.abs(d.y - b.y) < b.width / 4 + 4),
+  }));
+  type Pixel = { x: number; y: number };
+  type Label = Pixel & { site: Launch; name: string; half: number; from: Pixel; to: Pixel };
+  const labels: Label[] = [];
+  const priority = (site: Launch) => {
+    const index = featured.indexOf(site.name);
+    return index >= 0 ? index : site === selected ? 6 : site.club ? 7 : 8;
+  };
+  dots.sort((a, b) => priority(a.site) - priority(b.site));
+  ctx.font = '900 ' + (w >= 700 ? 14 : 12) + 'px "Nunito Variable", sans-serif';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  // Clip the leader to each label's padded box. Test both directions so a
+  // later label can't cover a line that was already placed.
+  function touches(a: Pixel, b: Pixel, box: Pixel, half: number, height: number) {
+    let lo = 0, hi = 1;
+    for (const axis of ["x", "y"] as const) {
+      const radius = axis === "x" ? half : height;
+      const delta = b[axis] - a[axis], centre = box[axis] - a[axis];
+      if (!delta) {
+        if (Math.abs(centre) > radius) return false;
+      } else {
+        lo = Math.max(lo, centre / delta - radius / Math.abs(delta));
+        hi = Math.min(hi, centre / delta + radius / Math.abs(delta));
+      }
+    }
+    return lo <= hi;
+  }
+  const side = (a: Pixel, b: Pixel, p: Pixel) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  for (const dot of dots) {
+    const { site } = dot;
+    if (site !== selected && !site.club && launches.some(other => other.club && other.name === site.name)) continue;
+    const name = site.name === "Garden Island Naval Base" ? "Naval Base" : site.name;
+    const half = ctx.measureText(name).width / 2 + 4;
+    const major = priority(site) <= 6;
+    let best: Label | undefined, score = Infinity;
+    // Search outwards, preferring names directly beside their marker.
+    const reach = major ? 108 : 18;
+    const shifts = major ? Array.from({ length: 37 }, (_, i) => (i - 18) * 7) : [0, -half - 10, half + 10];
+    for (let dy = -reach; dy <= reach; dy += 6) {
+      for (const dx of shifts) {
+        const x = clamp(dot.x + dx, half + 3, w - half - 3), y = dot.y + dy;
+        if (y < 12 || y > h - 12 || (y > h - 28 && x + half > w - 112)) continue;
+        const to = { x: clamp(dot.x, x - half, x + half), y: clamp(dot.y, y - 9, y + 9) };
+        const length = Math.hypot(to.x - dot.x, to.y - dot.y);
+        let cost = length + Math.abs(x - dot.x) * .12;
+        // Fan the crowded city wharves out towards their own side of the harbour.
+        if (site.name === "Harbour Bridge" && dy > 0 || site.name === "Circular Quay" && dy < 0) cost += 90;
+        if (cost >= score || length < 7 || (!major && length > 14)) continue;
+        const box = { x, y };
+        if (dots.some(d => Math.abs(d.x - x) < half + 5 && Math.abs(d.y - y) < 14)) continue;
+        if (bridges.some(b => Math.abs(b.x - x) < half + b.width / 2 &&
+            y > b.y - b.width * .4 - 10 && y < b.y + b.width * .15 + 10)) continue;
+        if (labels.some(l => Math.abs(l.x - x) < half + l.half && Math.abs(l.y - y) < 20 ||
+            touches(l.from, l.to, box, half, 10) || touches(dot, to, l, l.half, 10))) continue;
+        if (labels.some(l => side(dot, to, l.from) * side(dot, to, l.to) < 0 &&
+            side(l.from, l.to, dot) * side(l.from, l.to, to) < 0)) cost += 300;
+        if (dots.some(d => d !== dot && touches(dot, to, d, 5, 5))) cost += 160;
+        if (cost < score && (major || cost < 30)) {
+          best = { site, name, half, x, y, from: dot, to };
+          score = cost;
+        }
+      }
+    }
+    if (best) labels.push(best);
+  }
+  for (const { site, name, x, y, from, to } of labels) {
+    if (Math.hypot(from.x - to.x, from.y - to.y) > 12) {
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y);
+      ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.stroke();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.stroke();
+    }
+    ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.strokeText(name, x, y);
+    ctx.fillStyle = site === selected ? mint : "#fff"; ctx.fillText(name, x, y);
+  }
+  for (const b of bridges) bridgeIcon(ctx, b.span, b.x, b.y, b.width);
+  for (const { site, x, y } of dots.reverse()) {
+    if (bridgeStarts.some(b => b.dot?.site === site)) continue;
+    ctx.beginPath(); ctx.arc(x, y, site === selected ? 6 : 4, 0, 2 * Math.PI);
+    ctx.fillStyle = site === selected ? mint : site.club ? gold : "#fff";
+    ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  return (x: number, y: number) => {
+    const label = labels.find(l => Math.abs(x - l.x) <= l.half && Math.abs(y - l.y) <= 8);
+    if (label) return label.site.name === HARBOUR.name ? undefined : label.site;
+    let best = 14, hit: Launch | undefined;
+    for (const dot of dots) {
+      if (dot.site.name === HARBOUR.name) continue;
+      const d = Math.hypot(x - dot.x, y - dot.y);
+      if (d < best) { best = d; hit = dot.site; }
+    }
+    if (bridges.some(b => b.span === HARBOUR && Math.abs(x - b.x) <= b.width * .52 && y >= b.y - b.width * .4 && y <= b.y + b.width * .16)) return undefined;
+    if (best <= 6) return hit;
+    const bridge = bridgeStarts.find(b => b.dot && Math.abs(x - b.x) <= b.width / 2 && y > b.y - b.width * .4 && y < b.y + 6);
+    return bridge?.dot?.site ?? hit;
+  };
 }
+
 
 /** Every club on one chart, with `picked` named. Returns the club whose dot is under a place on the canvas. */
 export function clubChart(canvas: HTMLCanvasElement, chart: HarbourChart, picked: Club) {

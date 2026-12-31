@@ -29,10 +29,10 @@ export class Voyage {
   private lastTouch = -Infinity;
   private trackStep = TRACK_STEP;
 
-  constructor(chart: HarbourChart, from: number, knots: number, readonly club = HOME) {
+  constructor(chart: HarbourChart, from: number, knots: number, readonly club = HOME, launch = club.launch) {
     this.#chart = chart;
-    this.track = [{ ...club.launch }];
-    this.sea = new Sea(chart, club.launch, from, knots);
+    this.track = [{ ...launch }];
+    this.sea = new Sea(chart, launch, from, knots);
     this.#berths = new Berths(chart, this.sea.from);
     this.vessels = harbourFleet(chart, this.berths);
     for (const vessel of this.vessels) vessel.move(0);
@@ -166,11 +166,11 @@ export class Voyage {
   }
 }
 
-export function launchVoyage(state: RaceState, chart: HarbourChart, from: number, club = HOME) {
+export function launchVoyage(state: RaceState, chart: HarbourChart, from: number, club = HOME, landmark?: Point) {
   if (!state.outing) throw Error("Only Free sail can launch from the club");
-  const voyage = state.voyage = new Voyage(chart, from, state.wind.speed, club);
+  const voyage = state.voyage = new Voyage(chart, from, state.wind.speed, club, landmark);
   const { boat } = state;
-  Object.assign(boat, club.launch, { from: voyage.sea.from, wind: voyage.sea.speed });
+  Object.assign(boat, voyage.track[0], { from: voyage.sea.from, wind: voyage.sea.speed });
   state.wind.from = boat.from;
   let heading = 127;
   if (club !== HOME) {
@@ -180,7 +180,7 @@ export function launchVoyage(state: RaceState, chart: HarbourChart, from: number
     heading = bearingTo(boat.x, boat.z, club.start);
   }
   // Aim downriver, or out past the club's own start, bearing away just enough to fill the sail.
-  settle(boat, sailable(heading, boat.from, 58));
+  settle(boat, sailable(landmark ? boat.from + 90 : heading, boat.from, 58));
   boat.boomSide = Math.sign(boat.boom);
   if (state.gusts) state.gusts = gustField(state.gusts.seed, { speed: state.wind.speed, from });
   return voyage;

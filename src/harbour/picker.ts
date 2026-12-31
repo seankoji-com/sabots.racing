@@ -13,7 +13,6 @@ export function showClub(club: Club, wanted?: Club) {
   label.textContent = wanted ? `Couldn’t load ${wanted.name}` : "Your club";
   label.classList.toggle("missed", !!wanted);
   byId("current-club").textContent = club.name;
-  byId("outing-club").textContent = club.name;
 }
 
 export function bindClubPicker(actions: {
