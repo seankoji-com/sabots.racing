@@ -64,8 +64,7 @@
   #outing canvas { height:clamp(205px,calc(96dvh - 145px),395px) }
   #outing .breezes { grid-area:2/2/4 }
   #outing .breezes button { font-size:clamp(11px,1.5vw,15px); padding-inline:1px }
-  #outing .pressures { align-self:start }
-  #outing .pressures { grid-area:4/2 }
+  #outing .pressures { grid-area:4/2; align-self:start }
   #outing small { grid-area:5/2 }
   #outing fieldset { margin-top:7px }
   #harbour-map canvas { height:clamp(119px,43dvh,252px) }
@@ -107,21 +106,17 @@ body.simple:not(.lesson,.coached) #windclock.no-go .goal { visibility:hidden }
 
 @media(max-height:680px) and (orientation:portrait), (max-height:370px) and (orientation:landscape) {
   #outing { padding:8px }
-  #outing :is(p,small),.launch-controls label { display:none }
+  #outing :is(h2,p,small),.launch-controls label { display:none }
   #outing .harbour-preview,#outing fieldset { margin-top:5px }
   #outing .launch-controls { gap:4px; margin-bottom:4px }
   #outing select { font-size:13px }
   #outing legend { margin-bottom:3px }
   #outing fieldset button { padding-block:6px }
 }
-@media(max-height:680px) and (orientation:portrait) {
-  #outing h2 { display:none }
-}
 @media(max-height:370px) and (orientation:landscape) {
   #outing[open] { column-gap:8px; grid-template-columns:minmax(0,1fr) 228px }
   #outing .outing-head { grid-area:1/2 }
   #outing .outing-head span { visibility:visible }
-  #outing h2 { display:none }
   #outing .harbour-preview { grid-area:1/1/6; margin:0 }
   #outing canvas { height:calc(96dvh - 60px) }
   #outing .pressures span { font-size:10px }

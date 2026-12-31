@@ -569,7 +569,7 @@ const sailing = sailingOptions(assistance => {
     pending.push({ type: "assist", assistance, tick: race.tick });
   }
 }, (freeWind, freeFrom, start) => restart(undefined, {
-  startMode: "learn", freeWind, freeFrom, course: atClub(RIVER_LAPS, start.club ?? homeClub),
+  startMode: "learn", freeWind, freeFrom,
   freeStart: { name: start.name, x: start.x, z: start.z, clubId: start.club?.id },
 }), openHarbour, () => homeClub);
 if (homeClub !== HOME) {
@@ -634,15 +634,17 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   const startMode = options?.startMode ?? race.startMode;
   const series = script ? { results: race.series?.results.slice(0, race.raceNumber - 1) ?? [] } : clubSeries;
   const player = options?.player === undefined ? selected : fleetBoat(options.player);
+  // Both the Unity handoff and the local menu carry a launch, not a laid course.
+  const freeStart = options ? options.freeStart : raceOptions.freeStart;
+  const launchClub = freeStart?.clubId ? clubById(freeStart.clubId) : homeClub;
   const chosen = script || options ? options?.course : raceOptions.course;
   const riverCat = script ? options?.riverCat : !!chosen && Math.random() < 1 / 6;
   // Away from Lane Cove even the usual course has to be laid for the water there.
-  const course = chosen ?? (script || homeClub === HOME ? undefined : atClub(RIVER_LAPS, homeClub));
+  const course = chosen ?? (script || launchClub === HOME ? undefined : atClub(RIVER_LAPS, launchClub));
   practice = false;
   finishTick = Infinity;
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   const freeFrom = options ? options.freeFrom : raceOptions.freeFrom;
-  const freeStart = options ? options.freeStart : raceOptions.freeStart;
   raceOptions = { freeStart, assistance: script ? options?.assistance : sailing.assistance, freeWind, freeFrom, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
     physics: script ? options?.physics : LIVE_PHYSICS, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true,
@@ -652,7 +654,7 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   race = createRace(raceOptions);
   if (race.outing) {
     if (!script && freeFrom !== undefined) {
-      harbour!.launch(race, freeFrom, freeStart?.clubId ? clubById(freeStart.clubId) : homeClub,
+      harbour!.launch(race, freeFrom, launchClub,
         freeStart && !freeStart.clubId ? { x: freeStart.x, z: freeStart.z } : undefined);
       views[0].prepareRescue(art => void compile(art, world.scene).catch(() => {}));
       rig.want();

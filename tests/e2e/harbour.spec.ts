@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { atClub, lapCourse, movedCourse } from "../../src/sim/boat";
+import { clubById } from "../../src/harbour/clubs";
 
 async function openHarbour(page: Page, quality: string) {
   await page.goto("/?quality=" + quality + "&timeScale=8");
@@ -42,6 +44,17 @@ test("the opening chart names the main harbour landmarks without zooming", async
       expect.soft(names, String(width)).toContain(name);
     }
   }
+});
+
+test("the Unity handoff lays the selected club's scaled Free Sail course", async ({ page }) => {
+  const club = clubById("snails-bay");
+  await page.addInitScript(freeStart => sessionStorage.setItem("tom-tom-launch", JSON.stringify({
+    engine: "three", options: { startMode: "learn", freeWind: 9, freeFrom: 30, freeStart },
+  })), { ...club.launch, name: club.name, clubId: club.id });
+  await page.goto("/?engine=three&quality=low");
+  await sailing(page);
+  const marks = await page.evaluate(() => window.__tomtom.state().boat.course.marks);
+  expect(marks).toEqual(movedCourse(atClub(lapCourse(2), club), club.start).marks);
 });
 
 test("Free sail launches from a tapped landmark", async ({ page }, info) => {

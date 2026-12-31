@@ -182,13 +182,19 @@ function paint(canvas: HTMLCanvasElement, chart: HarbourChart, frame: Frame, siz
     if (left < -radius || left > w + radius || top < -radius || top > h + radius) continue;
     bridges.push({ span, x: left, y: top, width });
     if (!preview && pixels > width * 1.6) {
-      // At close range orient the elevation along the surveyed crossing.
+      // At close range show the deck in plan, with the actual supports below.
+      // Keep the elevation at its natural proportions alongside the deck.
       ctx.save();
       ctx.translate(left, top);
       ctx.rotate(Math.atan2(-c, s));
-      ctx.scale(pixels / width, 1);
-      bridgeIcon(ctx, span, 0, 0, width);
+      const breadth = clamp(span.width * scale, 5, 18);
+      ctx.fillStyle = "#ffdb9655";
+      ctx.fillRect(-pixels / 2, -breadth / 2, pixels, breadth);
+      ctx.strokeStyle = "#ffdb96aa";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-pixels / 2, -breadth / 2, pixels, breadth);
       ctx.restore();
+      bridgeIcon(ctx, span, left + c * (width / 2 + breadth / 2), top + s * (width / 2 + breadth / 2), width);
     } else if (!preview) bridgeIcon(ctx, span, left, top, width);
     // Keep the real footing positions on close charts, even if the centre
     // of the bridge has scrolled off the edge.
@@ -383,7 +389,7 @@ export function chartPreview(canvas: HTMLCanvasElement, chart: HarbourChart, fra
             touches(l.from, l.to, box, half, 10) || touches(dot, to, l, l.half, 10))) continue;
         if (labels.some(l => side(dot, to, l.from) * side(dot, to, l.to) < 0 &&
             side(l.from, l.to, dot) * side(l.from, l.to, to) < 0)) cost += 300;
-        if (dots.some(d => d !== dot && touches(dot, to, d, 5, 5))) cost += 160;
+        if (dots.some(d => d !== dot && touches(dot, to, d, 5, 5))) cost += 35;
         if (cost < score && (major || cost < 30)) {
           best = { site, name, half, x, y, from: dot, to };
           score = cost;
