@@ -107,9 +107,15 @@
   <dialog id="outing" aria-labelledby="outing-title">
     <div class="outing-head"><span>Free sail</span><button id="outing-back">Back</button></div>
     <h2 id="outing-title">Sydney Harbour</h2>
-    <p>Cast off from <span id="outing-club">Lane Cove</span>. Explore the river and bays or sail all the way to the Heads.</p>
+    <p>Tap a club or landmark to start. Drag to explore.</p>
     <div class="harbour-preview">
-      <canvas aria-label="Sydney Harbour from your club to the Heads, north up" role="img"></canvas>
+      <div class="launch-controls">
+        <label for="launch-site">Start</label>
+        <select id="launch-site"></select>
+        <button id="launch-out" aria-label="Zoom out">−</button>
+        <button id="launch-in" aria-label="Zoom in">+</button>
+      </div>
+      <canvas aria-label="Sydney Harbour launch locations, north up" role="img"></canvas>
       <a class="chart-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
       <div id="chart-status" role="status">Loading the harbour chart…</div>
     </div>
@@ -122,14 +128,14 @@
       <button data-wind="9" disabled><span>Moderate</span>9 kn</button>
       <button data-wind="14" disabled><span>Fresh</span>14 kn</button>
     </fieldset>
-    <small>Pause to check your chart. Watch for ferries on the dotted lines.</small>
+    <small>Pause to check your chart. Watch for ferries marked in orange.</small>
   </dialog>
   <dialog id="harbour-map" aria-labelledby="harbour-title">
     <header><div><h2 id="harbour-title">Harbour chart</h2><output></output></div>
       <button class="primary" data-map="close" autofocus>Done</button></header>
     <canvas role="img" aria-label="North-up chart of Sydney Harbour. The white arrow marks your boat. Drag to pan."></canvas>
     <div class="chart-legend">
-      <span>Your track</span><span>Ferry lanes</span><span>Harbour limit</span><span>Ferries</span>
+      <span>Your track</span><span>Harbour limit</span><span>Ferries</span>
     </div>
     <div class="chart-controls">
       <button data-map="overview">Whole harbour</button>

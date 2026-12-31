@@ -9,6 +9,18 @@ import { unit } from "../src/sim/math";
 
 // Tom Tom at the origin; camera 8 m behind along Three +Z (sim south).
 const BACK_X = 0;
+
+it("holds the finished boat at a steady distance during accelerated fleet run-out", () => {
+  const boat = { ...makeBoat(), finished: true, heading: 0 };
+  const chase = new ChaseCamera(1.6);
+  chase.reset(boat);
+  const initial = chase.camera.position.z + boat.z;
+  for (let i = 0; i < 180; i++) {
+    boat.z += .65;
+    chase.update(boat, 1 / 60);
+    expect(chase.camera.position.z + boat.z).toBeCloseTo(initial, 5);
+  }
+});
 const BACK_Z = 8;
 
 function rivalAt(x: number, simZ: number): Boat {

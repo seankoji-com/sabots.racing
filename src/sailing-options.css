@@ -1,17 +1,21 @@
-#outing { width:min(94vw,550px); font-size:clamp(15px,1.95vh,17px) }
+#outing { width:min(96vw,1040px); max-height:96dvh; padding:clamp(12px,2vw,22px); font-size:clamp(15px,1.95vh,17px) }
 #outing h2,#harbour-map h2 { margin-bottom:4px }
 .outing-head,#harbour-map header { display:flex; justify-content:space-between; align-items:center }
 .outing-head span,#outing legend { color:var(--mint); text-transform:uppercase; font-size:.79em; font-weight:900; letter-spacing:.12em }
 .outing-head { margin-bottom:.2em }
 #outing-back { padding:5px 14px; min-height:36px; background:transparent }
 #outing p { margin:0; line-height:1.36; font-weight:700 }
+.launch-controls { display:flex; gap:6px; align-items:center; margin-bottom:7px; font-weight:900 }
+.launch-controls select { min-width:0; flex:1; height:36px; color:var(--mint); background:#092d46; border:1px solid var(--line); border-radius:9px; font:inherit; padding-inline:6px }
+#outing .launch-controls button { padding:0; min-height:36px; width:36px; font-size:21px }
+.harbour-preview canvas { touch-action:none; cursor:pointer }
 .harbour-preview { position:relative; margin-top:1em }
 .chart-credit { position:absolute; bottom:0; right:0; padding:2px 8px; background:#062640c4; border-radius:6px 0 14px 0;
   font-size:10px; color:#f2f6fc; font-weight:700 }
 #harbour-map a { color:inherit }
 .harbour-preview canvas,#harbour-map canvas { display:block; width:100%; height:clamp(132px,22dvh,196px); background:#0c4262;
   box-sizing:border-box; border-radius:14px; outline:1px solid var(--line); outline-offset:-1px }
-#chart-status:not([hidden]) { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px; font-weight:800; padding:10px }
+#chart-status:not([hidden]) { position:absolute; inset:43px 0 0; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px; font-weight:800; padding:10px }
 .harbour-preview:has(#chart-status:not([hidden])) .chart-credit { visibility:hidden }
 #outing fieldset { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; border:none; padding:0; margin:1em 0 0; min-width:0 }
 #outing legend { color:var(--muted); padding:0; margin-bottom:.46em; letter-spacing:.09em }
@@ -28,15 +32,21 @@
 .chart-legend,.chart-controls { display:flex; gap:clamp(5px,1vw,12px); justify-content:center; align-items:center; flex-wrap:wrap }
 .chart-legend { color:#e1eef4; font-weight:800; margin:1em 0; font-size:.83em }
 .chart-legend span::before { display:inline-block; content:""; width:1.3em; vertical-align:.25em; margin-right:.42em; border-top:3px solid var(--gold) }
-.chart-legend span:nth-child(2)::before { border-top:2px dashed #a1dbeb }
-.chart-legend span:nth-child(3)::before { border-top:3px dashed #ff9271 }
-.chart-legend span:nth-child(4)::before { border:none; background:#ff9e4f; width:.71em; height:1em; vertical-align:-.12em;
+.chart-legend span:nth-child(2)::before { border-top:3px dashed #ff9271 }
+.chart-legend span:nth-child(3)::before { border:none; background:#ff9e4f; width:.71em; height:1em; vertical-align:-.12em;
   clip-path:polygon(50% 0,100% 28%,100% 100%,0 100%,0 28%) }
 .chart-controls button { min-width:44px; padding:8px clamp(7px,1.2vw,15px) }
 .chart-controls :nth-child(3) { margin-left:auto }
 #harbour-map small { text-align:center }
+#outing canvas { height:clamp(270px,calc(96dvh - 440px),min(88vw,490px)) }
+@media(min-width:760px) and (min-height:611px) {
+  #outing[open] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:22px }
+  #outing :is(.outing-head,h2,p,.harbour-preview,small) { grid-column:1/-1 }
+  #outing canvas { height:clamp(280px,calc(96dvh - 325px),540px) }
+  #outing .breezes button { height:100% }
+}
 @media(max-width:440px) {
-  .chart-legend { display:grid; grid-template-columns:repeat(2,auto); gap:6px 24px }
+  .chart-legend { font-size:12px; gap:10px }
 }
 @media(max-width:360px) and (orientation:portrait) {
   #outing .harbour-preview,#outing fieldset { margin-top:9px }
@@ -44,16 +54,17 @@
   #harbour-map small { text-wrap:balance }
 }
 @media(max-height:610px) and (orientation:landscape) {
-  #outing { width:min(95vw,810px); padding:14px; max-height:96dvh }
-  #outing[open] { display:grid; grid-template-columns:1fr 1.12fr; column-gap:17px; align-content:start }
+  #outing { width:min(97vw,1100px); padding:14px; max-height:96dvh }
+  #outing[open] { display:grid; grid-template-columns:minmax(0,1fr) minmax(236px,32%); column-gap:17px; align-content:start }
   #outing .outing-head { grid-area:1/1/2/3 }
-  #outing h2 { grid-area:2/1 }
-  #outing p { grid-area:3/1; font-size:.92em }
-  #outing .harbour-preview { grid-area:4/1/6; margin-top:9px; align-self:start }
-  #outing canvas { height:clamp(86px,28vh,140px) }
+  #outing h2 { grid-area:1/1; margin:0; font-size:22px }
+  #outing .outing-head span { visibility:hidden }
+  #outing p { grid-area:2/1; font-size:.92em }
+  #outing .harbour-preview { grid-area:3/1/6; margin-top:6px; min-width:0; align-self:start }
+  #outing canvas { height:clamp(205px,calc(96dvh - 145px),395px) }
   #outing .breezes { grid-area:2/2/4 }
-  #outing .breezes button { font-size:clamp(12px,2.4vw,16px) }
-  #outing .pressures { grid-area:4/2 }
+  #outing .breezes button { font-size:clamp(11px,1.5vw,15px); padding-inline:1px }
+  #outing .pressures { grid-area:4/2; align-self:start }
   #outing small { grid-area:5/2 }
   #outing fieldset { margin-top:7px }
   #harbour-map canvas { height:clamp(119px,43dvh,252px) }
@@ -91,4 +102,22 @@ body.simple:not(.lesson,.coached) #windclock.no-go .goal { visibility:hidden }
 @media (max-width:590px) and (max-height:660px) and (orientation:portrait) {
   #briefing #wash-tip { display:none }
   #briefing #chart svg { max-height:27dvh }
+}
+
+@media(max-height:680px) and (orientation:portrait), (max-height:370px) and (orientation:landscape) {
+  #outing { padding:8px }
+  #outing :is(h2,p,small),.launch-controls label { display:none }
+  #outing .harbour-preview,#outing fieldset { margin-top:5px }
+  #outing .launch-controls { gap:4px; margin-bottom:4px }
+  #outing select { font-size:13px }
+  #outing legend { margin-bottom:3px }
+  #outing fieldset button { padding-block:6px }
+}
+@media(max-height:370px) and (orientation:landscape) {
+  #outing[open] { column-gap:8px; grid-template-columns:minmax(0,1fr) 228px }
+  #outing .outing-head { grid-area:1/2 }
+  #outing .outing-head span { visibility:visible }
+  #outing .harbour-preview { grid-area:1/1/6; margin:0 }
+  #outing canvas { height:calc(96dvh - 60px) }
+  #outing .pressures span { font-size:10px }
 }

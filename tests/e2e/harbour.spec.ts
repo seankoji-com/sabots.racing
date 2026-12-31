@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { atClub, lapCourse, movedCourse } from "../../src/sim/boat";
+import { clubById } from "../../src/harbour/clubs";
 
 async function openHarbour(page: Page, quality: string) {
   await page.goto("/?quality=" + quality + "&timeScale=8");
@@ -19,7 +21,71 @@ const position = (page: Page) => page.evaluate(() => {
   };
 });
 
-test("only the club launches a boat and the pause chart only moves the view", async ({ page }, info) => {
+test("the opening chart names the main harbour landmarks without zooming", async ({ page }, info) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (name, x, y, width) {
+      if (this.canvas.closest(".harbour-preview")) this.canvas.dataset.names = (this.canvas.dataset.names ?? "") + "|" + name;
+      paint.call(this, name, x, y, width);
+    };
+  });
+  await openHarbour(page, info.project.name);
+  await expect(page.locator("[data-wind='9']")).toBeEnabled({ timeout: 30000 });
+  const map = page.locator(".harbour-preview canvas");
+  for (const [width, height] of [[1260, 720], [390, 844], [844, 390], [320, 640], [568, 320], [320, 568]]) {
+    await map.evaluate(canvas => { canvas.dataset.names = ""; });
+    await page.setViewportSize({ width, height });
+    await expect(map).toHaveAttribute("data-names", /Opera House/);
+    await page.locator("#outing").screenshot({ path: info.outputPath(width + "x" + height + ".png") });
+    if (width <= 568) expect.soft(await page.locator("#outing").evaluate(el => el.scrollHeight - el.clientHeight), String(width)).toBeLessThanOrEqual(2);
+    const names = (await map.getAttribute("data-names"))!.split("|");
+    for (const name of ["Opera House", "Cockatoo Island", "Naval Base", "Circular Quay", "Darling Harbour", "Harbour Bridge"]) {
+      expect.soft(names, String(width)).toContain(name);
+    }
+  }
+});
+
+test("the Unity handoff lays the selected club's scaled Free Sail course", async ({ page }) => {
+  const club = clubById("snails-bay");
+  await page.addInitScript(freeStart => sessionStorage.setItem("tom-tom-launch", JSON.stringify({
+    engine: "three", options: { startMode: "learn", freeWind: 9, freeFrom: 30, freeStart },
+  })), { ...club.launch, name: club.name, clubId: club.id });
+  await page.goto("/?engine=three&quality=low");
+  await sailing(page);
+  const marks = await page.evaluate(() => window.__tomtom.state().boat.course.marks);
+  expect(marks).toEqual(movedCourse(atClub(lapCourse(2), club), club.start).marks);
+});
+
+test("Free sail launches from a tapped landmark", async ({ page }, info) => {
+  await openHarbour(page, info.project.name);
+  await expect(page.locator("[data-wind='9']")).toBeEnabled({ timeout: 30000 });
+  const list = page.locator("#launch-site");
+  for (const name of ["Cockatoo Island", "Garden Island Naval Base", "Circular Quay", "Darling Harbour"]) {
+    await expect(list.locator("option", { hasText: name })).toHaveCount(1);
+  }
+  const map = page.locator(".harbour-preview canvas");
+  await page.locator("#outing").screenshot({ path: info.outputPath("map.png") });
+  const size = await map.boundingBox();
+  const scale = Math.min(size!.width / 13500, size!.height / 5100);
+  // The bridge is a chart reference only, including its full illustrated area.
+  await expect(list.locator("option", { hasText: "Harbour Bridge" })).toHaveCount(0);
+  const initial = await list.inputValue();
+  await map.click({ position: { x: size!.width / 2 + 553 * scale, y: size!.height / 2 - 274 * scale - 18 } });
+  await expect(list).toHaveValue(initial);
+  await map.click({ position: { x: size!.width / 2 + 553 * scale, y: size!.height / 2 - 274 * scale } });
+  await expect(list).toHaveValue(initial);
+  await map.click({ position: { x: size!.width / 2 + 1065 * scale, y: size!.height / 2 + 262 * scale } });
+  await expect(list.locator("option:checked")).toHaveText("Opera House");
+  await page.locator("[data-wind='9']").click();
+  await sailing(page);
+  const boat = await position(page);
+  expect(Math.hypot(boat.x - 4265, boat.z + 2212)).toBeLessThan(25);
+  await page.keyboard.press("r");
+  await expect(page.locator("#end-voyage")).toContainText("You’ll restart at Opera House.");
+});
+
+test("the home club is the default and the pause chart only moves the view", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
   await openHarbour(page, info.project.name);

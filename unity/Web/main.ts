@@ -6,6 +6,7 @@ import { bindClubhouse, recordFinish, storageKey } from "../../src/clubhouse";
 import { bindGamepad } from "../../src/gamepad";
 import { bindSwipeGlance } from "../../src/swipe-glance";
 import { bindTouchHelm } from "../../src/touch-helm";
+import { savedClub } from "../../src/harbour/selection";
 import { sailingOptions } from "../../src/sailing-options";
 import { loadChart } from "../../src/harbour/load";
 import { bindClubPicker } from "../../src/harbour/picker";
@@ -177,7 +178,10 @@ const sailing = sailingOptions(assistance => {
     pending.push({ type: "assist", assistance, tick: race.tick });
   }
 }, // Unity draws the river only. The Three.js player sails the rest of the harbour.
-  (freeWind, freeFrom) => handOver("three", { options: { startMode: "learn", freeWind, freeFrom } }), loadChart);
+  (freeWind, freeFrom, start) => handOver("three", { options: {
+    startMode: "learn", freeWind, freeFrom,
+    freeStart: { name: start.name, x: start.x, z: start.z, clubId: start.club?.id },
+  } }), loadChart, savedClub);
 
 // Keep scores and ghosts separate for each route and the pre-wash game. The sprint's moved to -31 with its own finish
 // line; each number of laps and the long river course keep their own.

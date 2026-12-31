@@ -176,9 +176,9 @@ export class HarbourView {
     water.invalidateReflectCache();
   }
 
-  launch(state: RaceState, from: number, club = HOME) {
+  launch(state: RaceState, from: number, club = HOME, landmark?: Point) {
     this.pending = this.relight = undefined;
-    const voyage = launchVoyage(state, this.chart, from, club);
+    const voyage = launchVoyage(state, this.chart, from, club, landmark);
     this.seaplane.launch(state.boat);
     this.sailing.reset();
     if (!this.fleet) {

@@ -196,7 +196,16 @@ test("the club connects to the branches and both sides of the main channel, with
     expect(chart.distance(5150, -1965)).toBeLessThan(0);
   });
 
-test("the club is the only launch point at every wind preset, separate from the racing fleet", () => {
+test("landmark launches have room for the hull, swinging moorings and departing ferries", () => {
+  const { voyage } = outing();
+  for (const [name, x, z] of places.slice(1)) {
+    expect(chart.distance(x, z), name).toBeGreaterThan(15);
+    expect(voyage.berths.clearance(x, z), name).toBeGreaterThan(5);
+    expect(voyage.vessels.every(v => distance(x, z, v) > v.stern + 45), name).toBe(true);
+  }
+});
+
+test("the club is the default launch point at every wind preset, separate from the racing fleet", () => {
   for (const [i, { from }] of BREEZES.entries()) {
     const { state, boat, voyage } = outing(from, [5, 9, 14][i]);
     expect(boat).toMatchObject(CLUB);

@@ -568,7 +568,10 @@ const sailing = sailingOptions(assistance => {
   if (!docked && !ladder.run && !review.state && !replaying && race.mode === "sailing") {
     pending.push({ type: "assist", assistance, tick: race.tick });
   }
-}, (freeWind, freeFrom) => restart(undefined, { startMode: "learn", freeWind, freeFrom }), openHarbour, () => homeClub);
+}, (freeWind, freeFrom, start) => restart(undefined, {
+  startMode: "learn", freeWind, freeFrom,
+  freeStart: { name: start.name, x: start.x, z: start.z, clubId: start.club?.id },
+}), openHarbour, () => homeClub);
 if (homeClub !== HOME) {
   // The menu shows the sailor's own club, so the first picture waits for it.
   const chosen = homeClub;
@@ -631,15 +634,18 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   const startMode = options?.startMode ?? race.startMode;
   const series = script ? { results: race.series?.results.slice(0, race.raceNumber - 1) ?? [] } : clubSeries;
   const player = options?.player === undefined ? selected : fleetBoat(options.player);
+  // Both the Unity handoff and the local menu carry a launch, not a laid course.
+  const freeStart = options ? options.freeStart : raceOptions.freeStart;
+  const launchClub = freeStart?.clubId ? clubById(freeStart.clubId) : homeClub;
   const chosen = script || options ? options?.course : raceOptions.course;
   const riverCat = script ? options?.riverCat : !!chosen && Math.random() < 1 / 6;
   // Away from Lane Cove even the usual course has to be laid for the water there.
-  const course = chosen ?? (script || homeClub === HOME ? undefined : atClub(RIVER_LAPS, homeClub));
+  const course = chosen ?? (script || launchClub === HOME ? undefined : atClub(RIVER_LAPS, launchClub));
   practice = false;
   finishTick = Infinity;
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   const freeFrom = options ? options.freeFrom : raceOptions.freeFrom;
-  raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, freeFrom, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
+  raceOptions = { freeStart, assistance: script ? options?.assistance : sailing.assistance, freeWind, freeFrom, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
     physics: script ? options?.physics : LIVE_PHYSICS, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true,
     freshApproach: script ? options?.freshApproach : true };
@@ -648,7 +654,8 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   race = createRace(raceOptions);
   if (race.outing) {
     if (!script && freeFrom !== undefined) {
-      harbour!.launch(race, freeFrom, homeClub);
+      harbour!.launch(race, freeFrom, launchClub,
+        freeStart && !freeStart.clubId ? { x: freeStart.x, z: freeStart.z } : undefined);
       views[0].prepareRescue(art => void compile(art, world.scene).catch(() => {}));
       rig.want();
     }
@@ -819,7 +826,7 @@ function endVoyage(startAgain: boolean) {
   if (!race.voyage || dialog.open) return;
   dialog.querySelector("h2")!.textContent = startAgain ? "Start a new sail?" : "End this sail?";
   dialog.querySelector("p")!.textContent = "You’ve sailed " + sailed(race.voyage.metres) +
-    `. This trip will end. Every new sail starts at ${homeClub.name}.`;
+    ". This trip will end." + (startAgain ? ` You’ll restart at ${raceOptions.freeStart?.name ?? race.voyage.club.name}.` : "");
   dialog.querySelector<HTMLButtonElement>("[value=end]")!.textContent = startAgain ? "Start over" : "End sail";
   // Form submission is synchronous. Waiting for a queued close event
   // would let the next key go to the old trip or its pause menu.
