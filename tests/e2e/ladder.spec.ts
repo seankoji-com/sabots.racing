@@ -2,6 +2,22 @@ import { expect, test } from "@playwright/test";
 import { challenges } from "../../src/challenges/runner";
 import { sail } from "../fixtures/challenge-sailor";
 
+test("Back restores the selected skill and lesson independently", async ({ page }) => {
+  await page.addInitScript(id => localStorage.setItem("tom-tom-river-stars-v1", JSON.stringify({ [id]: 1 })), challenges[0].id);
+  await page.goto("/?quality=low");
+  await page.locator("#ladder-open").click();
+  const dialog = page.locator("#river-dialog");
+  for (const list of ["river-cards", "lesson-cards"]) {
+    if (list === "lesson-cards") await dialog.locator(".fleet-link").click();
+    const card = dialog.locator("#" + list + " button").nth(1);
+    await card.click();
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(card).toBeFocused();
+  }
+  await dialog.getByRole("button", { name: "River ladder" }).click();
+  await expect(dialog.locator("#river-cards button").nth(1)).toBeFocused();
+});
+
 test("sails all six river games then enters the club series", async ({ page }, info) => {
   test.setTimeout(350_000);
   const errors: string[] = [];

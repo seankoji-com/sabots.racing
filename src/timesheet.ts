@@ -1,3 +1,4 @@
+import { readProgress, writeProgress } from "./progress";
 // The race time sheet pinned up after a race, as the club prints one, and the season's pointscore beside it.
 import { storageKey } from "./clubhouse/profiles";
 import { clubById } from "./harbour/clubs";
@@ -67,8 +68,19 @@ export interface Season { races: number; boats: Record<string, SeasonEntry> }
 const seasonKey = () => storageKey("tom-tom-season-pointscore");
 export function loadSeason(): Season {
   try {
-    const saved = JSON.parse(localStorage.getItem(seasonKey()) ?? "null");
-    if (saved && Number.isInteger(saved.races) && saved.boats && typeof saved.boats === "object") return saved as Season;
+    const saved = JSON.parse(readProgress(seasonKey()) ?? "null");
+    if (saved && Number.isSafeInteger(saved.races) && saved.races >= 0 &&
+        saved.boats && typeof saved.boats === "object" && !Array.isArray(saved.boats)) {
+      const boats: Season["boats"] = {};
+      for (const [key, entry] of Object.entries<SeasonEntry>(saved.boats)) {
+        if (!entry || typeof entry.sail !== "string" || typeof entry.boat !== "string" ||
+            typeof entry.mine !== "boolean" || ![entry.races, entry.wins, entry.points].every(Number.isSafeInteger) ||
+            entry.races < 0 || entry.races > saved.races || entry.wins < 0 || entry.wins > entry.races ||
+            entry.points < 0 || entry.points > entry.races * POINTSCORE[0]) continue;
+        if (key !== "__proto__") boats[key] = entry;
+      }
+      return { races: saved.races, boats };
+    }
   } catch { /* A fresh season. */ }
   return { races: 0, boats: {} };
 }
@@ -97,7 +109,7 @@ export function seasonTable(season: Season) {
 /** Scores a finished race into this sailor's season and keeps it. Returns the season. */
 export function recordSeason(state: RaceState): Season {
   const season = scoreRace(loadSeason(), sheetRows(state));
-  try { localStorage.setItem(seasonKey(), JSON.stringify(season)); } catch { /* This visit only. */ }
+  writeProgress(seasonKey(), JSON.stringify(season));
   return season;
 }
 

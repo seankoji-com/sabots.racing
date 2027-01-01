@@ -50,8 +50,12 @@ it("recovers valid results from a damaged save and rejects blocked storage", asy
   const book = load();
   expect(book.history[liveryKey(TOM_TOM)]).toEqual([{ ...results(5), fleetVersion: 1 }]);
   expect(book.badges).toEqual(["gybe"]);
+  // A separate page keeps its failed writes in memory until it closes.
+  vi.resetModules();
+  const blocked = await import("../src/clubhouse/book");
   vi.stubGlobal("localStorage", undefined);
-  expect(save(book)).toBe(false);
+  expect(blocked.save(book)).toBe(false);
+  expect(blocked.load().badges).toEqual(["gybe"]);
   expect((await import("../src/clubhouse/profiles")).selectSailor("2")).toBe(false);
 });
 
