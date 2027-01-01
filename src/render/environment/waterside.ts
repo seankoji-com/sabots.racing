@@ -1,6 +1,7 @@
 // Riverside fittings in local metres. +Z faces the water. The sailing
 // club bakes these into its deck, other bays share the instanced models.
-import { Vector3 } from "three";
+import { person } from "./people";
+import { Matrix4, Vector3 } from "three";
 import { MeshBuilder } from "./build";
 
 const p = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -72,6 +73,25 @@ export function onlooker(variant: number, jersey: number) {
   b.cylinder(p(0, 1.4, 0), .128, .28, skin, 7, .15);
   b.cylinder(p(0, 1.62, 0), .17, .135, variant === 2 ? wood : chalk, 7, .115);
   if (variant !== 2) b.box(p(0, 1.64, .15), p(.19, .042, .23), 0, chalk);
+  return b.build();
+}
+
+/** A jetty angler in deck shoes, facing +Z. Build the fishing line all
+ * the way down to the float rather than leaving it hanging in the air. */
+export function angler(variant: number, deck: number) {
+  const b = new MeshBuilder();
+  const high = variant%2 === 0;
+  b.graft(person("angler",variant%3),new Matrix4());
+  b.cylinder(p(-.39,.013,-.17),.139,.303,high ? white : 0x278ecc,9,.172);
+  b.cylinder(p(-.39,.312,-.17),.156,.009,0x243d46,9);
+  const rod = (u:number) => p(.12*u,1.05+(high ? 2.37 : 1.4)*u-.52*u*u,.266+2.61*u);
+  b.bar(rod(-.115),rod(.117),.055,wood);
+  b.bar(rod(.06),p(.09,1.007,.408),.068,navy);
+  b.cylinder(p(.09,.955,.408),.073,.103,0xbabec1,7);
+  for (let j=1;j<=10;j++) b.bar(rod(j/10),rod((j+1)/10),.04-j*.0024,j%4 ? navy : 0xff6531);
+  const float = p(.4,.035-deck,4.13);
+  b.bar(rod(1.1),float,.006,0xa7bdc2);
+  b.cylinder(float,.049,.116,0xff4a12,6,.028);
   return b.build();
 }
 

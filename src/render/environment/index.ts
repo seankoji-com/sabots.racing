@@ -35,6 +35,7 @@ export interface Environment {
   update(time: number, windFrom: number, camera?: Camera): void;
   /** The moored boats near the camera, as last updated. */
   moored(): readonly MooredHull[];
+  parties(): Yachts['parties'] | undefined;
   /** Counts for the performance report; empty until loaded. */
   stats: Record<string, number>;
 }
@@ -189,6 +190,7 @@ export function createEnvironment(scene: Scene, renderer: WebGLRenderer, quality
       rings?.update(time);
     },
     moored: () => yachts?.near ?? [],
+    parties: () => yachts?.parties,
   };
   return environment;
 }

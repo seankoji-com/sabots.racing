@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+using UnityEngine.Rendering;
 using UnityEngine;
 
 namespace TomTom
@@ -262,10 +262,17 @@ namespace TomTom
         readonly Vector3[,] trail = new Vector3[FleetFrame.MaxBoats, Steps];
         readonly int[] count = new int[FleetFrame.MaxBoats];
         readonly Mesh mesh;
-        readonly List<Vector3> vertices = new List<Vector3>(12000);
-        readonly List<Vector2> uv = new List<Vector2>(12000);
-        readonly List<Color32> colours = new List<Color32>(12000);
-        readonly List<int> triangles = new List<int>(32000);
+        // Nine shadow pairs, two bow strips and three history strips per boat.
+        const int Capacity = FleetFrame.MaxBoats * (9 + 2*13 + 3*Steps);
+        struct Vertex
+        {
+            public Vector3 position;
+            public Color32 colour;
+            public Vector2 uv;
+        }
+        readonly Vertex[] vertices = new Vertex[2*Capacity];
+        readonly ushort[] triangles = new ushort[6*Capacity];
+        int used, indices;
         float nextSample;
         static readonly Color White = new Color(.91f,.98f,1);
         static readonly Color Shadow = new Color(.014f,.075f,.072f);
@@ -274,25 +281,35 @@ namespace TomTom
         {
             mesh = art.Own(new Mesh { name = "Wake ribbons" });
             mesh.MarkDynamic();
+            mesh.SetVertexBufferParams(vertices.Length,
+                new VertexAttributeDescriptor(VertexAttribute.Position),
+                new VertexAttributeDescriptor(VertexAttribute.Color,VertexAttributeFormat.UNorm8,4),
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord0,VertexAttributeFormat.Float32,2));
+            mesh.SetIndexBufferParams(triangles.Length,IndexFormat.UInt16);
+            mesh.subMeshCount = 1;
             SceneArt.Draw(art.root,mesh,art.foam,SceneArt.Overlay);
         }
 
         void Pair(Vector3 left, Vector3 right, float u, Color c)
         {
-            int a = vertices.Count;
-            vertices.Add(left); vertices.Add(right);
-            uv.Add(new Vector2(0,u)); uv.Add(new Vector2(1,u));
-            colours.Add(c); colours.Add(c);
+            int a = used;
+            Color32 dye = c;
+            vertices[used++] = new Vertex { position = left, colour = dye, uv = new Vector2(0,u) };
+            vertices[used++] = new Vertex { position = right, colour = dye, uv = new Vector2(1,u) };
             if (u <= 0) return;
-            triangles.Add(a-2); triangles.Add(a-1); triangles.Add(a);
-            triangles.Add(a); triangles.Add(a-1); triangles.Add(a+1);
+            triangles[indices++] = (ushort)(a-2);
+            triangles[indices++] = (ushort)(a-1);
+            triangles[indices++] = (ushort)a;
+            triangles[indices++] = (ushort)a;
+            triangles[indices++] = (ushort)(a-1);
+            triangles[indices++] = (ushort)(a+1);
         }
 
         public void Update(FleetFrame frame, Sabot[] boats)
         {
             bool note = frame.Clock >= nextSample || frame.Reset;
             if (note) nextSample = frame.Clock + .081f;
-            vertices.Clear(); triangles.Clear(); uv.Clear(); colours.Clear();
+            used = indices = 0;
             for (int i = 0; i < frame.Boats; i++)
             {
                 var boat = boats[i];
@@ -354,9 +371,11 @@ namespace TomTom
                     Pair(centre-axis*width,centre+axis*width,u,foam);
                 }
             }
-            mesh.Clear(false);
-            mesh.SetVertices(vertices); mesh.SetColors(colours); mesh.SetUVs(0,uv);
-            mesh.SetTriangles(triangles,0);
+            // Keep storage resident across frames. Only upload the active prefix.
+            mesh.SetVertexBufferData(vertices,0,0,used);
+            mesh.SetIndexBufferData(triangles,0,0,indices);
+            mesh.SetSubMesh(0,new SubMeshDescriptor(0,indices));
+            mesh.bounds = mesh.GetSubMesh(0).bounds;
         }
     }
 }

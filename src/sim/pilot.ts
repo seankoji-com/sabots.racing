@@ -1,5 +1,5 @@
 import {
-  courseHeading, courseMark, coursePoint, coursePosition, fromLine, fromMark, linePoint, headingTo, nearMark, raceProgress, raceTarget, startLine,
+  courseHeading, courseMark, coursePoint, coursePosition, fromLine, fromMark, linePoint, headingTo, nearMark, raceProgress, raceTarget, raceStart, startLine,
   steerToHeading, waitingHeading, type Boat, type BoatInput,
 } from "./boat";
 import { bearingTo, clamp, difference, radians, unit, type Point } from "./math";
@@ -73,7 +73,7 @@ function keepClearOfMark(boat: Boat, heading: number) {
 export function clubTarget(boat: Boat, recalled: boolean, countdown: number) {
   const { along, across } = coursePosition(boat);
   if (recalled || boat.phase === 0 && (countdown === 0 && along >= startLine.along ||
-    Math.abs(across) > startLine.halfWidth - 0.25 && along > startLine.along - 3))
+    Math.abs(across) > raceStart(boat.course).halfWidth - 0.25 && along > startLine.along - 3))
     return coursePoint(startLine.along - 5, boat.lane);
   if (boat.phase === 2) {
     // Back on the course side of the line after missing it (or crossing during a penalty), sail on out until
@@ -118,7 +118,7 @@ export function raceGuide({ boat, sailors, countdown }: RaceState) {
   const heading = coursePosition(unit(boat.heading));
   const distance = (startLine.along - along) / heading.along;
   const intercept = across + distance * heading.across;
-  const onTrack = distance > 0 && distance < 12 && Math.abs(intercept) < startLine.halfWidth - 0.65;
+  const onTrack = distance > 0 && distance < 12 && Math.abs(intercept) < raceStart(boat.course).halfWidth - 0.65;
   return {
     target: coursePoint(startLine.along, onTrack ? intercept : intent.across),
     line: finishing ? "Finish" : "Start",

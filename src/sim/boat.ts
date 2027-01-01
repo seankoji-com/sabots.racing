@@ -54,6 +54,8 @@ export interface Course {
   allTraffic?: boolean;
   /** A learn race on it is sailed against the whole club fleet, not three rivals (the long river course). */
   fullFleet?: boolean;
+  /** Old full-fleet replays used the same short line as Sprint. */
+  legacyStart?: boolean;
   /** Finish after the entire last circuit instead of returning to mark one. */
   fullCircuit?: boolean;
   /** A finish line of its own, square to the leg home. Without one, boats finish back through the start line. */
@@ -93,7 +95,7 @@ export const finishPin = (course: Course): Point | null => course.finish ? lineE
 
 /** The line a course finishes through: its own, or the start line sailed back in across. */
 export const finishLine = (course: Course): RaceLine =>
-  course.finish ?? { centre: lineCentre(), heading: wrap(courseHeading + 180), halfWidth: startLine.halfWidth };
+  course.finish ?? { centre: lineCentre(), heading: wrap(courseHeading + 180), halfWidth: raceStart(course).halfWidth };
 /** The 2D prototype's course: out round the one orange mark and back. Its rounding is the prototype's, unchanged. */
 export const PROTOTYPE_COURSE: Course = { marks: [{ name: "orange mark", along: markAlong, across: markAcross, facing: 1 }], laps: 1 };
 
@@ -197,6 +199,16 @@ export function movedCourse(course: Course, by: Point): Course {
 }
 /** The middle of the start and finish line. */
 export const lineCentre = (): Point => coursePoint(startLine.along, 0);
+
+// Keep the same centre and bearing for both grids. Cache the endpoints
+// because the renderer and the sailing guide consult them every frame.
+function startGeometry(halfWidth: number) {
+  const line = { centre: lineCentre(), heading: courseHeading, halfWidth };
+  return { ...line, pins: lineEnds(line) };
+}
+const standardStart = startGeometry(startLine.halfWidth);
+const fleetStart = startGeometry(21);
+export const raceStart = (course: Course) => course.fullFleet && !course.legacyStart ? fleetStart : standardStart;
 
 /** How many roundings a race has: every mark of every lap, except the marks after the first on the last lap. */
 export const roundings = (course: Course) => course.laps * course.marks.length - (course.fullCircuit ? 0 : course.marks.length - 1);
@@ -545,7 +557,7 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
   const crossedIn = before.along > startLine.along && after.along <= startLine.along;
   if (crossedOut || crossedIn) {
     const fraction = (startLine.along - before.along) / (after.along - before.along);
-    const within = Math.abs(mix(before.across, after.across, fraction)) <= startLine.halfWidth;
+    const within = Math.abs(mix(before.across, after.across, fraction)) <= raceStart(boat.course).halfWidth;
     if (!within && ((boat.phase === 0 && crossedOut) || (boat.phase === 2 && crossedIn))) {
       return "You missed the line. Cross between the two line marks.";
     }

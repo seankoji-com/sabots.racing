@@ -64,7 +64,8 @@ namespace TomTom
             int gloss = Mathf.RoundToInt(part.gloss * 10);
             int paint = part.kind == "paint" ? data.fleet[entry].hull : part.paint;
             bool skyline = part.name == "harbour-skyline";
-            var key = (paint, skyline ? "skyline" : part.kind, gloss);
+            bool dancers = part.name == "deck-pair" || part.name == "deck-party";
+            var key = (paint, skyline ? "skyline" : dancers ? "dancers" : part.kind, gloss);
             if (materials.TryGetValue(key, out var found)) return found;
             var mat = part.kind == "yacht" ? Own(new Material(data.mooring))
                 : Material(part.kind == "canopy" ? "Leaves" : "Paint");
@@ -78,6 +79,7 @@ namespace TomTom
                     mat.SetColor("_Cockpit", cockpit);
                 mat.SetFloat("_Hull", 1);
             }
+            if (dancers) mat.SetFloat("_Dance", 1);
             if (part.kind == "ground") mat.SetFloat("_Terrain", 1);
             if (part.name.StartsWith("house-walls")) mat.SetFloat("_Windows", 1);
             if (part.kind == "bank" || part.kind == "ground") mat.SetFloat("_Distant", skyline ? 2 : 1);

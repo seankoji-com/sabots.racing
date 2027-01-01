@@ -15,7 +15,7 @@ import { Playback } from "./replay/playback";
 import { brief, RIVER_LAPS } from "./briefing";
 import { createConfetti } from "./celebrate";
 import { saveStars } from "./stars";
-import { atClub, coursePoint, courseSave, finishLine, finishPin, markPoint, PROTOTYPE_COURSE, startLine, steadyWind } from "./sim/boat";
+import { atClub, raceStart, courseSave, finishLine, finishPin, markPoint, PROTOTYPE_COURSE, steadyWind } from "./sim/boat";
 import { bindAudio } from "./audio/control";
 import { bindBoatyard, savedBoat } from "./boatyard";
 import { bindLadder } from "./challenges/ladder";
@@ -1061,8 +1061,6 @@ blurButton.addEventListener("click", () => {
 showWrecksStill(reducedMotion.matches);
 reducedMotion.addEventListener("change", () => showWrecksStill(reducedMotion.matches));
 const projected = new Vector3();
-/** The buoys at the ends of the start line, in the order the race numbers them. */
-const LINE_PINS = [-1, 1].map(side => coursePoint(startLine.along, side * startLine.halfWidth));
 let studio: ReturnType<typeof import("./studio").mountStudio> | undefined;
 if (import.meta.env.DEV || params.has("studio")) {
   async function toggleStudio() {
@@ -1313,6 +1311,7 @@ function frame(now: number) {
   const line = route?.line;
   // The line has its own distance before the start.
   targetArrow.update(racing && !debugCam ? arrowTarget(shown.boat) : null, chase.camera, sceneTime, shown.boat.phase ? shown.boat : undefined);
+  if (racing && shown.boat.phase === 0) placeRaceLine(startRibbon, raceStart(shown.boat.course));
   fadeRaceLine(startRibbon, racing && shown.boat.phase === 0, dt);
   const finishing = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
   fadeRaceLine(finishRibbon, finishing, dt);
@@ -1441,6 +1440,8 @@ function frame(now: number) {
   // Birds hanging still in the air would look wrong, so reduced motion goes without them; art-check views too.
   gulls.update(sceneTime, sceneDt, shown.boat, !preview && !debugCam && !reducedMotion.matches, chase.camera.position);
   sound.update(chase.camera, rowingTime, docked, {
+    moored: harbour && (shown.voyage || away) ? harbour.parties : world.environment.parties(),
+    sailing: shown.voyage ? harbour?.sailingParties : undefined,
     time: sceneTime, heightAt: water.heightAt, slaps: waterFrame.slaps, birds: gulls.poses, still: reducedMotion.matches,
   });
   sailGuide(shown, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
@@ -1454,8 +1455,8 @@ function frame(now: number) {
     const buoy = index < 2 ? index : mark ? index : finishBob && pin ? 2 + marks.length : -1;
     bob.mesh.visible = !preview && !ladder.run && buoy >= 0;
     if (bob.mesh.visible) bob.mesh.userData.fly?.(reducedMotion.matches ? 0 : sceneTime + bob.phase, shown.wind.from);
-    // The start line's own two move only for Free sail from another club.
-    const at = mark ? markPoint(mark) : finishBob ? pin : shown.voyage ? shown.buoys[index] : LINE_PINS[index];
+    // Free sail uses the club's translated buoys. Races use the current grid's pins.
+    const at = mark ? markPoint(mark) : finishBob ? pin : shown.voyage ? shown.buoys[index] : raceStart(shown.boat.course).pins[index];
     if (at) toWorld(at.x, at.z, 0, bob.mesh.position);
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
     if (riverStudy && bob.mesh.visible) {

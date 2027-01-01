@@ -11,7 +11,7 @@ import { northSydney } from "../../src/render/world";
 import { lightingFor } from "../../src/render/environment/sun";
 import { FLEET, TOM_TOM } from "../../src/sim/fleet";
 import { RIVER_COURSE } from "../../src/sim/boat";
-import { buildHull, GRP, STERN_SHEET } from "../../src/render/sabot/hull";
+import { buildExtension, buildHull, GRP, STERN_SHEET } from "../../src/render/sabot/hull";
 import { createRace } from "../../src/sim/race";
 import { kitTexture, loadSailorAsset } from "../../src/render/sabot/sailor-asset";
 import { sailorModel } from "../../src/render/sabot/sailor";
@@ -27,6 +27,9 @@ import { CREW, crewParts, HAIR, PLAIN, SHIRT, SKIN } from "../../unity/Web/crew"
 import { silverGull } from "../../src/render/silver-gull";
 import { jellyfish } from "../../src/render/jellyfish";
 import { shadeTexture, type GroundShade } from "../../src/render/environment/surface";
+import { deckParty } from "../../src/render/environment/party";
+import { flyer } from "./flight";
+import { mammal } from "./mammals";
 import { createFish } from "../../src/render/fish";
 import { ClubRib } from "../../src/render/club-rib";
 import { createChallengeProps } from "../../src/render/challenge-props";
@@ -219,7 +222,7 @@ async function river() {
   console.log("Lane Cove", JSON.stringify(world.stats));
   for (const mesh of components(scene)) {
     const name = mesh.name;
-    if (["piling-rings", "jetty-shade", "far-water", "jetties-mirrored"].includes(name)) continue;
+    if (["Deck parties", "piling-rings", "jetty-shade", "far-water", "jetties-mirrored"].includes(name)) continue;
     if (name.startsWith("yachts-")) {
       if (name.endsWith("-far")) continue;
       const far = scene.getObjectByName(name + "-far") as Mesh;
@@ -307,6 +310,10 @@ async function sabot() {
     if (part === view.sail.mesh || part === view.sail.telltaleMesh) continue;
     await geometry(part, "boom", "solid", boom, -1);
   }
+  // The articulated extension has its own pivot at the end of the tiller.
+  const grip = buildExtension().rotateX(-Math.PI/2);
+  await geometry(new Mesh(grip,new MeshStandardMaterial({vertexColors:true,roughness:.46})),
+    "extension","control",null,-1);
   const solo = createBoatModel(fleetLivery(TOM_TOM), "high", { player: true, riverStudy: true });
   await Promise.resolve();
   const { boat } = createRace({ assistance: "fun" });
@@ -441,6 +448,8 @@ async function wildlife() {
   gull.setAttribute("uv", new BufferAttribute(ribs, 2));
   gull.setIndex(index);
   await geometry(new Mesh(gull, new MeshStandardMaterial({ vertexColors: true, roughness: .93 })), "gull", "gull", null, -1);
+  for (const species of ["pelican","tern","osprey","catch","flying-fox"] as const)
+    await geometry(flyer(species,wings[0].ribs),species,"gull",null,-1);
   const pond = new Scene();
   jellyfish(pond);
   const bells = pond.getObjectByName("moon-jellies") as InstancedMesh;
@@ -491,9 +500,29 @@ export async function author() {
   const pond = new Scene();
   createFish(pond);
   const fish = pond.getObjectByName("fish")!;
+  for (const species of ["dolphin","fur-seal","humpback"] as const)
+    await geometry(mammal(species),species,"prop",null);
   fish.visible = true;
   fish.updateMatrixWorld(true);
   for (const part of components(fish)) await geometry(part,"mullet","prop",null);
+  // Reuse the sailor atlas with three colourways in one draw per deck.
+  const asset=await loadSailorAsset(sailorModel.url!);
+  const kits=document.createElement("canvas");
+  kits.width=kits.height=1024;
+  const ctx=kits.getContext("2d")!;
+  ctx.fillStyle="white";
+  ctx.fillRect(0,0,1024,1024);
+  ctx.imageSmoothingQuality="high";
+  for(let i=0;i<3;i++){
+    const sleeves=[0x143353,0xefe9d0,0x157b91][i];
+    const map=kitTexture(asset,{jacket:[0xf04932,0x16bab1,0xffc119][i],cap:[0xfff4d8,0xeb562e,0x203654][i],
+      sleeves,cuffs:sleeves,straps:0x1e2530,shorts:0x172039},true)!;
+    ctx.drawImage(map.image as HTMLCanvasElement,(i%2)*512,i<2?0:512,512,512);
+    map.dispose();
+  }
+  const deck=await paint(new CanvasTexture(kits),"Deck clothing");
+  await geometry(deckParty(false,true), "deck-party", "prop", null,deck);
+  await geometry(deckParty(true,true), "deck-pair", "prop", null,deck);
   const props: [string, Object3D][] = [
     ["start", startBuoy(24, START_FLAG, true)], ["finish", startBuoy(24, FINISH_FLAG, true)],
     ["speedboat", speedboat()], ["cruiser", cruiser()], ["rivercat", riverCat()],

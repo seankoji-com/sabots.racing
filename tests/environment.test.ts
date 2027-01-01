@@ -27,7 +27,8 @@ const data = parseEnvironment(manifest, file.buffer.slice(file.byteOffset, file.
 describe("baked river", () => {
   it("keeps curved yachts instanced with outward normals on both sides of the hull", () => {
     const fleet = createYachts(data, "high", true);
-    expect(fleet.group.children).toHaveLength(4);
+    expect(fleet.group.children.filter(mesh => mesh.name.startsWith("yachts-"))).toHaveLength(4);
+    expect(fleet.group.getObjectByName("Deck parties")).toBeInstanceOf(InstancedMesh);
     for (const name of ["yachts-sloops", "yachts-cruisers"]) {
       const boat = fleet.group.getObjectByName(name);
       if (!(boat instanceof InstancedMesh)) throw Error(name);

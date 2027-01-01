@@ -3,14 +3,15 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SPRINT_LAPS, finishLine, isSprint, lapCourse, lineCentre, markPoint, RACE_MARKS, RIVER_COURSE, roundings, SPRINT,
-  sprintCourse, SPRINT_LAPS, startLine, steadyWind, type Course,
+  sprintCourse, SPRINT_LAPS, raceStart, coursePosition, checkRaceProgress, coursePoint, makeBoat, startLine, steadyWind, type Course,
 } from "../src/sim/boat";
 import { RIVALS } from "../src/sim/fleet";
 import { capsuleContact } from "../src/sim/rules";
 import { ChallengeRun, lessons } from "../src/challenges/runner";
 import { GUST_RANGE, GUST_TILE, gustFactor, gustField } from "../src/sim/gusts";
 import { bearingTo, difference, type Point } from "../src/sim/math";
-import { createRace, runScript, stepRace, type InputEvent } from "../src/sim/race";
+import { ghostPlayback } from "../src/ghost/record";
+import { createRace, LIVE_PHYSICS, runScript, stepRace, type InputEvent } from "../src/sim/race";
 import { createSeries, recordRace, SERIES_WINDS, type SeriesState } from "../src/sim/series";
 
 const learnScript = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) as InputEvent[];
@@ -91,12 +92,50 @@ describe("the full river course", () => {
     expect(ratio).toBeLessThan(2.3);
   });
 
+  it.each([-1, 1])("scores the extended line up to pin %i and rejects a miss beyond it", side => {
+    for (const [course, offset, expected] of [
+      [RIVER_COURSE, 20, 1], [RIVER_COURSE, 22, 0], [SPRINT, 20, 0],
+    ] as const) {
+      const boat = makeBoat(null, course);
+      const across = side * offset;
+      Object.assign(boat, coursePoint(startLine.along + .01, across));
+      checkRaceProgress(boat, { along: startLine.along - .01, across }, 1/60);
+      expect(boat.phase).toBe(expected);
+    }
+  });
+
+  it("replays old river inputs against the original pins and three rows", () => {
+    for (const physics of [undefined, 7] as const) {
+      const {state} = ghostPlayback({events: [], finishTime: 600, physics}, RIVER_COURSE);
+      expect(raceStart(state.boat.course).halfWidth).toBe(7.5);
+      expect(state.rivals[0].lane).toBe(-6.2);
+      expect(state.rivals.at(-1)!.entry!.row).toBe(2);
+    }
+  });
+
+  it("spreads the 21 boats over two staggered rows between the wider river pins", () => {
+    const race = createRace({course: RIVER_COURSE, physics: LIVE_PHYSICS});
+    const start = raceStart(race.boat.course);
+    expect(start.halfWidth).toBe(21);
+    expect(finishLine(race.boat.course).halfWidth).toBe(start.halfWidth);
+    expect(race.buoys.slice(0,2)).toMatchObject(start.pins);
+    const boats = [race.boat, ...race.rivals];
+    const across = boats.map(b => coursePosition(b).across);
+    expect(Math.max(...across)-Math.min(...across)).toBeGreaterThan(34);
+    expect(across.every(a => Math.abs(a)<start.halfWidth)).toBe(true);
+    expect(new Set(race.rivals.map(b => b.entry!.row))).toEqual(new Set([0,1]));
+    for (let i=0;i<boats.length;i++) for (const other of boats.slice(i+1))
+      expect(capsuleContact(boats[i],other)).toBeNull();
+    expect(raceStart(SPRINT).halfWidth).toBe(7.5);
+    expect(raceStart(createRace({startMode:"club",course:RIVER_COURSE}).boat.course).halfWidth).toBe(7.5);
+  });
+
   it("is raced against the whole club fleet, waiting in rows inside the line, and every boat gets round", () => {
     const race = createRace({ course: RIVER_COURSE, assistance: "club", trafficRoll: 0.37 });
     const names = race.rivals.map((rival) => rival.entry!.name);
     expect(race.rivals).toHaveLength(RIVALS.length);
     expect(new Set(names).size + new Set(race.rivals.map((rival) => rival.entry!.number)).size).toBeGreaterThan(RIVALS.length);
-    expect(race.rivals.every((rival) => Math.abs(rival.lane) < startLine.halfWidth)).toBe(true);
+    expect(race.rivals.every((rival) => Math.abs(rival.lane) < raceStart(race.boat.course).halfWidth)).toBe(true);
     const boats = [race.boat, ...race.rivals];
     for (let a = 0; a < boats.length; a++) for (let b = a + 1; b < boats.length; b++) expect(capsuleContact(boats[a], boats[b])).toBeNull();
     while (race.tick < 900 * 60 && !race.rivals.every((rival) => rival.finished)) {

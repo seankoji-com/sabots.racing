@@ -1,4 +1,4 @@
-import { coursePoint, finishLine, lineCentre, lineEnds, markPoint, roundings, startLine } from "./sim/boat";
+import { finishLine, lineCentre, lineEnds, markPoint, roundings, raceStart } from "./sim/boat";
 import { radians, type Point } from "./sim/math";
 import type { RaceState } from "./sim/race";
 import { harbourInset } from "./harbour/navigation";
@@ -6,7 +6,7 @@ import { harbourInset } from "./harbour/navigation";
 /** Frame the whole course and every boat still racing, with room for the symbols at the edges. */
 export function minimapLayout({ boat, rivals }: RaceState) {
   const marks = boat.course.marks.map(markPoint);
-  const pins = [-1, 1].map(side => coursePoint(startLine.along, side * startLine.halfWidth));
+  const pins = raceStart(boat.course).pins;
   /** A course's own finish line, when it has one. */
   const finishPins = boat.course.finish ? lineEnds(boat.course.finish) : null;
   const active = rivals.filter(rival => !rival.finished);

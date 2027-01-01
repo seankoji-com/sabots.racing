@@ -28,6 +28,11 @@ namespace TomTom
 #if UNITY_EDITOR_OSX
             if (native)
             {
+                const string music = "Assets/Generated/DeckParty.mp3";
+                File.Copy("../public/deck-party.mp3", music, true);
+                AssetDatabase.ImportAsset(music, ImportAssetOptions.ForceSynchronousImport);
+                race.deckMusic = AssetDatabase.LoadAssetAtPath<AudioClip>(music);
+                if (!race.deckMusic) throw new InvalidOperationException("Missing party music");
                 const string script = "../.artifacts/unity-port/helm.js";
                 const string target = "Assets/Generated/Helm.txt";
                 if (!File.Exists(script)) throw new FileNotFoundException("Run node tools/unity/native.mjs",script);

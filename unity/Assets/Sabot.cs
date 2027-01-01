@@ -24,8 +24,9 @@ namespace TomTom
         readonly int index;
         int entry = -1;
         float lastOpacity = -1;
-        bool beyond;
+        bool beyond, wasWrecked;
         float lastClock, lean = -.42f, lastTack = -1, fill, side, flat;
+        float brace, braceRate, surge, surgeRate, previousPace;
         float pitch, roll, pitchSpeed, rollSpeed, pressed, gust, flutter;
         public Transform Hull => hull;
         public float Pace { get; private set; }
@@ -72,7 +73,9 @@ namespace TomTom
             cloth = SceneArt.Draw(boom, membrane, sail, SceneArt.Fleet);
             var grey = art.Material("Paint");
             grey.SetColor("_Tint", new Color(.83f,.84f,.81f));
-            for (int i = 0; i < lines.Length; i++) lines[i] = SceneArt.Draw(hull, rope, grey, SceneArt.Detail).transform;
+            for (int i = 0; i < 5; i++) lines[i] = SceneArt.Draw(hull, rope, grey, SceneArt.Detail).transform;
+            var grip = art.data.Find("extension");
+            lines[5] = SceneArt.Draw(hull, grip.mesh, art.Surface(grip), SceneArt.Detail).transform;
             if (index == 0)
             {
                 var pennantPaint = art.Material("Signal");
@@ -133,8 +136,17 @@ namespace TomTom
             // response to the water. Substep the springs on slow displays.
             float pitchTarget = wreck ? f[k+5] : f[k+5] + Mathf.Rad2Deg*(.025f*Mathf.Clamp01(Pace/2.6f) - .045f*f[k+11]);
             float rollTarget = wreck ? 0 : f[k+21];
+            if (index == 0 && !wreck && capsize == 0)
+            {
+                // A steep face under one shoulder lifts that rail first.
+                Vector4 contact = frame.BowWave;
+                float slap = contact.z*Mathf.Max(0,1-contact.w*5);
+                pitchTarget += 2.4f*Mathf.Abs(slap);
+                rollTarget += 1.8f*contact.y + 2.1f*slap;
+            }
             if (reset || wreck)
             {
+                brace = braceRate = surge = surgeRate = 0;
                 pitch = pitchTarget;
                 roll = rollTarget;
                 pitchSpeed = rollSpeed = 0;
@@ -143,18 +155,33 @@ namespace TomTom
             {
                 int steps = Mathf.Max(1,Mathf.CeilToInt(dt*60-.001f));
                 float step = dt/steps;
+                // Inertial response at the hips. Heel, rudder load and a
+                // slowing bow move the upper body while feet stay planted.
+                float acceleration = Mathf.Clamp((Pace-previousPace)/dt,-4,4);
+                float forward = Mathf.Clamp(-.033f*acceleration-.002f*pitchSpeed,-.13f,.13f);
+                float lateral = Mathf.Clamp(.002f*rollSpeed+.003f*f[k+4]
+                    + .012f*f[k+7]*Pace*Pace,-.15f,.15f);
                 for (int i = 0; i < steps; i++)
                 {
+                    braceRate += (76*(lateral-brace)-12*braceRate)*step;
+                    surgeRate += (88*(forward-surge)-13*surgeRate)*step;
+                    brace += braceRate*step;
+                    surge += surgeRate*step;
                     rollSpeed += (22*(rollTarget-roll)-4.2f*rollSpeed)*step;
                     pitchSpeed += (34*(pitchTarget-pitch)-6.5f*pitchSpeed)*step;
                     roll += rollSpeed*step;
                     pitch += pitchSpeed*step;
                 }
             }
+            previousPace = Pace;
             var rotation = Quaternion.Euler(0,f[k+3],-f[k+4]) * Quaternion.Euler(-pitch,0,roll);
             hull.SetPositionAndRotation(frame.Position(k), rotation);
-            boom.localPosition = new Vector3(0,.66f,.86f);
-            rudder.localPosition = new Vector3(0,0,-1.25f);
+            if (reset || wasWrecked)
+            {
+                boom.localPosition = new Vector3(0,.66f,.86f);
+                rudder.localPosition = new Vector3(0,0,-1.25f);
+            }
+            wasWrecked = wreck;
             boom.localRotation = Quaternion.Euler(0, -f[k+6], 0);
             rudder.localRotation = Quaternion.Euler(0, -35 * f[k+7], 0);
             board.localPosition = Vector3.up * (.45f * f[k+8]);
@@ -167,6 +194,17 @@ namespace TomTom
             hike *= 1-capsize;
             duck *= 1-capsize;
             float wind = wreck ? frame.Speed/9 : f[k+22];
+            float windFrom = f[k+23];
+            if (!wreck)
+            {
+                // Air velocity relative to the moving mast. Boat speed is
+                // metres per second, local wind is in multiples of nine knots.
+                float relative = (windFrom-f[k+3])*Mathf.Deg2Rad;
+                float across = wind*Mathf.Sin(relative);
+                float along = wind*Mathf.Cos(relative) + Pace/(9*.514444f);
+                wind = Mathf.Sqrt(across*across+along*along);
+                if (index == 0) windFrom = f[k+3]+Mathf.Atan2(across,along)*Mathf.Rad2Deg;
+            }
             pressed = reset ? wind : Mathf.Lerp(pressed,wind,1-Mathf.Exp(-3.2f*dt));
             gust = reset ? 0 : Mathf.Lerp(gust,Mathf.Max(0,wind-pressed),1-Mathf.Exp(-9*dt));
             float pressure = Mathf.Clamp(pressed-1+1.6f*gust,-.5f,.5f);
@@ -238,14 +276,15 @@ namespace TomTom
                     model.SetPositionAndRotation(Vector3.Lerp(model.position,hull.position+upright*swim,capsize),
                         Quaternion.Slerp(model.rotation,upright,capsize));
                 }
-                pose.SetVector("_Pose", new Vector4(hike, duck, f[k+17], 0));
+                float response = (1-capsize)*(1-duck)*(seat == 0 ? 1 : .81f);
+                pose.SetVector("_Pose", new Vector4(hike, duck, lastTack*brace*response, surge*response));
                 actor.SetPropertyBlock(pose);
             }
             if (index == 0)
             {
                 pennant.gameObject.SetActive(!wreck);
-                // It trails the breeze over this hull, independent of mast roll.
-                pennant.rotation = Quaternion.Euler(0,f[k+23]+180,0);
+                // It trails the apparent wind, independent of mast roll.
+                pennant.rotation = Quaternion.Euler(0,windFrom+180,0);
                 Shader.SetGlobalFloat("_RibbonWind",wind);
             }
             bool rigged = close && opacity > .9f && !wreck;
@@ -260,8 +299,10 @@ namespace TomTom
                 Cord(lines[2], new Vector3(.57f,.335f,-.88f), lower, .007f);
                 Cord(lines[3], new Vector3(-.57f,.335f,-.88f), lower, .007f);
                 Cord(lines[4], new Vector3(0,.31f,.86f), boom.localPosition + boom.localRotation * new Vector3(0,-.03f,-.56f), .008f);
-                Cord(lines[5], rudder.localPosition + rudder.localRotation * new Vector3(0,.43f,.72f),
-                    new Vector3(.28f*lastTack,.54f,-.55f+.13f*f[k+11]),.011f);
+                Vector3 pivot = rudder.localPosition + rudder.localRotation * new Vector3(0,.43f,.72f);
+                Vector3 hand = new Vector3(.28f*lastTack,.54f,-.55f+.13f*f[k+11]);
+                lines[5].SetLocalPositionAndRotation(pivot, Quaternion.LookRotation(hand-pivot));
+                lines[5].localScale = new Vector3(1,1,Mathf.Clamp((hand-pivot).magnitude+.08f,.12f,.7f)/.7f);
             }
             if (index == 0)
             {
@@ -358,8 +399,7 @@ namespace TomTom
         static void Cord(Transform cord, Vector3 a, Vector3 b, float radius)
         {
             var diff = b-a;
-            cord.localPosition = a;
-            cord.localRotation = Quaternion.LookRotation(diff);
+            cord.SetLocalPositionAndRotation(a, Quaternion.LookRotation(diff));
             cord.localScale = new Vector3(radius,radius,Mathf.Max(.001f,diff.magnitude));
         }
 

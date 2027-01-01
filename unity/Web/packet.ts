@@ -1,5 +1,5 @@
 import { Euler, type InstancedMesh, Matrix4, type Mesh, Quaternion, Scene as View, Vector3, type PerspectiveCamera } from "three";
-import { coursePoint, finishLine, finishPin, lineEnds, markPoint, startLine, type Boat } from "../../src/sim/boat";
+import { raceStart, finishLine, finishPin, lineEnds, markPoint, type Boat } from "../../src/sim/boat";
 import { FLEET, TOM_TOM, type FleetBoat } from "../../src/sim/fleet";
 import { difference, unit, wrap, type Point } from "../../src/sim/math";
 import { washAt, type Pass } from "../../src/sim/wash";
@@ -24,9 +24,13 @@ import { CREW, crewParts, JOINTS } from "./crew";
 import { hullPose, wreckOrigin } from "../../src/render/wreck";
 import { capsizeRoll, inWater } from "../../src/render/sabot/sailor-pose";
 
+import { partyPass } from "../../src/sim/party";
+import { Flight, flyOut } from "./flight";
+import { Encounters } from "./encounters";
+
 // Keep in sync with FleetFrame.cs. One view over WebAssembly memory is valid for
 // one Update only, since the player can grow its heap afterwards.
-export const VERSION = 11;
+export const VERSION = 13;
 const BOATS = 22, STRIDE = 26, MARKS = 16;
 const FIRST = 64, PINS = FIRST + BOATS * STRIDE;
 const BURST = PINS + MARKS * 4, WIND = BURST + 3;
@@ -38,10 +42,9 @@ const JELLIES = FLOCK + 1 + BIRDS * GULL, BELLS = 16;
 const QUADS = JELLIES + 1 + BELLS * 12, QUAD = 8 + CREW * JOINTS * 12;
 /** Where the way ahead is written, x and north, for the player's sail. */
 export const AHEAD = LIGHT + 5;
-export const PACKET_LENGTH = QUADS + ROWING_LANES.length * QUAD;
+const VISITOR = QUADS + ROWING_LANES.length * QUAD;
+export const PACKET_LENGTH = VISITOR + 7;
 const degrees = 180 / Math.PI;
-const port = coursePoint(startLine.along, -startLine.halfWidth);
-const starboard = coursePoint(startLine.along, startLine.halfWidth);
 const entryIndex = new Map(FLEET.map((b,i) => [b.name, i]));
 interface Scene {
   state: RaceState;
@@ -81,7 +84,9 @@ export class Packet {
   // positions, strengths and phases cross into Unity's single wind mesh.
   readonly breeze = createWindArrows(new View());
   private readonly pond = new View();
+  private readonly visitors = new Encounters();
   private readonly fish = createFish(this.pond);
+  private readonly flight = new Flight();
   private readonly follow = createFlock();
   readonly birds: ReturnType<typeof gullPose>[] = [];
   private readonly ribs = silverGull().wings[0].ribs;
@@ -146,6 +151,7 @@ export class Packet {
     f[16] = s.goal?.x ?? 0;
     f[17] = s.goal?.z ?? 0;
     f[18] = s.lesson && s.goal ? 1 : 0;
+    const [port, starboard] = raceStart(state.boat.course).pins;
     f[19] = s.line;
     if (s.line) {
       const [a, b] = s.line === 2 ? lineEnds(finishLine(state.boat.course)) : [port, starboard];
@@ -154,6 +160,8 @@ export class Packet {
     const passage = s.preview || s.lesson ? null : state.pass;
     this.passage = passage ?? null;
     f[24] = !passage ? 0 : passage.kind === "RiverCat" ? 3 : passage.kind === "Cruiser" ? 2 : 1;
+    // Low two bits select the hull. Bit 2 adds the party in its cockpit.
+    if (passage && partyPass(passage)) f[24] += 4;
     if (passage) { f[25] = passage.x; f[26] = passage.z; f[27] = passage.heading; }
     f[28] = s.daylight;
     f[29] = +s.jump;
@@ -292,6 +300,8 @@ export class Packet {
     f[BOW+1] = this.bow?.rail ?? 0;
     f[BOW+2] = s.still ? 0 : hit?.impulse ?? 0;
     f[BOW+3] = hit?.impulse ? Math.min(1, time - hit.lastBreak) : 1;
+    this.visitors.write(f, VISITOR, time, !s.preview && !s.still && !s.lesson && !own.wreck && own.recover <= 0,
+      s.jump, boats, this.onWater, this.sample, this.impacts);
     this.wildlife(f, s);
     this.quads(f, s);
     const hits = this.impacts;
@@ -306,7 +316,7 @@ export class Packet {
   }
 
   /** The leaping fish, the gulls overhead and the jellyfish under the keel. */
-  private wildlife(f: Float32Array, { state: { boat }, camera, time, dt, preview, lesson, still }: Scene) {
+  private wildlife(f: Float32Array, { state: { boat }, camera, time, dt, preview, lesson, still, daylight, boats, jump }: Scene) {
     const height = (x: number, z: number, t: number) => this.heightAt(x, z, t);
     this.fish.update(time, boat, !preview && !still, this.onWater, this.impacts, height);
     const fish = this.pond.getObjectByName("fish") as Mesh;
@@ -320,20 +330,28 @@ export class Packet {
     }
 
     const flying = !preview && !still;
-    f[FLOCK] = +flying;
-    this.birds.length = flying ? BIRDS : 0;
+    if (!flying || jump) this.flight.reset();
+    f[FLOCK] = flying ? (flyOut(daylight) ? 2 : 1) : 0;
+    // Only the two silver gulls call in the spatial audio mix.
+    this.birds.length = flying ? 2 : 0;
     if (flying) {
       const centre = this.follow(dt, boat);
       for (let bird = 0; bird < BIRDS; bird++) {
-        const pose = this.birds[bird] = gullPose(bird, time, centre), k = FLOCK + 1 + bird * GULL;
+        const pose = gullPose(bird, time, centre), k = FLOCK + 1 + bird * GULL;
+        if (bird<2) this.birds[bird] = pose;
+        if (lesson && bird===5 && !flyOut(daylight)) { f[k+7]=0; continue; }
+        this.flight.place(pose,bird,time,daylight,boats,this.onWater,this.sample,this.impacts);
+        if (this.flight.fishing!=="tern") f[FLOCK]=this.flight.fishing==="catch" ? 4 : 3;
+        if (!this.flight.opacity) { f[k+7]=0; continue; }
         toWorld(pose.x, pose.z, pose.y, this.at);
-        const q = this.turn.setFromEuler(this.angles.set(0, -pose.heading * Math.PI / 180, -pose.bank));
+        const q = this.turn.setFromEuler(this.angles.set(this.flight.pitch, -pose.heading * Math.PI / 180, -pose.bank));
         f[k] = this.at.x; f[k+1] = this.at.y; f[k+2] = -this.at.z;
         f[k+3] = -q.x; f[k+4] = -q.y; f[k+5] = q.z; f[k+6] = q.w;
-        f[k+7] = gullFade(this.at.distanceTo(camera.position));
+        f[k+7] = this.flight.opacity*gullFade(this.at.distanceTo(camera.position));
         let n = k + 8;
         beatWing(this.ribs, pose, (_, reach, lift, angle, twist) => {
-          f[n++] = reach; f[n++] = lift; f[n++] = angle; f[n++] = twist;
+          const spread=1-.88*this.flight.fold;
+          f[n++] = reach*spread; f[n++] = lift*spread; f[n++] = angle; f[n++] = this.flight.fold ? 4+this.flight.fold : twist;
         });
       }
     }

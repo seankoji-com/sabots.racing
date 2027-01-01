@@ -2,6 +2,7 @@ import { Vector3, type Camera } from "three";
 import { toWorld, windToward, type Quality } from "../render/frame";
 import { radians } from "../sim/math";
 import type { RaceState } from "../sim/race";
+import { nearestParty } from "./party";
 import { AudioEngine } from "./engine";
 import { createListener, type SoundFrame } from "./harbour";
 import { ROWING_LANES, rowingPose } from "../render/traffic";
@@ -142,6 +143,7 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   return {
     soften(paused: boolean, otherGame = false) {
       if (paused === soft && covered === otherGame) return;
+      if (paused || otherGame) engine?.stereo.update(undefined,0);
       soft = paused;
       covered = otherGame;
       syncVolume();
@@ -202,6 +204,9 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
       prev = mix.next;
       levels = { ...mix.levels, windPan: mix.windPan };
       engine.update(mix);
+      const party = frame && !docked && !soft && !covered && !muted && volume > 0 && state.mode === "sailing"
+        ? nearestParty(frame, state.pass, camera.position, right) : undefined;
+      engine.stereo.update(party, frame?.time ?? 0);
       for (const { tick, name } of mix.cues) cues.push({ tick, name });
       // Enough for a whole race round the river course, start horn included.
       if (cues.length > 2048) cues.splice(0, cues.length - 2048);

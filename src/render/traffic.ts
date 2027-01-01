@@ -1,6 +1,8 @@
 import type { Camera, Group, Scene } from "three";
 import { ROWING_LANES, rowingPose } from "../sim/rowers";
 import { type Pass } from "../sim/wash";
+import { partyPass } from "../sim/party";
+import { deckParty } from "./environment/party";
 import { cruiser } from "./craft/cruiser";
 import { riverCat } from "./craft/rivercat";
 import { createSculls } from "./craft/sculls";
@@ -17,8 +19,15 @@ const KINDS = Object.keys(YARD) as Pass["kind"][];
 /** @param added told of each powerboat as it joins the scene */
 export function createTraffic(scene: Scene, added: (boat: Group) => void = () => {}) {
   const boats: Partial<Record<Pass["kind"], Group>> = {};
+  const guests: Partial<Record<Pass["kind"], ReturnType<typeof deckParty>>> = {};
   const launch = (kind: Pass["kind"]) => {
     const boat = YARD[kind]();
+    if (kind !== "RiverCat") {
+      const crew = guests[kind] = deckParty(kind === "Speedboat");
+      crew.position.set(0, kind === "Cruiser" ? .62 : .24, kind === "Cruiser" ? 2.93 : 1.53);
+      crew.visible = false;
+      boat.add(crew);
+    }
     boat.name = kind;
     boat.visible = false;
     scene.add(boat);
@@ -43,6 +52,15 @@ export function createTraffic(scene: Scene, added: (boat: Group) => void = () =>
         if (mesh) mesh.visible = mesh === hull;
       }
       if (!pass || !hull) return;
+      const crew = guests[pass.kind];
+      if (crew) {
+        crew.visible = partyPass(pass);
+        if (crew.visible) {
+          const beat = Math.sin(4*Math.PI*time);
+          crew.scale.y = 1+.029*beat;
+          crew.rotation.z = .052*beat;
+        }
+      }
       const pitch = pass.kind === "RiverCat" ? .004 : .035;
       toWorld(pass.x, pass.z, 0.05 * Math.sin(pass.age * 4), hull.position);
       hull.rotation.set(pitch * (1 + .34 * Math.sin(pass.age * 3.5)), yawFor(pass.heading), 0, "YXZ");

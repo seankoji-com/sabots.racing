@@ -34,6 +34,7 @@ import { bindInputMode, bindKeyboard, bindTouch, controlNames, type InputSink } 
 import { bindFeelMode, spinHud, syncHud } from "../../src/hud";
 import { ClearView } from "../../src/render/clear-view";
 import { ChaseCamera, frameSabot, overheadView } from "../../src/render/camera";
+import { bakedParties } from "../../src/sim/party";
 import { loadEnvironment } from "../../src/render/environment/data";
 import { lightingFor, parseTime, sailSun } from "../../src/render/environment/sun";
 import { toWorld, type Quality } from "../../src/render/frame";
@@ -583,8 +584,10 @@ window.addEventListener("resize", () => {
   showPaused();
 });
 
+let parties: ReturnType<typeof bakedParties> = [];
 const environment = loadEnvironment().then(data => {
   packet.setLand((x, z) => data.ground(x, z) > -.3);
+  parties = bakedParties(data.manifest.yachts);
   groundAt = data.ground;
   ready = true;
 });
@@ -780,7 +783,7 @@ function update(f: Float32Array) {
     ghost: ghostVisible ? ghost.draw(race.tick) : undefined,
   });
   sound.update(chase.camera, !preview && !ladder.run ? drawnTick * TICK : null, docked, {
-    time: sceneTime, heightAt: packet.sample, birds: packet.birds, bow: packet.bow, still: reducedMotion.matches,
+    moored: parties, time: sceneTime, heightAt: packet.sample, birds: packet.birds, bow: packet.bow, still: reducedMotion.matches,
   });
   jump = false;
   drawnAt.x = shown.boat.x;

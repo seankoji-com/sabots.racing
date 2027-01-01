@@ -125,6 +125,8 @@ export class HarbourView {
   /** The boats moored all over the harbour, for Free sail, and those off the club being raced at. */
   private fleet?: Yachts;
   private off?: { club: ClubId; yachts: Yachts };
+  get parties() { return (this.away === HOME ? this.fleet : this.off?.yachts)?.parties; }
+  get sailingParties() { return this.sailing.boats.visible ? this.sailing.parties : undefined; }
   get moored() { return (this.away === HOME ? this.fleet : this.off?.yachts)?.near ?? []; }
   private readonly frustum = new Frustum();
   private readonly projection = new Matrix4();
