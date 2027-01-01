@@ -10,7 +10,12 @@ export function readProgress(key: string) {
     const value = localStorage.getItem(key);
     lastRead.set(key, value);
     return value;
-  } catch { return lastRead.get(key) ?? null; }
+  } catch {
+    // The caller is starting from an empty record if we have never read this key.
+    // A later write must not replace a record we couldn't see at startup.
+    if (!lastRead.has(key)) lastRead.set(key, null);
+    return lastRead.get(key) ?? null;
+  }
 }
 
 export const saveWarning = "Some progress is only on this page. Keep it open.";

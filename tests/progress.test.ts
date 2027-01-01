@@ -80,6 +80,19 @@ it("recovers a blocked write when the last known result is still on disk", () =>
   expect(values.get("race")).toBe("new");
 });
 
+it("protects an unseen save when storage recovers before the first write", () => {
+  vi.stubGlobal("localStorage", undefined);
+  expect(readProgress("unseen")).toBeNull();
+  const { store, values } = device();
+  store.full = false;
+  values.set("unseen", "original");
+  expect(writeProgress("unseen", "new")).toBe(false);
+  expect(retryProgress()).toBe(false);
+  expect(values.get("unseen")).toBe("original");
+  expect(readProgress("unseen")).toBe("new");
+  expect(writeProgress("unseen", "original")).toBe(true);
+});
+
 it("keeps valid season entries when another boat is damaged", () => {
   const { values } = device();
   const boat = { sail: "7000", boat: "Tom Tom", mine: true, races: 2, wins: 1, points: 30 };
