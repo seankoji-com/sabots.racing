@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { WarningDucker } from "../src/audio/engine";
+import { bowContact } from "../src/render/water/encounter";
 import { createSlaps } from "../src/render/water/slap";
 import { createRace, stepRace, TICK } from "../src/sim/race";
 
@@ -18,6 +19,9 @@ it("throws one fan at the bow on contact, then leaves fading foam behind", () =>
   expect(hits[0].impact).toBe(true);
   expect(hits[0].x).toBeCloseTo(boat.x + 1.2);
   expect(hits[0].strength).toBe(1);
+  const sea = { time: 0, heightAt: () => 0 };
+  const previous = bowContact(boat, sea, undefined).waterline;
+  expect(bowContact(boat, { ...sea, time: TICK, slaps: hits }, previous).strength).toBe(0);
   const patch = water.patches[0];
   expect(patch.y).toBeCloseTo(-hits[0].z);
   const x = patch.x;
@@ -37,8 +41,10 @@ it("ignores old impacts on seek and places a fresh scrape on the struck rail", (
   boat.impact = { tick: 1, normal: { x: -1, z: 0 }, strength: 0.38, buoy: 0 };
   const draw = (tick: number) => water.update([boat], boat.x, -boat.z, tick * TICK, TICK, tick * TICK);
   expect(draw(60)).toHaveLength(0);
+  boat.x += 5;
   boat.impact.tick = 61;
   expect(draw(62)).toMatchObject([{ x: boat.x - 0.6, z: boat.z, strength: 0.38 }]);
+  expect(water.patches[0].z).toBe(0.38);
 });
 
 it("keeps nearby warnings clear through overlaps and releases the mix on reset", () => {

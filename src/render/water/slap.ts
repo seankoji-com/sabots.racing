@@ -77,6 +77,12 @@ export function createSlaps(heightAt: (x: number, z: number, time: number) => nu
           let watch = watches.get(boat);
           if (!watch) watches.set(boat, watch = { climb: PLACES.map(() => 0), quiet: PLACES.map(() => 0), x: boat.x, z: boat.z, side: 0, update: -1 });
           const ahead = unit(boat.heading);
+          const side = difference(boat.from, boat.heading) < 0 ? -1 : 1;
+          // How fast the water climbs is known only from the same place on the same side a frame ago: not after a tack,
+          // a jump, or a while capsized or too far off to watch.
+          const jumped = Math.hypot(boat.x - watch.x, boat.z - watch.z) > JUMP;
+          const fresh = jumped || watch.update !== updates - 1 || watch.side !== side;
+          if (jumped && boat === player) for (const b of born) b.at = -Infinity;
           // Both hulls record a collision. Throw spray once, on the player's struck side.
           const hit = boat.impact;
           if (boat === player && hit && hit.tick !== lastHit && raceSeconds !== undefined && raceSeconds >= hit.tick * TICK) {
@@ -91,12 +97,6 @@ export function createSlaps(heightAt: (x: number, z: number, time: number) => nu
               splash({ boat, x: boat.x + reach * out.x, z: boat.z + reach * out.z, out, strength: hit.strength, impact: true }, time);
             }
           }
-          const side = difference(boat.from, boat.heading) < 0 ? -1 : 1;
-          // How fast the water climbs is known only from the same place on the same side a frame ago: not after a tack,
-          // a jump, or a while capsized or too far off to watch.
-          const jumped = Math.hypot(boat.x - watch.x, boat.z - watch.z) > JUMP;
-          const fresh = jumped || watch.update !== updates - 1 || watch.side !== side;
-          if (jumped && boat === player) for (const b of born) b.at = -Infinity;
           Object.assign(watch, { x: boat.x, z: boat.z, side, update: updates });
           // Starboard of a heading (x, z) is (z, −x) with z north.
           const out = { x: side * ahead.z, z: -side * ahead.x };
