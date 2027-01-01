@@ -148,20 +148,22 @@ export function createSpray(
     const count = Math.round((quality === "high" ? 46 : 18) * slap.strength);
     const height = heightAt(slap.x, slap.z, time);
     const { out } = slap;
+    // Water squeezed between hulls jets up over the rail before it fans out.
+    const lift = slap.impact ? 2.35 + 1.25 * slap.strength : 1.15 + 1.7 * slap.strength;
     for (let i = 0; i < count && droplets.length < capacity; i++) {
       // Along the hull's side, both ways from where it struck.
       const along = (Math.random() - 0.5) * 2;
-      const away = 0.15 + Math.random() * 0.75;
+      const away = (0.15 + Math.random() * 0.75) * (slap.impact ? 0.35 : 1);
       droplets.push({
         x: slap.x + out.x * 0.05 - out.z * along * 0.22,
         y: height + 0.02 + Math.random() * 0.05,
         z: -(slap.z + out.z * 0.05 + out.x * along * 0.22),
         vx: out.x * away - out.z * along * 0.55,
-        vy: (1.15 + 1.7 * slap.strength) * (0.4 + Math.random() * 0.8),
+        vy: lift * (0.4 + Math.random() * 0.8),
         vz: -(out.z * away + out.x * along * 0.55),
         age: 0,
         life: 0.35 + Math.random() * 0.45,
-        size: 0.006 + Math.random() ** 4 * 0.02,
+        size: (slap.impact ? 0.018 : 0.006) + Math.random() ** 4 * 0.02,
         light: 0.3,
       });
     }

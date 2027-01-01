@@ -3,8 +3,9 @@
 import { Vector4 } from "three";
 import type { Boat } from "../../sim/boat";
 import { difference, unit } from "../../sim/math";
+import { TICK } from "../../sim/race";
 
-/** A wave bursting on a hull this frame, in sim metres. */
+/** Water thrown up by a wave or collision this frame, in sim metres. */
 export interface Slap {
   boat: Boat;
   x: number;
@@ -13,6 +14,8 @@ export interface Slap {
   out: { x: number; z: number };
   /** 0 a lap … 1 a good thump. */
   strength: number;
+  /** Water squeezed up between a hull and an obstacle. */
+  impact?: boolean;
 }
 
 /** Patches of foam the shader draws at once, all beside the player's boat. */
@@ -47,12 +50,24 @@ export function createSlaps(heightAt: (x: number, z: number, time: number) => nu
   let next = 0;
   let updates = 0;
   let player: Boat | undefined;
+  let lastHit = -Infinity;
+
+  function splash(slap: Slap, time: number) {
+    slaps.push(slap);
+    if (slap.boat !== player) return;
+    patches[next].set(slap.x, -slap.z, 0, 0);
+    born[next].at = time;
+    born[next].strength = slap.strength;
+    next = (next + 1) % SLAP_PATCHES;
+  }
+
   return {
     patches,
-    update(boats: readonly Boat[], cameraX: number, cameraZ: number, time: number, dt: number): readonly Slap[] {
+    update(boats: readonly Boat[], cameraX: number, cameraZ: number, time: number, dt: number, raceSeconds?: number): readonly Slap[] {
       slaps.length = 0;
       if (boats[0] !== player) {
         player = boats[0];
+        lastHit = -Infinity;
         for (const b of born) b.at = -Infinity;
       }
       if (dt > 0) {
@@ -68,6 +83,20 @@ export function createSlaps(heightAt: (x: number, z: number, time: number) => nu
           const jumped = Math.hypot(boat.x - watch.x, boat.z - watch.z) > JUMP;
           const fresh = jumped || watch.update !== updates - 1 || watch.side !== side;
           if (jumped && boat === player) for (const b of born) b.at = -Infinity;
+          // Both hulls record a collision. Throw spray once, on the player's struck side.
+          const hit = boat.impact;
+          if (boat === player && hit && hit.tick !== lastHit && raceSeconds !== undefined && raceSeconds >= hit.tick * TICK) {
+            lastHit = hit.tick;
+            // Ignore stale knocks after a seek.
+            if (raceSeconds - hit.tick * TICK < 0.15) {
+              const out = hit.normal;
+              const fore = ahead.x * out.x + ahead.z * out.z;
+              const across = ahead.z * out.x - ahead.x * out.z;
+              // Approximate the waterline with a 2.4 m by 1.2 m oval.
+              const reach = 0.6 / Math.hypot(fore * 0.5, across);
+              splash({ boat, x: boat.x + reach * out.x, z: boat.z + reach * out.z, out, strength: hit.strength, impact: true }, time);
+            }
+          }
           Object.assign(watch, { x: boat.x, z: boat.z, side, update: updates });
           // Starboard of a heading (x, z) is (z, −x) with z north.
           const out = { x: side * ahead.z, z: -side * ahead.x };
@@ -83,12 +112,7 @@ export function createSlaps(heightAt: (x: number, z: number, time: number) => nu
             if (!crossed || pace < PACE || watch.quiet[i] > 0) continue;
             watch.quiet[i] = 1.2;
             const strength = Math.min(1, 0.2 + (pace - PACE) * 1.2 + 0.08 * boat.speed);
-            slaps.push({ boat, x, z, out, strength });
-            if (boat !== player) continue;
-            patches[next].set(x, -z, 0, 0);
-            born[next].at = time;
-            born[next].strength = strength;
-            next = (next + 1) % SLAP_PATCHES;
+            splash({ boat, x, z, out, strength }, time);
           }
         }
       }

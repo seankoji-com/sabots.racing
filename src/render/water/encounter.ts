@@ -42,8 +42,8 @@ export function bowContact(b: Boat, sea: SampledSea, previous: Waterline | undef
   let lastBreak = continuous ? previous.lastBreak : -Infinity;
   let strength = 0, side = right > left ? 1 : -1;
   if (continuous && dt > 0 && time - lastBreak > .18) {
-    // Use the exact side and impulse of the visible spray when present.
-    for (const hit of sea.slaps ?? []) if (hit.boat === b && hit.strength > strength) {
+    // Collisions already have their own knock and splash. Only waves sound here.
+    for (const hit of sea.slaps ?? []) if (!hit.impact && hit.boat === b && hit.strength > strength) {
       strength = hit.strength;
       side = hit.out.x * north - hit.out.z * east;
     }
