@@ -79,7 +79,7 @@ namespace TomTom
                     mat.SetColor("_Cockpit", cockpit);
                 mat.SetFloat("_Hull", 1);
             }
-            if (dancers) mat.SetFloat("_Dance", 1);
+            if (dancers) mat.EnableKeyword("DECK_GUEST");
             if (part.kind == "ground") mat.SetFloat("_Terrain", 1);
             if (part.name.StartsWith("house-walls")) mat.SetFloat("_Windows", 1);
             if (part.kind == "bank" || part.kind == "ground") mat.SetFloat("_Distant", skyline ? 2 : 1);

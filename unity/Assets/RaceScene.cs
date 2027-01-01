@@ -148,7 +148,7 @@ namespace TomTom
                 else if (stereo.isPlaying) stereo.Stop();
             }
 #endif
-            wakes.Update(frame, boats);
+            wakes.Update(frame, boats, lens);
             spray.Update(frame, boats);
             splashes.Update(frame);
             wildlife.Update(frame);

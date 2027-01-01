@@ -6,7 +6,6 @@ Shader "TomTom/Paint"
         _Tint ("Tint", Color) = (1,1,1,1)
         _Cockpit ("Cockpit", Color) = (.84,.835,.812,1)
         _Gloss ("Clear coat", Float) = .15
-        [HideInInspector] _Dance ("Dancers", Float) = 0
         _Hull ("Gelcoat", Float) = 0
         _Terrain ("Sandstone", Float) = 0
         _Distant ("Hillside", Float) = 0
@@ -30,10 +29,12 @@ Shader "TomTom/Paint"
             #pragma fragment frag
             #pragma target 3.0
             #pragma multi_compile_instancing
+            // Static scenery and racing boats need no animation instructions.
+            #pragma multi_compile_local_vertex __ DECK_GUEST SWIMMING
             #include "Lighting.cginc"
             sampler2D _MainTex, _GroundShade;
             float4 _Swim;
-            half _Dance, _Gloss, _Hull, _Terrain, _Distant, _Opacity, _Windows;
+            half _Gloss, _Hull, _Terrain, _Distant, _Opacity, _Windows;
             half4 _Tint, _Cockpit;
             struct Input
             {
@@ -45,7 +46,7 @@ Shader "TomTom/Paint"
             {
                 Varying o;
                 UNITY_SETUP_INSTANCE_ID(v);
-                if (_Dance > .5)
+                #if defined(DECK_GUEST)
                 {
                     // The two outer guests move in counterpoint. Keep soles
                     // and the stereo planted and let the arms follow through.
@@ -56,6 +57,7 @@ Shader "TomTom/Paint"
                     v.p.y -= bend * (.023 + .021*cos(2*phase));
                     v.p.z += bend * .039*cos(phase);
                 }
+                #elif defined(SWIMMING)
                 if (_Swim.x != 0 || _Swim.y != 0)
                 {
                     // Two quadrature phases make a bend that travels down the fish, as ../../../src/render/fish.ts.
@@ -68,6 +70,7 @@ Shader "TomTom/Paint"
                 float tail = saturate(-v.p.z);
                 v.p.xy += tail*tail*_Swim.wz;
                 v.n.z += 2*tail*dot(v.n.xy,_Swim.wz);
+                #endif
                 o.pos = UnityObjectToClipPos(v.p);
                 o.p = mul(unity_ObjectToWorld,v.p).xyz;
                 o.n = UnityObjectToWorldNormal(v.n);

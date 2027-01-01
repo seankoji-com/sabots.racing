@@ -25,6 +25,8 @@ namespace TomTom
         int entry = -1;
         float lastOpacity = -1;
         bool beyond, wasWrecked;
+        bool? detailsVisible, riggingVisible;
+        readonly int[] actorLayers = { -1, -1 };
         float lastClock, lean = -.42f, lastTack = -1, fill, side, flat;
         float brace, braceRate, surge, surgeRate, previousPace;
         float pitch, roll, pitchSpeed, rollSpeed, pressed, gust, flutter;
@@ -250,7 +252,12 @@ namespace TomTom
                 lastOpacity = opacity;
                 beyond = ahead;
             }
-            foreach (var part in details) part.enabled = near && opacity > .9f;
+            bool showDetails = near && opacity > .9f;
+            if (detailsVisible != showDetails)
+            {
+                foreach (var part in details) part.enabled = showDetails;
+                detailsVisible = showDetails;
+            }
             mask.enabled = opacity > .96f && !wreck;
             for (int seat = 0; seat < 2; seat++)
             {
@@ -261,12 +268,17 @@ namespace TomTom
                 var role = twoUp ? seats[seat] : solo;
                 var mesh = index == 0 || frame.Preset == 1 || distance < 56 ? role.mesh : role.distant;
                 if (bodies[seat].sharedMesh != mesh) bodies[seat].sharedMesh = mesh;
-                actor.gameObject.layer = distance > 220 && frame.Preset != 1 ? SceneArt.Detail : Ghost ? 0 : SceneArt.Fleet;
+                int layer = distance > 220 && frame.Preset != 1 ? SceneArt.Detail : Ghost ? 0 : SceneArt.Fleet;
+                if (actorLayers[seat] != layer)
+                {
+                    actor.gameObject.layer = layer;
+                    actorLayers[seat] = layer;
+                }
                 var model = seat == 0 ? helm : crew;
                 model.localScale = new Vector3(-lastTack, 1, 1);
                 float breathe = .015f * Mathf.Sin(2.4f*t + 3.6f*seat + index);
-                model.localRotation = Quaternion.Euler(1.2f * Mathf.Sin(t*2.54f+seat), 0, breathe*50);
-                model.localPosition = new Vector3(0,0,.18f*f[k+11]);
+                model.SetLocalPositionAndRotation(new Vector3(0,0,.18f*f[k+11]),
+                    Quaternion.Euler(1.2f * Mathf.Sin(t*2.54f+seat), 0, breathe*50));
                 if (capsize > 0 && !wreck)
                 {
                     // Keep the heads just clear of the river as the hull rolls under them.
@@ -288,8 +300,11 @@ namespace TomTom
                 Shader.SetGlobalFloat("_RibbonWind",wind);
             }
             bool rigged = close && opacity > .9f && !wreck;
-            for (int i = 0; i < lines.Length; i++)
-                if (lines[i].gameObject.activeSelf != rigged) lines[i].gameObject.SetActive(rigged);
+            if (riggingVisible != rigged)
+            {
+                for (int i = 0; i < lines.Length; i++) lines[i].gameObject.SetActive(rigged);
+                riggingVisible = rigged;
+            }
             if (rigged)
             {
                 var lower = new Vector3(0,.31f,twoUp ? -.96f : -.12f);

@@ -30,6 +30,9 @@ namespace TomTom
             furSeal = SceneArt.Draw(group, swimmer.mesh, fur).transform;
             var mullet = art.data.Find("mullet");
             scales = art.Own(new Material(art.Surface(mullet)));
+            skin.EnableKeyword("SWIMMING");
+            fur.EnableKeyword("SWIMMING");
+            scales.EnableKeyword("SWIMMING");
             fish = SceneArt.Draw(group, mullet.mesh, scales).transform;
             var gull = art.data.Find("gull").mesh;
             pelican = art.data.Find("pelican").mesh;
