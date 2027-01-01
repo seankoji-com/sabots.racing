@@ -882,7 +882,7 @@ const game = {
   frames: () => frames, environment: () => ({ ready: ready && frames > 0 }),
   liveries: () => ({ rivals: displayedRace().rivals.map(b => ({ name:b.entry?.fleet?.name, ready: rendered.boats >= displayedRace().rivals.length + 1 })) }),
   renderInfo: () => ({ ...rendered }), recorded: () => [...recorded], audio: sound.status, captureAudio: sound.capture,
-  unity: () => ({ preset: presets[preset], ...rendered, version: "6000.3.31f1" }),
+  unity: () => ({ preset: presets[preset], ...rendered, version: "6000.7.1f1" }),
 };
 Object.assign(window, {
   tomTomUpdate: update,

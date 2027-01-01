@@ -67,7 +67,7 @@ GitHub and Vercel have no Unity editor, so the website copies the finished playe
 
 Each build adds about 23 MB to the repository for good. Try changes with `--quick` and commit a finished player once.
 
-You need Node 24, Chrome, `cwebp` and a licensed Unity 6000.3.31f1 editor with Web Build Support. Close any editor holding this project first. The script finds the default macOS Hub installation. Set `UNITY_EDITOR` to use another.
+You need Node 24, Chrome, `cwebp` and a licensed Unity 6000.7.1f1 editor with Web Build Support. Close any editor holding this project first. The script finds the default macOS Hub installation. Set `UNITY_EDITOR` to use another.
 
 ```sh
 npm ci
