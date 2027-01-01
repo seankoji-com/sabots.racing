@@ -1,4 +1,4 @@
-import { hasUnsavedProgress, retryProgress, saveWarning } from "../progress";
+import { hasSaveConflict, hasUnsavedProgress, retryProgress, saveWarning } from "../progress";
 import "./style.css";
 import { rivalStyle, fleetBoat, liveryKey, TOM_TOM, type FleetBoat } from "../sim/fleet";
 import type { RaceState } from "../sim/race";
@@ -125,8 +125,8 @@ export function bindClubhouse(): void {
   dialog.id = "clubhouse";
   dialog.setAttribute("aria-labelledby", "club-title");
   dialog.innerHTML = `<header><h2 id="club-title">Clubhouse</h2>
-    <nav class="segmented">${["Season", "Awards", "Sailors"].map(name => `<button data-view="${name}">${name}</button>`).join("")}</nav></header>
-    <p role="alert"></p><section></section><footer class="dialog-actions"><button id="club-done" class="primary">Done</button></footer>`;
+    <nav class="segmented">${["Season", "Awards", "Sailors"].map(name => `<button data-view="${name}">${name}</button>`).join("")}</nav>
+    <p role="alert"></p></header><section></section><footer class="dialog-actions"><button id="club-done" class="primary">Done</button></footer>`;
   document.body.append(dialog);
   const content = dialog.querySelector("section")!;
   const alert = dialog.querySelector('[role="alert"]')!;
@@ -146,7 +146,8 @@ export function bindClubhouse(): void {
     const { slot, flag, view } = button.dataset;
     if (view) show(view);
     else if (slot) {
-      if (!retryProgress()) return warn();
+      if (!retryProgress() && (!hasSaveConflict() ||
+          !window.confirm("The saved results differ from this page. Switch sailors and lose unsaved changes on this page?"))) return warn();
       if (selectSailor(slot)) location.reload();
       else alert.textContent = "Can’t switch sailors. Allow storage on this device first.";
     } else if (flag && unlocked()[Number(flag)]) {

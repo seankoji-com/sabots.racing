@@ -67,6 +67,19 @@ it("retains a record when the device blocks reads as well as writes", () => {
   expect(values.get("speed")).toBe("12");
 });
 
+it("recovers a blocked write when the last known result is still on disk", () => {
+  const { store, values } = device();
+  values.set("race", "old");
+  expect(readProgress("race")).toBe("old");
+  vi.stubGlobal("localStorage", undefined);
+  expect(readProgress("race")).toBe("old");
+  expect(writeProgress("race", "new")).toBe(false);
+  vi.stubGlobal("localStorage", store);
+  store.full = false;
+  expect(retryProgress()).toBe(true);
+  expect(values.get("race")).toBe("new");
+});
+
 it("keeps valid season entries when another boat is damaged", () => {
   const { values } = device();
   const boat = { sail: "7000", boat: "Tom Tom", mine: true, races: 2, wins: 1, points: 30 };

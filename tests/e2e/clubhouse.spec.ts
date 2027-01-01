@@ -48,6 +48,7 @@ test("keeps a sailor's unsaved flag through a failed switch and retries before r
   await panel.getByText("Awards", { exact: true }).click();
   await panel.locator('[data-flag="0"]').click();
   await expect(panel.getByRole("alert")).toContainText("Keep it open");
+  await expect(panel.getByRole("alert")).toBeInViewport({ ratio: 1 });
   await panel.getByText("Sailors", { exact: true }).click();
   await panel.locator('[data-slot="2"]').click();
   await expect(panel).toBeVisible();
