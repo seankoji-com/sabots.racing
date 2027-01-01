@@ -58,7 +58,7 @@ export interface WaterFrame {
   pass?: Pass | null;
   /** Buoys and moored boats, in sim metres and compass degrees: half their length and half their beam at the waterline. */
   floats?: readonly { x: number; z: number; heading: number; length: number; beam: number }[];
-  /** Waves that broke on a hull this frame, filled in by WaterView.update for the spray. */
+  /** Waves and impacts that threw water this frame, filled in by WaterView.update for the spray. */
   slaps?: readonly Slap[];
 }
 
@@ -389,7 +389,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       // The water shows the breeze the boats feel: the patches come from the sim's own numbers.
       uniforms.gustRange.value = frame.gusts ? GUST_RANGE : 0;
       if (frame.gusts) gusts.update(patchState(frame.gusts, frame.raceSeconds ?? 0, patches));
-      frame.slaps = slaps.update(frame.boats, camera.position.x, camera.position.z, time, frame.dt);
+      frame.slaps = slaps.update(frame.boats, camera.position.x, camera.position.z, time, frame.dt, frame.raceSeconds);
       uniforms.slapped.value = slaps.patches.some(patch => patch.z > 0);
       uniforms.impactCount.value = Math.min(IMPACTS, frame.impacts?.length ?? 0);
       for (let i = 0; i < uniforms.impactCount.value; i++) {

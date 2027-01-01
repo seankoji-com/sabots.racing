@@ -8,10 +8,39 @@ interface Voice {
   rate?: AudioParam;
 }
 
+// Keep the wind and water down through both beeps or the whole blast.
+const warningDuration: Partial<Record<Cue["name"], number>> = {
+  "speedboat-horn": 0.56, "cruiser-horn": 1.05, "rivercat-horn": 2.3, "rowers-shout": 0.62,
+};
+
+export class WarningDucker {
+  private until = 0;
+
+  constructor(private gain: AudioParam) {}
+
+  hear(cue: Cue, now: number) {
+    const duration = warningDuration[cue.name];
+    // Distant warnings for other boats should leave the mix alone.
+    if (!duration || cue.strength < 0.65 || now + duration <= this.until) return;
+    this.until = now + duration;
+    this.gain.cancelScheduledValues(now);
+    this.gain.setTargetAtTime(0.56, now, 0.025);
+    this.gain.setTargetAtTime(1, this.until, 0.16);
+  }
+
+  reset(now: number) {
+    this.until = 0;
+    this.gain.cancelScheduledValues(now);
+    this.gain.setTargetAtTime(1, now, 0.036);
+  }
+}
+
 /** Permanent voices share a noise buffer, read from different offsets. */
 export class AudioEngine {
   readonly context = new AudioContext({ latencyHint: "interactive" });
   private readonly master = this.context.createGain();
+  private readonly ambience = this.context.createGain();
+  private readonly warnings = new WarningDucker(this.ambience.gain);
   private readonly stern = this.context.createStereoPanner();
   private readonly spray = this.context.createStereoPanner();
   /** The wind is panned to the side it blows from. */
@@ -41,9 +70,10 @@ export class AudioEngine {
     headroom.gain.value = 0.25;
     this.master.connect(headroom).connect(safety).connect(ctx.destination);
     this.output = safety;
-    this.spray.connect(this.master);
-    this.stern.connect(this.master);
-    this.windSide.connect(this.master);
+    this.ambience.connect(this.master);
+    this.spray.connect(this.ambience);
+    this.stern.connect(this.ambience);
+    this.windSide.connect(this.ambience);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
     // Mix octave bands into white noise to give the low water and hull
     // resonances some body without a separate sample or bass oscillator.
@@ -62,7 +92,7 @@ export class AudioEngine {
       wind: this.voice(850, 0.74, 0.31, 0.12, this.windSide),
       wash: this.voice(2200, 0.86, 0, 0, this.spray),
       ripples: this.ripples(low),
-      lap: this.voice(440, 0.8, 0.43, 0.75),
+      lap: this.voice(440, 0.8, 0.43, 0.75, this.ambience),
       wake: this.voice(270, 1.6, 0, 0, this.stern),
       luff: this.voice(1300, 0.72, 8.5, 0.97),
       rope: this.voice(2000, 1.15, 24, 0.46),
@@ -89,7 +119,7 @@ export class AudioEngine {
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    filter.connect(gain).connect(this.master);
+    filter.connect(gain).connect(this.ambience);
     // Start the wind and hull immediately. Bake the water after the unlock gesture.
     window.setTimeout(() => this.startRipples(filter, low), 0);
     return { level: gain.gain, hz: filter.frequency };
@@ -174,7 +204,7 @@ export class AudioEngine {
     level.gain.value = harmonic.gain.value = 0;
     filter.type = "lowpass";
     filter.Q.value = .5;
-    filter.connect(level).connect(side).connect(this.master);
+    filter.connect(level).connect(side).connect(this.ambience);
     const diesel = this.foley.loop("diesel", filter, offset);
     const prop = ctx.createOscillator();
     const partials = new Float32Array([0, .61, .38, .23, .14, .09, .075, .022, .036, .013]);
@@ -279,12 +309,14 @@ export class AudioEngine {
     });
     const startHorn = mix.cues.find((cue) => cue.name === "start-horn");
     for (const cue of mix.cues) {
+      this.warnings.hear(cue, now);
       const afterStart = cue.name === "recall-horn" && startHorn?.tick === cue.tick;
       this.play(cue, now + (afterStart ? 1.15 : 0));
     }
   }
 
   stopShots() {
+    this.warnings.reset(this.context.currentTime);
     this.caller = undefined;
     for (const source of this.shots) source.stop();
   }
