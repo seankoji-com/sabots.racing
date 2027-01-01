@@ -1,3 +1,4 @@
+import { readProgress, writeProgress } from "../progress";
 import { storageKey } from "../clubhouse/profiles";
 import { challenges } from "./runner";
 
@@ -6,7 +7,7 @@ export class LadderProgress {
   private best = new Map<string, number>();
   constructor() {
     try {
-      const parsed = JSON.parse(localStorage.getItem(storageKey(progressKey)) ?? "{}");
+      const parsed = JSON.parse(readProgress(storageKey(progressKey)) ?? "{}");
       for (const { id } of challenges) {
         const n = parsed?.[id];
         if (Number.isInteger(n) && n >= 1 && n <= 3) this.best.set(id, n);
@@ -20,6 +21,6 @@ export class LadderProgress {
   award(id: string, stars: number) {
     if (stars <= this.stars(id)) return;
     this.best.set(id, stars);
-    try { localStorage.setItem(storageKey(progressKey), JSON.stringify(Object.fromEntries(this.best))); } catch { /* Session best. */ }
+    writeProgress(storageKey(progressKey), JSON.stringify(Object.fromEntries(this.best)));
   }
 }

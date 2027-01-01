@@ -141,6 +141,8 @@ Touch devices and low-core laptops default to low quality, and rendering resolut
 
 ## How it is built
 
+The [game development checklist](docs/game-dev-cheatsheet.md) maps the 124 cheatsheet concepts to the sailing code and explains which ones fall outside the game’s rules.
+
 - `src/sim/`: the sailing model and race rules. Plain TypeScript with no browser code, stepped at a fixed 60 ticks per second, so a recorded race always replays the same way.
 - `src/render/`: Three.js scene: water, boats, sailor, camera, course marks and the river.
 - The Web Audio mixer in `src/audio/` uses the wave heights at both sides of the bow, the visible birds and nearby vessels. `mix.ts` sets the levels and timing. `engine.ts` plays the sounds and keeps synthesised voices available if a sample fails to load.

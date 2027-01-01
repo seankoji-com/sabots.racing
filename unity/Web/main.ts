@@ -1,3 +1,4 @@
+import { readProgress, retryProgress, writeProgress } from "../../src/progress";
 // C# asks the fixed-step simulation for the next frame from Update.
 // Only the camera maths, controls and simulation run here. No second render loop.
 import { Object3D, Scene, Vector3 } from "three";
@@ -191,16 +192,14 @@ const bestKey = () => storageKey(courseSave(race.boat.course, "tom-tom-best-spri
 const seriesKey = () => storageKey("tom-tom-club-series-river" + (selected === TOM_TOM ? "" : ":" + liveryKey(selected)));
 function loadSeries() {
   try {
-    return restoreSeries(JSON.parse(localStorage.getItem(seriesKey()) ?? "null"), CLUB_RIVALS + 1);
+    return restoreSeries(JSON.parse(readProgress(seriesKey()) ?? "null"), CLUB_RIVALS + 1);
   } catch { return createSeries(); }
 }
 let best: number | null = null;
 let clubSeries = loadSeries();
 function loadTime() {
-  try {
-    const saved = Number(localStorage.getItem(bestKey()));
-    return Number.isFinite(saved) && saved > 0 ? saved : null;
-  } catch { return null; }
+  const saved = Number(readProgress(bestKey()));
+  return Number.isFinite(saved) && saved > 0 ? saved : null;
 }
 
 /** Options the current race was created with, so replays and the ghost re-simulate the same race. */
@@ -208,11 +207,9 @@ let raceOptions: RaceOptions = { player: liveryKey(selected) };
 
 function speedKey() { return storageKey("tom-tom-speed-" + race.wind.speed); }
 function saveSpeed() {
-  if (!race.outing) return;
-  try {
-    const previous = Number(localStorage.getItem(speedKey())) || 0;
-    if (race.outing.peak > previous) localStorage.setItem(speedKey(), String(race.outing.peak));
-  } catch { /* The session best is still on the HUD. */ }
+  if (!race.outing || replaying || practice) return;
+  const previous = Number(readProgress(speedKey())) || 0;
+  if (race.outing.peak > previous) writeProgress(speedKey(), String(race.outing.peak));
 }
 window.addEventListener("pagehide", saveSpeed);
 
@@ -241,10 +238,8 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   showBoat(player);
   race = createRace(raceOptions);
   if (race.outing) {
-    try {
-      const speed = Number(localStorage.getItem(speedKey()));
-      if (Number.isFinite(speed) && speed > 0) race.outing.peak = speed;
-    } catch { /* Session only. */ }
+    const speed = Number(readProgress(speedKey()));
+    if (Number.isFinite(speed) && speed > 0) race.outing.peak = speed;
   }
   coach = new CoachMemory();
   moments = new MomentLog(race);
@@ -370,6 +365,7 @@ new ResizeObserver(cueMore).observe(helpPane);
 function pause() {
   if (optionsPanel.open || document.querySelector("#river-dialog[open]")) return;
   saveSpeed();
+  retryProgress();
   if (ladder.run) ladder.run.pause();
   else if (!replaying && !review.state) pending.push(...releaseHelm(race.held, pending, race.tick));
   voice.clear();
@@ -479,11 +475,7 @@ function step() {
     // Scripted replays (the test hook) don't count as Toby's personal best.
     if (!practice && !replaying && (best === null || race.boat.finishTime < best)) {
       best = race.boat.finishTime;
-      try {
-        localStorage.setItem(bestKey(), String(best));
-      } catch {
-        /* storage unavailable */
-      }
+      writeProgress(bestKey(), String(best));
     }
   }
   // stepRace may have just ended the race (TypeScript can't see that mutation, hence the widening).
@@ -492,11 +484,7 @@ function step() {
     season = recordSeason(race);
     if (!race.series) return;
     clubSeries = race.series;
-    try {
-      localStorage.setItem(seriesKey(), JSON.stringify(clubSeries));
-    } catch {
-      /* Series still works for this session. */
-    }
+    writeProgress(seriesKey(), JSON.stringify(clubSeries));
   }
 }
 

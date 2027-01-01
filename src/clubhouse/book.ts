@@ -1,3 +1,4 @@
+import { readProgress, writeProgress } from "../progress";
 import { FLEET, liveryKey, TOM_TOM, type FleetBoat } from "../sim/fleet";
 import { CLUB_RIVALS, type RaceState } from "../sim/race";
 import { restoreSeries, type SeriesState } from "../sim/series";
@@ -12,7 +13,7 @@ export interface Book {
 
 const key = storageKey("tom-tom-clubhouse-v1");
 function read(name: string) {
-  try { return JSON.parse(localStorage.getItem(name) ?? "null"); }
+  try { return JSON.parse(readProgress(name) ?? "null"); }
   catch { return null; }
 }
 
@@ -38,10 +39,7 @@ export function load(): Book {
 }
 
 export function save(book: Book) {
-  try {
-    localStorage.setItem(key, JSON.stringify(book));
-    return true;
-  } catch { return false; }
+  return writeProgress(key, JSON.stringify(book));
 }
 
 export function update(book: Book, state: RaceState) {

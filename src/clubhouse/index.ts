@@ -1,3 +1,4 @@
+import { hasUnsavedProgress, retryProgress, saveWarning } from "../progress";
 import "./style.css";
 import { rivalStyle, fleetBoat, liveryKey, TOM_TOM, type FleetBoat } from "../sim/fleet";
 import type { RaceState } from "../sim/race";
@@ -9,14 +10,13 @@ import { badges, complete, lineup, rivalries, rounds, season } from "./season";
 export { storageKey };
 
 let book: Book;
-let persisted = true;
 
 export function recordFinish(state: RaceState): void {
   if (state.mode !== "finished") return;
   book ??= load();
   const before = book.badges.length + trophies(book).length;
   update(book, state);
-  persisted = save(book);
+  save(book);
   if (before < book.badges.length + trophies(book).length && typeof document !== "undefined") {
     document.querySelector("#clubhouse-open")?.setAttribute("data-award", "true");
   }
@@ -130,7 +130,7 @@ export function bindClubhouse(): void {
   document.body.append(dialog);
   const content = dialog.querySelector("section")!;
   const alert = dialog.querySelector('[role="alert"]')!;
-  const warn = () => alert.textContent = persisted ? "" : "Can’t save on this device. Keep this page open to keep your progress.";
+  const warn = () => alert.textContent = !hasUnsavedProgress() ? "" : saveWarning;
   const show = (view: string) => {
     dialog.querySelectorAll<HTMLButtonElement>("[data-view]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
     content.innerHTML = view === "Season" ? scorebook(selectedBoat()) : view === "Awards" ? locker() :
@@ -146,12 +146,12 @@ export function bindClubhouse(): void {
     const { slot, flag, view } = button.dataset;
     if (view) show(view);
     else if (slot) {
-      if (!persisted && !(persisted = save(book))) return warn();
+      if (!retryProgress()) return warn();
       if (selectSailor(slot)) location.reload();
       else alert.textContent = "Can’t switch sailors. Allow storage on this device first.";
     } else if (flag && unlocked()[Number(flag)]) {
       book.flag = Number(flag);
-      persisted = save(book);
+      save(book);
       decorate();
       content.innerHTML = locker();
       content.querySelector<HTMLButtonElement>(`[data-flag="${flag}"]`)?.focus();

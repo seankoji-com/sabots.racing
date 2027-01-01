@@ -1,3 +1,4 @@
+import { hasUnsavedProgress, saveWarning } from "../progress";
 import type { FleetBoat } from "../sim/fleet";
 import { controlNames } from "../input";
 import { ChallengeRun, challenges, lessons } from "./runner";
@@ -102,6 +103,7 @@ export function bindLadder(hooks: {
     document.body.classList.remove("river-run", "lesson", "river-pop", "coached", "wind-lab", "balance");
     hooks.leave();
   }
+  let lastLesson = 0, lastSkill = 0;
   /** The coach lessons: tacking, the wind lab, gybing and three balance lessons. No stars, no clock. */
   function showLessons() {
     menu = true;
@@ -123,6 +125,7 @@ export function bindLadder(hooks: {
     const bottom = footer(panel);
     button(bottom, run ? "Back to race" : hooks.docked() ? "Main menu" : "Back to sailing", run ? exit : close, true);
     button(bottom, "River ladder", showMenu, true);
+    cards.querySelectorAll("button")[lastLesson]?.focus();
   }
   function brief(c: Challenge) {
     menu = true;
@@ -130,6 +133,7 @@ export function bindLadder(hooks: {
     panel.append(el("h2", c.title), el("p", controlNames(c.brief)), el("p", c.medals));
     const row = footer(panel);
     if (c.coached) {
+      lastLesson = lessons.indexOf(c);
       let side = lessonOptions.side;
       const tack = c.coached.mirror ? el("p", "", "lesson-tack") : null;
       const showTack = () => { if (tack) tack.textContent = "Starting on " + (side > 0 ? "port" : "starboard") + " tack."; };
@@ -141,6 +145,7 @@ export function bindLadder(hooks: {
       button(row, "Back", showLessons, true);
       return;
     }
+    lastSkill = challenges.indexOf(c);
     button(row, "Set sail", () => launch(c)).focus();
     button(row, "Back", showMenu, true);
   }
@@ -172,6 +177,7 @@ export function bindLadder(hooks: {
     button(bottom, run ? "Back to race" : hooks.docked() ? "Main menu" : "Back to sailing", run ? exit : close, true);
     if (progress.club) button(bottom, "Club series", () => hooks.race(true));
     if (run && run.stars === null) button(bottom, "Continue challenge", close);
+    cards.querySelectorAll("button")[lastSkill]?.focus();
   }
   function result() {
     if (!run) return;
@@ -208,6 +214,7 @@ export function bindLadder(hooks: {
     panel.append(title, el("div", medals(n), "river-medals"),
       el("p", n ? (progress.club ? "River ladder complete!" : "You can sail " + challenges[challenges.indexOf(c) + 1].title + " next.") : controlNames(run.line)),
       el("p", c.medals));
+    if (hasUnsavedProgress()) panel.append(el("p", saveWarning));
     const row = footer(panel);
     const next = challenges[challenges.indexOf(c) + 1];
     if (n && next) button(row, "Next skill", () => brief(next)).focus();
