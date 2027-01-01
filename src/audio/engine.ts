@@ -1,3 +1,4 @@
+import { DeckStereo } from "./party";
 import { calls, Foley, knocks, splash, splinter, waves } from "./foley";
 import type { EngineNote } from "./harbour";
 import type { Cue, Mix } from "./mix";
@@ -40,6 +41,7 @@ export class AudioEngine {
   readonly context = new AudioContext({ latencyHint: "interactive" });
   private readonly master = this.context.createGain();
   private readonly ambience = this.context.createGain();
+  readonly stereo = new DeckStereo(this.context, this.ambience);
   private readonly warnings = new WarningDucker(this.ambience.gain);
   private readonly stern = this.context.createStereoPanner();
   private readonly spray = this.context.createStereoPanner();
@@ -316,6 +318,7 @@ export class AudioEngine {
   }
 
   stopShots() {
+    this.stereo.update(undefined, 0);
     this.warnings.reset(this.context.currentTime);
     this.caller = undefined;
     for (const source of this.shots) source.stop();

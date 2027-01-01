@@ -27,6 +27,8 @@ namespace TomTom
         bool ready;
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX || UNITY_IOS
         public TextAsset macRules;
+        public AudioClip deckMusic;
+        AudioSource stereo;
 #endif
 #if RIVER_LAB
         RiverCheck check;
@@ -47,6 +49,16 @@ namespace TomTom
             QualitySettings.shadows = ShadowQuality.Disable;
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
             lens = GetComponent<Camera>();
+#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX || UNITY_IOS
+            if (deckMusic)
+            {
+                gameObject.AddComponent<AudioListener>();
+                stereo = gameObject.AddComponent<AudioSource>();
+                stereo.loop = true;
+                stereo.clip = deckMusic;
+                stereo.volume = 0;
+            }
+#endif
             lens.clearFlags = CameraClearFlags.SolidColor;
             lens.backgroundColor = new Color(.74f,.83f,.92f);
             lens.allowHDR = false;
@@ -97,6 +109,9 @@ namespace TomTom
 #endif
             if (!ready)
             {
+#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX || UNITY_IOS
+                if (stereo && stereo.isPlaying) stereo.Pause();
+#endif
                 // A paused camera still has to follow device rotation.
                 lens.aspect = (float)Screen.width / Mathf.Max(1,Screen.height);
                 return;
@@ -119,7 +134,21 @@ namespace TomTom
             for (int i = frame.Boats; i < previousCount; i++) boats[i].Hide();
             previousCount = frame.Boats;
             cove.Update(frame, lens, frames);
-            wakes.Update(frame, boats);
+#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX || UNITY_IOS
+            if (stereo)
+            {
+                float distance = Mathf.Sqrt(cove.PartyRange);
+                float target = frame.Preview ? 0 : .78f * Mathf.Clamp01((90-distance)/35) / (1 + distance*distance/625);
+                stereo.volume = Mathf.MoveTowards(stereo.volume, target, Time.unscaledDeltaTime*3);
+                if (stereo.volume > 0)
+                {
+                    stereo.panStereo = .85f * Vector3.Dot(lens.transform.right, (cove.NearestParty-frame.Eye).normalized);
+                    if (!stereo.isPlaying) stereo.Play();
+                }
+                else if (stereo.isPlaying) stereo.Stop();
+            }
+#endif
+            wakes.Update(frame, boats, lens);
             spray.Update(frame, boats);
             splashes.Update(frame);
             wildlife.Update(frame);

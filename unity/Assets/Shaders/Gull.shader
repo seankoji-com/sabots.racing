@@ -29,6 +29,11 @@ Shader "TomTom/Gull"
                 if (rib > 0)
                 {
                     float4 at = _Ribs[rib-1];
+                    // Fold the primaries aft along the tail during a plunge.
+                    if (at.w > 4) {
+                        v.p.z -= (at.w-4)*abs(v.rib.x)*.011;
+                        at.w = 0;
+                    }
                     float side = sign(v.rib.x);
                     float2 slope,twist;
                     sincos(side*at.z,slope.x,slope.y);

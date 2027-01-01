@@ -4,7 +4,7 @@ import { locality, sailed } from "./harbour/navigation";
 import { controlNames } from "./input";
 import { gybing, tacking, trimBand, wayOut } from "./coach/manoeuvre";
 import { dirtyAirLine } from "./coach/rules";
-import { courseHeading, courseMark, coursePosition, fromLine, markReminder, missedMark, roundings, startLine, type Boat } from "./sim/boat";
+import { courseHeading, courseMark, coursePosition, fromLine, markReminder, missedMark, roundings, raceStart, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference, distance } from "./sim/math";
 import { courseCue } from "./sim/navigator";
 import { raceGuide } from "./sim/pilot";
@@ -115,13 +115,13 @@ function startTip({ boat, countdown, assistance, physics }: RaceState) {
   // some time in hand, as she slows on the way, and a straighter course gains it: but a little of it, not a held key.
   const arrival = along > .2 ? gap / along : Infinity;
   const crossing = along > .2 ? coursePosition(boat).across + across * arrival : Infinity;
-  const between = Math.abs(crossing) < startLine.halfWidth - 1 && Math.abs(turn) < 35;
+  const between = Math.abs(crossing) < raceStart(boat.course).halfWidth - 1 && Math.abs(turn) < 35;
   const lined = between && arrival < (countdown < 6 ? countdown + 1.5 : countdown - 1);
   if (turn > 11 && soon > 7 && !lined) return between && turn < 18 ? "Steer right a little to reach the line sooner." : "Hold → to turn towards the yellow line.";
   if (turn < -10 && soon < -10 && !lined) return between && turn > -18 ? "Steer left a little to reach the line sooner." : "Hold ← to turn towards the yellow line.";
   if (Math.abs(boat.steer) > .08) return assistance ? "Let go to straighten. Aim between the yellow buoys." : "Tap Space to centre the rudder. Aim between the yellow buoys.";
   if (along > .2) {
-    if (Math.abs(crossing) > startLine.halfWidth) return crossing > 0
+    if (Math.abs(crossing) > raceStart(boat.course).halfWidth) return crossing > 0
       ? "Steer left to get between the buoys." : "Steer right to get between the buoys.";
     if (arrival < countdown - .6) return assistance === "fun" || gybing({ boat, assistance, physics }) ? "Too soon! Turn along the line." : "Too soon! Ease the sail to slow down.";
     if (arrival <= countdown + 1) return "Good timing! Hold your course for the horn.";
@@ -241,7 +241,7 @@ export function raceAdvice(state: RaceState, coachLine = "") {
     const mark = courseMark(boat);
     const first = boat.course.marks[0];
     const { along, across } = coursePosition(boat);
-    if (mark !== first && Math.abs(along - startLine.along) < 6 && Math.abs(across) < startLine.halfWidth + 4)
+    if (mark !== first && Math.abs(along - startLine.along) < 6 && Math.abs(across) < raceStart(boat.course).halfWidth + 4)
       return `Keep going! Round the ${mark.name} before finishing.`;
     if (mark === first && along < startLine.along && boat.leg === 0)
       return `Round the ${first.name} first. Keep the orange buoy on your right.`;
@@ -457,7 +457,7 @@ export function syncHud(
   windSector ??= bindWindSector(byId("windclock"));
   windSector(boat, true);
   /** The course label, written once at the end. */
-  let course = "";
+  let course: string;
   const advice = challenge ? "" : raceAdvice(state, coachLine);
   const traffic = typeof advice === "string" ? null : advice;
   // The buoys are all by the club. Away from them only a ferry needs the space.

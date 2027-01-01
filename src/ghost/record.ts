@@ -19,7 +19,9 @@ type Store = Pick<Storage, "getItem" | "setItem">;
 
 export function ghostPlayback(best: BestRace, course?: Course, follower?: Follower) {
   return new Playback(best.events, {
-    assistance: best.assistance, player: best.player, course, trafficRoll: best.trafficRoll, riverCat: best.riverCat,
+    assistance: best.assistance, player: best.player,
+    course: course?.fullFleet && !best.physics ? { ...course, legacyStart: true } : course,
+    trafficRoll: best.trafficRoll, riverCat: best.riverCat,
     buoyContacts: best.buoyContacts ?? false, wrecks: best.wrecks, physics: best.physics, freshApproach: best.freshApproach,
   }, follower);
 }
@@ -38,7 +40,7 @@ export function loadBest(storage?: Store, key = KEY): BestRace | null {
     return { assistance: ["fun", "club", "expert"].includes(r.assistance) ? r.assistance : undefined,
       finishTime: r.finishTime, events: r.events, player: typeof r.player === "string" ? r.player : undefined,
       buoyContacts: r.buoyContacts === true || undefined,
-      wrecks: r.wrecks === true || undefined, physics: [2, 3, 4, 5, 6, 7].includes(r.physics) ? r.physics : undefined,
+      wrecks: r.wrecks === true || undefined, physics: [2, 3, 4, 5, 6, 7, 8].includes(r.physics) ? r.physics : undefined,
       freshApproach: r.freshApproach === true || undefined,
       trafficRoll: normaliseTrafficRoll(r.trafficRoll),
       riverCat: typeof r.riverCat === "boolean" ? r.riverCat : undefined };

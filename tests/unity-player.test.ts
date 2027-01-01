@@ -59,9 +59,34 @@ describe("the kept Unity player", () => {
     expect(f[known.Bow + 3]).toBeCloseTo(.05);
     sample(1.15, true);
     expect(f[known.Bow + 2]).toBe(0);
+    state.pass = {kind:"Speedboat",heading:0,speed:8,leg:2,age:0,x:10,z:0,stern:3.5,clean:false,seen:false};
+    sample(2, false);
+    expect(f[24]).toBe(5);
+    state.pass.kind = "Cruiser";
+    sample(2.05, false);
+    expect(f[24]).toBe(6);
+    state.pass.kind = "RiverCat";
+    sample(2.1, false);
+    expect(f[24]).toBe(3);
+    state.pass = null;
+    sample(2.15, false);
+    expect(f[24]).toBe(0);
+    sample(19, true);
+    sample(22.9, false);
+    expect(f[known.Flock]).toBe(3);
+    sample(23, false);
+    expect(f[known.Flock]).toBe(4);
+    sample(38, true);
+    sample(41.9, false);
+    expect(f[known.Flock]).toBe(1);
+    const diver=known.Flock+1+5*known.Bird;
+    expect(f[diver+11]).toBeGreaterThan(4);
+    sample(42.2, false);
+    expect(f[diver+7]).toBe(0);
     expect(known.Version).toBe(VERSION);
-    expect(reader).toContain("new float[Quads + Lanes * Quad]");
-    expect(known.Quads + known.Lanes * known.Quad).toBe(PACKET_LENGTH);
+    expect(reader).toContain("new float[Visitor + 7]");
+    expect(known.Visitor).toBe(known.Quads + known.Lanes * known.Quad);
+    expect(known.Visitor + 7).toBe(PACKET_LENGTH);
   });
 
   it("is told that a best race sailed alone was, though the sailor now has a crew", () => {

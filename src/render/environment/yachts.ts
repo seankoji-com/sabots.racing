@@ -1,6 +1,8 @@
 // Moored yachts and cruisers in the mapped mooring fields. Each lies head to wind on its
 // mooring and swings slowly from side to side, as boats do in a steady breeze.
 import { CatmullRomCurve3, Color, Frustum, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Sphere, Vector3, type Camera } from "three";
+import { partyFleet } from "./party";
+import { partyBerth } from "../../sim/party";
 import { swing } from "../../sim/mooring";
 import type { Quality } from "../frame";
 import { MeshBuilder, sceneryMaterial, tintPatch } from "./build";
@@ -451,6 +453,7 @@ export interface Yachts {
   group: Group;
   /** Those near enough to see where they meet the water, as last updated. */
   near: MooredHull[];
+  parties: {x:number;z:number}[];
   /** Swings every boat to the breeze and culls/switches LOD against `camera` when provided. */
   update(time: number, from: number, camera?: Camera, height?: (x: number, z: number, time: number) => number): void;
 }
@@ -568,6 +571,8 @@ export function mooredFleet(all: readonly Mooring[], quality: Quality, study: bo
     fleets.push({ near, far, boats, colours });
   }
 
+  const parties = partyFleet(all.length, true);
+  group.add(parties.mesh);
   const matrix = new Matrix4();
   const projScreen = new Matrix4();
   const frustum = new Frustum();
@@ -585,7 +590,7 @@ export function mooredFleet(all: readonly Mooring[], quality: Quality, study: bo
   const close: MooredHull[] = [];
   return {
     group,
-    near: close,
+    near: close, parties: parties.sources,
     update(time, from, camera, height) {
       // A small movement becomes several pixels at a masthead. Match the display
       // cadence and keep frustum decisions on the same frame as the camera.
@@ -601,6 +606,7 @@ export function mooredFleet(all: readonly Mooring[], quality: Quality, study: bo
         lastCamQuat.copy(camera.quaternion);
       }
       close.length = 0;
+      parties.begin();
       for (const { near, far, boats, colours } of fleets) {
         let nearCount = 0;
         let farCount = 0;
@@ -609,6 +615,9 @@ export function mooredFleet(all: readonly Mooring[], quality: Quality, study: bo
           if (camera && (boat.x - camera.position.x) ** 2 + (boat.z + camera.position.z) ** 2 > reach2) continue;
           const { x: wx, z, heading, east, north } = swing(boat, time, from);
           const wz = -z;
+          const party = partyBerth(k,boats.length) && (!camera ||
+            (wx-camera.position.x)**2+(wz-camera.position.z)**2 < 110**2);
+          if (party) parties.hear(wx,z);
           let wy = 0.02 * Math.sin(time * 0.9 + boat.phase);
           if (camera) {
             // Generous radius keeps masts, buoys, and water reflections from popping at screen edges.
@@ -632,6 +641,7 @@ export function mooredFleet(all: readonly Mooring[], quality: Quality, study: bo
             + .004 * Math.sin(2.13 * time - boat.phase * 2.4)));
           position.set(wx, wy, wz);
           matrix.compose(position, turn, scale.setScalar(boat.length));
+          if (party) parties.draw(matrix,boat.motor ? .148 : .123,boat.motor ? .326 : .398,1/boat.length,time+boat.phase);
           const useFar = far !== null && camera !== undefined &&
             position.distanceToSquared(camera.position) > NEAR_YACHT_DISTANCE_SQ;
           if (useFar) {
@@ -659,6 +669,7 @@ export function mooredFleet(all: readonly Mooring[], quality: Quality, study: bo
           }
         }
       }
+      parties.end();
     },
   };
 }

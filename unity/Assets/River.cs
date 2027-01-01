@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+using UnityEngine.Rendering;
 using UnityEngine;
 
 namespace TomTom
@@ -261,11 +261,21 @@ namespace TomTom
         const int Steps = 38;
         readonly Vector3[,] trail = new Vector3[FleetFrame.MaxBoats, Steps];
         readonly int[] count = new int[FleetFrame.MaxBoats];
+        readonly Vector3[] course = new Vector3[Steps], across = new Vector3[Steps];
+        readonly float[] ripple = new float[Steps];
+        readonly Plane[] frustum = new Plane[6];
         readonly Mesh mesh;
-        readonly List<Vector3> vertices = new List<Vector3>(12000);
-        readonly List<Vector2> uv = new List<Vector2>(12000);
-        readonly List<Color32> colours = new List<Color32>(12000);
-        readonly List<int> triangles = new List<int>(32000);
+        // Nine shadow pairs, two bow strips and three history strips per boat.
+        const int Capacity = FleetFrame.MaxBoats * (9 + 2*13 + 3*Steps);
+        struct Vertex
+        {
+            public Vector3 position;
+            public Color32 colour;
+            public Vector2 uv;
+        }
+        readonly Vertex[] vertices = new Vertex[2*Capacity];
+        readonly ushort[] triangles = new ushort[6*Capacity];
+        int used, indices;
         float nextSample;
         static readonly Color White = new Color(.91f,.98f,1);
         static readonly Color Shadow = new Color(.014f,.075f,.072f);
@@ -274,31 +284,57 @@ namespace TomTom
         {
             mesh = art.Own(new Mesh { name = "Wake ribbons" });
             mesh.MarkDynamic();
+            mesh.SetVertexBufferParams(vertices.Length,
+                new VertexAttributeDescriptor(VertexAttribute.Position),
+                new VertexAttributeDescriptor(VertexAttribute.Color,VertexAttributeFormat.UNorm8,4),
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord0,VertexAttributeFormat.Float32,2));
+            mesh.SetIndexBufferParams(triangles.Length,IndexFormat.UInt16);
+            mesh.subMeshCount = 1;
             SceneArt.Draw(art.root,mesh,art.foam,SceneArt.Overlay);
         }
 
         void Pair(Vector3 left, Vector3 right, float u, Color c)
         {
-            int a = vertices.Count;
-            vertices.Add(left); vertices.Add(right);
-            uv.Add(new Vector2(0,u)); uv.Add(new Vector2(1,u));
-            colours.Add(c); colours.Add(c);
+            int a = used;
+            Color32 dye = c;
+            vertices[used++] = new Vertex { position = left, colour = dye, uv = new Vector2(0,u) };
+            vertices[used++] = new Vertex { position = right, colour = dye, uv = new Vector2(1,u) };
             if (u <= 0) return;
-            triangles.Add(a-2); triangles.Add(a-1); triangles.Add(a);
-            triangles.Add(a); triangles.Add(a-1); triangles.Add(a+1);
+            triangles[indices++] = (ushort)(a-2);
+            triangles[indices++] = (ushort)(a-1);
+            triangles[indices++] = (ushort)a;
+            triangles[indices++] = (ushort)a;
+            triangles[indices++] = (ushort)(a-1);
+            triangles[indices++] = (ushort)(a+1);
         }
 
-        public void Update(FleetFrame frame, Sabot[] boats)
+        public void Update(FleetFrame frame, Sabot[] boats, Camera lens)
         {
+            GeometryUtility.CalculateFrustumPlanes(lens,frustum);
+            for(int j=0;j<Steps;j++) ripple[j] = .034f*Mathf.Sin(63*(j/(float)(Steps-1))+frame.Clock*4);
             bool note = frame.Clock >= nextSample || frame.Reset;
             if (note) nextSample = frame.Clock + .081f;
-            vertices.Clear(); triangles.Clear(); uv.Clear(); colours.Clear();
+            used = indices = 0;
             for (int i = 0; i < frame.Boats; i++)
             {
                 var boat = boats[i];
                 if (boat.Ghost) continue;
                 var hull = boat.Hull;
                 var pos = hull.position; pos.y = 0;
+                if (frame.Reset || (trail[i,0]-pos).sqrMagnitude > 6) count[i] = 0;
+                if (note)
+                {
+                    int n = count[i] = Mathf.Min(Steps,count[i]+1);
+                    for (int j = n-1; j >= 1; j--) trail[i,j] = trail[i,j-1];
+                }
+                trail[i,0] = pos;
+                // Wake ribbons only enter the main lens. Preserve the history
+                // across camera turns, even when every point is out of view.
+                var area = new Bounds(pos, Vector3.zero);
+                for (int j=1;j<count[i];j++) area.Encapsulate(trail[i,j]);
+                // 2.69 m spread, .77 m width, .72 m aft and wave displacement.
+                area.Expand(new Vector3(10,4,10));
+                if (!GeometryUtility.TestPlanesAABB(frustum,area)) continue;
                 var bow = hull.forward; bow.y = 0; bow.Normalize();
                 var side = Vector3.Cross(Vector3.up,bow);
                 float speed = Mathf.Clamp01(boat.Pace/2.65f);
@@ -309,14 +345,15 @@ namespace TomTom
                     var sh = Shadow; sh.a = .57f*Mathf.Sin(Mathf.PI*u);
                     Pair(centre-side*1.06f, centre+side*1.06f, u, sh);
                 }
-                if (frame.Reset || (trail[i,0]-pos).sqrMagnitude > 6) count[i] = 0;
-                if (note)
-                {
-                    int n = count[i] = Mathf.Min(Steps,count[i]+1);
-                    for (int j = n-1; j >= 1; j--) trail[i,j] = trail[i,j-1];
-                }
-                trail[i,0] = pos;
                 if (speed < .02f) continue;
+                // The port, starboard and rudder strips share a tangent.
+                for (int j=0;j<count[i];j++)
+                {
+                    var forward = j == 0 ? bow : (trail[i,j-1]-trail[i,j]).normalized;
+                    if (forward.sqrMagnitude < .5f) forward = bow;
+                    course[j] = forward;
+                    across[j] = Vector3.Cross(Vector3.up,forward);
+                }
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
                     var normal = side*sign;
@@ -332,9 +369,8 @@ namespace TomTom
                     {
                         float u = j/(float)(Steps-1);
                         Vector3 old = trail[i,j];
-                        Vector3 heading = j == 0 ? bow : (trail[i,j-1]-old).normalized;
-                        if (heading.sqrMagnitude < .5f) heading = bow;
-                        var axis = Vector3.Cross(Vector3.up,heading)*sign;
+                        Vector3 heading = course[j];
+                        var axis = across[j]*sign;
                         var centre = old - .72f*heading + axis*(.52f + 2.17f*u*speed);
                         float width = .16f+u*.61f;
                         var froth = White; froth.a = .85f*speed*(1-u)*(1-.24f*u);
@@ -345,18 +381,18 @@ namespace TomTom
                 for (int j = 0; j < count[i]; j++)
                 {
                     float u = j/(float)(Steps-1);
-                    var heading = j == 0 ? bow : (trail[i,j-1]-trail[i,j]).normalized;
-                    if (heading.sqrMagnitude < .5f) heading = bow;
-                    var axis = Vector3.Cross(Vector3.up,heading);
-                    var centre = trail[i,j] - 1.16f*heading + axis*(.034f*Mathf.Sin(63*u+frame.Clock*4));
+                    var axis = across[j];
+                    var centre = trail[i,j] - 1.16f*course[j] + axis*ripple[j];
                     float width = .11f+u*.47f;
                     var foam = White; foam.a = .55f*speed*(1-u)*(1-u);
                     Pair(centre-axis*width,centre+axis*width,u,foam);
                 }
             }
-            mesh.Clear(false);
-            mesh.SetVertices(vertices); mesh.SetColors(colours); mesh.SetUVs(0,uv);
-            mesh.SetTriangles(triangles,0);
+            // Keep storage resident across frames. Only upload the active prefix.
+            mesh.SetVertexBufferData(vertices,0,0,used);
+            mesh.SetIndexBufferData(triangles,0,0,indices);
+            mesh.SetSubMesh(0,new SubMeshDescriptor(0,indices));
+            mesh.bounds = mesh.GetSubMesh(0).bounds;
         }
     }
 }

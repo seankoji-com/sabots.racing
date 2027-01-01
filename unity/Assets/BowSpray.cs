@@ -115,6 +115,20 @@ namespace TomTom
                 drop.way.y -= 9.81f * dt;
                 drop.at += drop.way * dt;
             }
+            // A distant humpback exhales once. Use the same bounded spray
+            // pool so the plume needs no particle system or extra pass.
+            int visitor = FleetFrame.Visitor;
+            float breath = f[visitor+6]-1.65f;
+            if (f[visitor] == 3 && breath >= 0 && breath < .55f)
+            {
+                float yaw = f[visitor+4]*Mathf.Deg2Rad;
+                var blowhole = frame.Position(visitor+1) + new Vector3(2.3f*Mathf.Sin(yaw),1.19f,2.3f*Mathf.Cos(yaw));
+                int mist = Mathf.FloorToInt(dt*72+Random.value);
+                for (int i=0; i<mist && count<Drops; i++)
+                    drops[count++] = new Drop { at = blowhole, life = .53f + .24f*Random.value,
+                        way = new Vector3(Random.Range(-1.2f,1.2f),Random.Range(5f,9f),Random.Range(-1.2f,1.2f)),
+                        size = .17f+.21f*Random.value };
+            }
             int hits = (int)f[FleetFrame.Hits];
             for (int h = 0; h < hits && dt > 0; h++)
             {

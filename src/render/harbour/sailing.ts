@@ -4,6 +4,8 @@ import {
   Color, Euler, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3,
 } from "three";
 import { clamp, radians, type Point } from "../../sim/math";
+import { partyBerth } from "../../sim/party";
+import { partyFleet } from "../environment/party";
 import { sceneryMaterial } from "../environment/build";
 import { INK, RED, RIVET, WHITE, site } from "./site";
 
@@ -286,6 +288,8 @@ export function clubSailing() {
   const sheet = new InstancedBufferAttribute(new Float32Array(capacity), 1);
   geometry.setAttribute("sheet", sheet);
   const boats = new InstancedMesh(geometry, material, capacity);
+  const parties = partyFleet(capacity);
+  boats.add(parties.mesh);
   boats.name = "Club sailing";
   boats.frustumCulled = false;
   const q = new Quaternion(), angles = new Euler(0, 0, 0, "YXZ");
@@ -293,9 +297,12 @@ export function clubSailing() {
   function update(player: Point, time: number, prevailing: number, knots: number,
       height: (x: number, z: number, t: number) => number, wash?: SailWash) {
     const wind = radians(prevailing);
-    let n = 0;
+    parties.begin();
+    let n = 0, offset = 0;
     for (let j = 0; j < courses.length; j++) {
       const course = courses[j];
+      const first = offset;
+      offset += course.count;
       const dx = player.x - course.x, dz = player.z - course.z;
       if (dx * dx + dz * dz > (1530 + course.radius) ** 2) continue;
       const pace = (1.34 + .136 * knots) * Math.sqrt(course.scale);
@@ -319,10 +326,15 @@ export function clubSailing() {
         p.set(x, y, -z);
         q.setFromEuler(angles.set(pitch, -course.heading, -heel));
         boats.setMatrixAt(n, m.compose(p, q, size.setScalar(course.scale)));
+        if (d2 < 110**2 && partyBerth(first+i, capacity)) {
+          parties.hear(x,z);
+          parties.draw(m,.77,2.56,.93,time+i*.19);
+        }
         boats.setColorAt(n, paint[(i + j * 3) % paint.length]);
         sheet.setX(n++, course.sheet);
       }
     }
+    parties.end();
     boats.visible = n > 0;
     boats.count = n;
     if (!n) return;
@@ -330,5 +342,5 @@ export function clubSailing() {
     boats.instanceColor!.needsUpdate = true;
     sheet.needsUpdate = true;
   }
-  return { boats, update, reset: () => courses.forEach(c => c.reset()) };
+  return { boats, parties: parties.sources, update, reset: () => courses.forEach(c => c.reset()) };
 }

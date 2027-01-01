@@ -7,7 +7,7 @@ namespace TomTom
     // World positions are in metres, x east and z north. All angles here are degrees.
     internal sealed class FleetFrame
     {
-        public const int Version = 11;
+        public const int Version = 13;
         public const int MaxBoats = 22, MaxMarks = 16;
         public const int FirstBoat = 64, Stride = 26;
         public const int FirstMark = FirstBoat + MaxBoats * Stride;
@@ -19,7 +19,8 @@ namespace TomTom
         public const int Jellies = Flock + 1 + Birds * Bird, MaxJellies = 16;
         public const int Quads = Jellies + 1 + MaxJellies * 12, Lanes = 2, Crew = 4, Joints = 14;
         public const int Quad = 8 + Crew * Joints * 12;
-        public readonly float[] data = new float[Quads + Lanes * Quad];
+        public readonly float[] data = new float[Visitor + 7];
+        public const int Visitor = Quads + Lanes * Quad;
         public float Clock => data[1];
         public int Preset => (int)data[3];
         public Vector3 Eye => Position(4);
@@ -29,7 +30,8 @@ namespace TomTom
         public float Speed => data[13];
         public int Boats => (int)data[14];
         public int Marks => (int)data[15];
-        public int Traffic => (int)data[24];
+        public int Traffic => (int)data[24] & 3;
+        public bool Party => ((int)data[24] & 4) != 0;
         public bool Reset => data[29] > 0;
         public bool Preview => data[31] > 0;
         public Vector3 Sun => Position(Sunlight);

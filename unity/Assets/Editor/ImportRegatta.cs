@@ -259,10 +259,11 @@ namespace TomTom
                 triangles[i + 2] = source.ReadInt32();
                 triangles[i + 1] = source.ReadInt32();
             }
-            // The source scenery builder emits triangle lists. Share only exact
+            // Scenery and rigid boat parts arrive as triangle lists. Share only exact
             // duplicates, preserving every UV seam, hard edge and paint boundary.
             // Morph targets and moving crew depend on the original vertex IDs.
-            if (item.kind == "bank" || item.kind == "ground" || item.kind == "prop" || item.kind == "canopy" || item.kind == "rower")
+            if (item.kind == "bank" || item.kind == "ground" || item.kind == "prop" || item.kind == "canopy" ||
+                item.kind == "rower" || item.kind == "paint" || item.kind == "solid")
             {
                 var known = new Dictionary<(Vector3,Vector3,Vector2,Color32),int>();
                 var remap = new int[count];

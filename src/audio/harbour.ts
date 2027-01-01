@@ -1,3 +1,4 @@
+import type { PartyScene } from "./party";
 import { Vector3, type Camera } from "three";
 import type { Boat } from "../sim/boat";
 import { clamp, radians, type Point } from "../sim/math";
@@ -7,7 +8,7 @@ import { toWorld } from "../render/frame";
 import type { BowContact, SampledSea } from "../render/water/encounter";
 import type { RivalPosition } from "./mix";
 
-export interface SoundFrame extends SampledSea {
+export interface SoundFrame extends SampledSea, PartyScene {
   birds: readonly (Point & { y: number })[];
   /** Reduced motion shows a settled wreck without a passing rescue launch. */
   still?: boolean;

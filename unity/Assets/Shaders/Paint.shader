@@ -29,6 +29,8 @@ Shader "TomTom/Paint"
             #pragma fragment frag
             #pragma target 3.0
             #pragma multi_compile_instancing
+            // Static scenery and racing boats need no animation instructions.
+            #pragma multi_compile_local_vertex __ DECK_GUEST SWIMMING
             #include "Lighting.cginc"
             sampler2D _MainTex, _GroundShade;
             float4 _Swim;
@@ -44,6 +46,18 @@ Shader "TomTom/Paint"
             {
                 Varying o;
                 UNITY_SETUP_INSTANCE_ID(v);
+                #if defined(DECK_GUEST)
+                {
+                    // The two outer guests move in counterpoint. Keep soles
+                    // and the stereo planted and let the arms follow through.
+                    float phase = _Clock * 6.283185 + floor(v.uv.x)*1.32;
+                    v.uv.x = frac(v.uv.x);
+                    float bend = saturate((v.p.y-.36)*1.12);
+                    v.p.x += bend * (.044 + .052*saturate((v.p.y-1.32)*2))*sin(phase);
+                    v.p.y -= bend * (.023 + .021*cos(2*phase));
+                    v.p.z += bend * .039*cos(phase);
+                }
+                #elif defined(SWIMMING)
                 if (_Swim.x != 0 || _Swim.y != 0)
                 {
                     // Two quadrature phases make a bend that travels down the fish, as ../../../src/render/fish.ts.
@@ -52,6 +66,11 @@ Shader "TomTom/Paint"
                     v.p.x += 1.48*.049*s*s*dot(_Swim.xy,wave);
                     v.n.z -= .049*s/.58*v.n.x*dot(_Swim.xy,2*wave+5*s*float2(wave.y,-wave.x));
                 }
+                // Flukes move vertically, the fur seal sculls with its hind flippers.
+                float tail = saturate(-v.p.z);
+                v.p.xy += tail*tail*_Swim.wz;
+                v.n.z += 2*tail*dot(v.n.xy,_Swim.wz);
+                #endif
                 o.pos = UnityObjectToClipPos(v.p);
                 o.p = mul(unity_ObjectToWorld,v.p).xyz;
                 o.n = UnityObjectToWorldNormal(v.n);
@@ -101,7 +120,16 @@ Shader "TomTom/Paint"
                     rgb += float3(1,.66,.32)*pane*(.48*pow(incidence,120)
                         + .38*_Hour.z*reveal*smoothstep(.68,.81,lit));
                 }
-                if (_Hull > .5) rgb *= lerp(1,float3(.67,.74,.82),fleetShade(i.p));
+                if (_Hull > .5)
+                {
+                    // The wet lower topsides pick up the sky along the rail and
+                    // reflected green light underneath the chine.
+                    float wet = 1-smoothstep(.045,.19,i.p.y);
+                    float rim = 1-saturate(abs(dot(n,view)));
+                    float3 bounce = float3(.025,.113,.118)*saturate(.45-n.y);
+                    rgb += (bounce + _Skylight.rgb*rim*rim*(.067+.24*wet))*_Sunlight.a;
+                    rgb *= lerp(1,float3(.67,.74,.82),fleetShade(i.p));
+                }
                 rgb *= lerp(1,.9,_Distant);
                 return half4(mist(rgb, ray), _Opacity);
             }

@@ -6,8 +6,12 @@ namespace TomTom
     internal sealed class Wildlife
     {
         static readonly int Ribs = Shader.PropertyToID("_Ribs"), Opacity = Shader.PropertyToID("_Opacity");
-        readonly Transform fish;
+        readonly Transform fish, dolphin, furSeal, humpback;
+        readonly Material skin, fur;
         readonly Material scales, feathers, beyond;
+        readonly Mesh pelican, tern, fox, osprey, carrying;
+        readonly MeshFilter[] bodies = new MeshFilter[FleetFrame.Birds];
+        int formation;
         readonly MeshRenderer[] gulls = new MeshRenderer[FleetFrame.Birds];
         readonly Transform[] jellies = new Transform[FleetFrame.MaxJellies];
         readonly Vector4[] ribs = new Vector4[FleetFrame.Ribs];
@@ -16,15 +20,36 @@ namespace TomTom
         public Wildlife(SceneArt art)
         {
             var group = SceneArt.Group("Wildlife", art.root);
+            var cetacean = art.data.Find("dolphin");
+            var swimmer = art.data.Find("fur-seal");
+            var whale = art.data.Find("humpback");
+            humpback = SceneArt.Draw(group, whale.mesh, art.Surface(whale)).transform;
+            skin = art.Own(new Material(art.Surface(cetacean)));
+            fur = art.Own(new Material(art.Surface(swimmer)));
+            dolphin = SceneArt.Draw(group, cetacean.mesh, skin).transform;
+            furSeal = SceneArt.Draw(group, swimmer.mesh, fur).transform;
             var mullet = art.data.Find("mullet");
             scales = art.Own(new Material(art.Surface(mullet)));
+            skin.EnableKeyword("SWIMMING");
+            fur.EnableKeyword("SWIMMING");
+            scales.EnableKeyword("SWIMMING");
             fish = SceneArt.Draw(group, mullet.mesh, scales).transform;
             var gull = art.data.Find("gull").mesh;
-            gull.bounds = new Bounds(Vector3.zero, Vector3.one * 1.8f);
+            pelican = art.data.Find("pelican").mesh;
+            tern = art.data.Find("tern").mesh;
+            osprey = art.data.Find("osprey").mesh;
+            carrying = art.data.Find("catch").mesh;
+            fox = art.data.Find("flying-fox").mesh;
+            foreach (var bird in new[] { gull, pelican, tern, fox, osprey, carrying })
+                bird.bounds = new Bounds(Vector3.zero, Vector3.one * 1.8f);
             feathers = art.Material("Gull");
             beyond = art.Material("Gull");
             beyond.renderQueue = SceneArt.BehindSails;
-            for (int i = 0; i < gulls.Length; i++) gulls[i] = SceneArt.Draw(group, gull, feathers, SceneArt.Overlay);
+            for (int i = 0; i < gulls.Length; i++)
+            {
+                gulls[i] = SceneArt.Draw(group, gull, feathers, SceneArt.Overlay);
+                bodies[i] = gulls[i].GetComponent<MeshFilter>();
+            }
             var jelly = art.data.Find("jelly").mesh;
             var bell = art.Material("Jellyfish");
             for (int i = 0; i < jellies.Length; i++) jellies[i] = SceneArt.Draw(group, jelly, bell, SceneArt.Overlay).transform;
@@ -38,7 +63,22 @@ namespace TomTom
         public void Update(FleetFrame frame)
         {
             var f = frame.data;
-            int k = FleetFrame.Fish;
+            int k = FleetFrame.Visitor;
+            Show(dolphin, f[k] == 1);
+            Show(furSeal, f[k] == 2);
+            Show(humpback, f[k] == 3);
+            if (f[k] == 3)
+                humpback.SetPositionAndRotation(frame.Position(k+1),Quaternion.Euler(f[k+5],f[k+4],0));
+            else if (f[k] != 0)
+            {
+                bool leap = f[k] == 1;
+                float beat = f[k+6] * (leap ? 11 : 8);
+                (leap ? dolphin : furSeal).SetPositionAndRotation(frame.Position(k+1),
+                    Quaternion.Euler(f[k+5], f[k+4], 6*Mathf.Sin(beat*.5f)));
+                (leap ? skin : fur).SetVector("_Swim", new Vector4(0,0,
+                    leap ? .19f*Mathf.Sin(beat) : 0, leap ? 0 : .11f*Mathf.Sin(beat)));
+            }
+            k = FleetFrame.Fish;
             Show(fish, f[k] > 0);
             if (f[k] > 0)
             {
@@ -46,6 +86,22 @@ namespace TomTom
                 scales.SetVector("_Swim", new Vector4(f[k + 8], f[k + 9], 0, 0));
             }
             bool flying = f[FleetFrame.Flock] > 0;
+            bool dusk = f[FleetFrame.Flock] == 2;
+            if (flying && formation != f[FleetFrame.Flock])
+            {
+                formation = (int)f[FleetFrame.Flock];
+                for (int i = 2; i < bodies.Length; i++)
+                {
+                    if (i == 5 && formation >= 3)
+                    {
+                        bodies[i].sharedMesh = formation == 4 ? carrying : osprey;
+                        bodies[i].transform.localScale = Vector3.one * 1.22f;
+                        continue;
+                    }
+                    bodies[i].sharedMesh = dusk ? fox : i == 2 ? pelican : tern;
+                    bodies[i].transform.localScale = Vector3.one * (dusk ? 1.02f : i == 2 ? 2.15f : .94f);
+                }
+            }
             float player = (frame.Position(FleetFrame.FirstBoat) - frame.Eye).sqrMagnitude;
             for (int i = 0; i < gulls.Length; i++)
             {

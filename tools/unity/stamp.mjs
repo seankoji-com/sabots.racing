@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 /** Include the shared river art consumed by the baker. The scene file
  * itself is a generated intermediate and never enters the checkout. */
 const SOURCES = [
-  "unity/Assets", "unity/Packages", "unity/ProjectSettings/ProjectVersion.txt", "unity/Web/packet.ts",
+  "unity/Assets", "unity/Packages", "unity/ProjectSettings/ProjectVersion.txt", "unity/Web/packet.ts", "src/sim/party.ts", "unity/Web/encounters.ts", "tools/unity/nature.ts", "tools/unity/mammals.ts", "tools/unity/flight.ts", "unity/Web/flight.ts",
   "tools/unity/author.ts", "src/render/environment", "src/render/craft/club-fleet.ts", "src/render/world.ts",
   "public/environment/lane-cove.json", "public/environment/lane-cove.bin",
   ...["canopy", "clouds", "frontages", "spires"].map(name => `public/environment/river-${name}.webp`),

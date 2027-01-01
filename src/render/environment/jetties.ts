@@ -1,7 +1,8 @@
 // Private jetties, pontoons and mooring piles from the mapped piers, added to the shared
 // waterfront mesh. Fixed jetties stand on timber piles; floating pontoons ride low between tall
 // black piles with white caps, as along the Hunters Hill and Woolwich foreshore.
-import { ShapeUtils, Vector2, Vector3 } from "three";
+import { angler } from "./waterside";
+import { Matrix4, ShapeUtils, Vector2, Vector3 } from "three";
 import type { Quality } from "../frame";
 import type { MeshBuilder } from "./build";
 import { hash, type EnvironmentData } from "./data";
@@ -152,6 +153,16 @@ export function addJetties(builder: MeshBuilder | ((x: number, z: number) => Mes
     // A centreline: lay a deck of typical width along it.
     const width = pier.floating ? 2.4 : 1.5;
     if (study && quality === "high" && !pier.floating && points[0].length() < ACCESS_RANGE) landing(b, points, ground, index);
+    // Selected straight timber piers on the survey. Their first point
+    // is the river end. Keep the approach and floating pontoons open.
+    if (study && !pier.floating && points.length === 2 && [128,176,181,183,185,187,259,264].includes(index)) {
+      const outward = points[0].clone().sub(points[1]).normalize();
+      const seat = points[0].clone().addScaledVector(outward,-.56);
+      const cast = seat.clone().addScaledVector(outward,4.13);
+      if (data.ground(cast.x,cast.y) < -.3)
+        b.graft(angler(index,top),new Matrix4().makeRotationY(Math.atan2(outward.x,-outward.y))
+          .setPosition(seat.x,top+.014,-seat.y));
+    }
     for (let k = 1; k < points.length; k++) {
       const a = points[k - 1];
       const pt = points[k];

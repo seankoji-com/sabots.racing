@@ -7,6 +7,7 @@ vi.mock("../src/audio/engine", () => ({
   AudioEngine: class {
     context = Object.assign(new EventTarget(), { state: allowed ? "running" : "suspended", resume: () => Promise.resolve() });
     constructor() { engines.push(this); }
+    stereo = { update: vi.fn() };
     setVolume() {}
     update(mix: { cues: { name: string }[] }) { played.push(...mix.cues.map(cue => cue.name)); }
   },

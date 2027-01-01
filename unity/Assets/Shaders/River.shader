@@ -76,6 +76,7 @@ Shader "TomTom/River"
                         if (j >= _HitCount) break;
                         float4 hit = _Hits[j];
                         float2 from = p-hit.xy;
+                        if (any(abs(from) > hit.z+.3)) continue;
                         float radius = length(from);
                         if (radius > hit.z+.3) continue;
                         float crest = radius-hit.z+.21*rough.x+.17*(broken.r-.5);
@@ -110,7 +111,13 @@ Shader "TomTom/River"
                 float3 scene = mirrored.rgb*float3(.84,.90,.985);
                 scene = lerp(reflectedSky, scene, smoothstep(-.003,.033,margin)*smoothstep(0,.55,mirrored.a));
                 float3 deep = lerp(float3(.019,.119,.146),float3(.081,.333,.331),saturate(.30+3.4*i.p.y+pull*.51));
-                deep *= .93+.78*dot(_Sun.xz,n.xz);
+                // Light shining through steepening crests. Resolve the thin
+                // turquoise edge with the same wave and capillary samples.
+                float facing = dot(_Sun.xz,n.xz);
+                float ridge = saturate(5.2*i.p.y + 1.8*i.wave.z - .23);
+                float through = saturate(-dot(view,_Sun.xyz)+.32);
+                deep *= .90+.76*facing;
+                deep += float3(.018,.23,.178)*ridge*(.31+through)*(.65+pull);
                 float glint = saturate(dot(_Sun.xyz,reflected));
                 // Gamma output needs the two light contributions mixed in
                 // approximately linear space. Preserve glints from pale sails.
@@ -140,7 +147,10 @@ Shader "TomTom/River"
                     lace = (lace+tex2D(_Lace,threads-1.42*travel).rg+tex2D(_Lace,threads+1.42*travel).rg)/3;
                 float surge = saturate(1.06*i.wash.x+.74*i.wash.y);
                 float torn = tex2D(_Ripples,p*.122+rough*.035).b;
-                float white = .31*smoothstep(.45,.69,i.wave.z + .13*pull + rough.x);
+                float fracture = .54*torn+.46*lace.y;
+                float lip = ridge*smoothstep(.58,.88,fracture+.45*rough.x);
+                float white = .31*smoothstep(.45,.69,i.wave.z + .13*pull + rough.x)
+                    + .38*lip*draw*saturate(_WindPower-.32);
                 float froth = smoothstep(1.01,1.59,surge*.83 + lace.x*.4 + torn*.62 + rough.x*.48);
                 float scatter = (.17+surge)*smoothstep(.65,.89,torn*.52+lace.x*.41+abs(rough.y));
                 rgb = lerp(rgb,float3(.86,.93,.95),saturate(white + ringing + froth*.74 + .097*surge*lace.y + scatter*.64));

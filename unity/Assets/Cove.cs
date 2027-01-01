@@ -7,6 +7,9 @@ namespace TomTom
     {
         readonly SceneArt art;
         readonly List<Mooring> boats = new List<Mooring>();
+        readonly Transform[] guests = new Transform[2];
+        public Vector3 NearestParty { get; private set; }
+        public float PartyRange { get; private set; }
         readonly Transform[] traffic = new Transform[3];
         readonly Transform[] marks = new Transform[FleetFrame.MaxMarks];
         readonly int[] kinds = new int[FleetFrame.MaxMarks];
@@ -22,7 +25,7 @@ namespace TomTom
             public float phase, size;
             public Mesh close, far;
             public MeshFilter filter;
-            public Transform transform;
+            public Transform transform, party;
         }
 
         public Cove(SceneArt art)
@@ -34,6 +37,7 @@ namespace TomTom
                 if (part.kind == "yacht" && part.moorings.Length > 0)
                 {
                     var far = art.data.Find(part.name + "-far");
+                    int berth = 0;
                     foreach (var basis in part.moorings)
                     {
                         var drawing = SceneArt.Draw(bank, far.mesh, art.Surface(part));
@@ -42,7 +46,17 @@ namespace TomTom
                         pose.localScale = basis.lossyScale;
                         pose.position = anchor;
                         pose.rotation = basis.rotation;
-                        boats.Add(new Mooring { position = anchor, facing = pose.rotation, transform = pose,
+                        Transform party = null;
+                        // Same order as partyBerth in src/sim/party.ts.
+                        int index = berth++;
+                        if (index % 10 == 1 && index + 3 < part.moorings.Length)
+                        {
+                            bool motor = part.name == "yachts-cruisers";
+                            party = art.Prop(motor ? "deck-party" : "deck-pair", pose);
+                            party.localPosition = motor ? new Vector3(0,.148f,-.326f) : new Vector3(0,.123f,-.398f);
+                            party.gameObject.SetActive(false);
+                        }
+                        boats.Add(new Mooring { party = party, position = anchor, facing = pose.rotation, transform = pose,
                             phase = .123f * anchor.x + .62f * anchor.z, size = pose.localScale.z,
                             far = far.mesh, close = part.mesh, filter = drawing.GetComponent<MeshFilter>() });
                     }
@@ -67,6 +81,11 @@ namespace TomTom
             for (int i = 0; i < 3; i++)
             {
                 traffic[i] = art.Prop(i == 0 ? "speedboat" : i == 1 ? "cruiser" : "rivercat", bank);
+                if (i < 2)
+                {
+                    guests[i] = art.Prop(i == 0 ? "deck-pair" : "deck-party", traffic[i]);
+                    guests[i].localPosition = i == 0 ? new Vector3(0,.24f,-1.53f) : new Vector3(0,.62f,-2.93f);
+                }
                 traffic[i].gameObject.SetActive(false);
             }
         }
@@ -89,16 +108,33 @@ namespace TomTom
             }
         }
 
+        void Dance(Transform crew, float scale, Vector3 position, FleetFrame frame)
+        {
+            float d = (position - frame.Eye).sqrMagnitude;
+            bool visible = d < 110 * 110;
+            if (crew.gameObject.activeSelf != visible) crew.gameObject.SetActive(visible);
+            if (!visible) return;
+            crew.localScale = Vector3.one * scale;
+            if (d < PartyRange)
+            {
+                PartyRange = d;
+                NearestParty = position;
+            }
+        }
+
         public void Update(FleetFrame frame, Camera camera, int number)
         {
             var f = frame.data;
             float t = frame.Clock;
+            PartyRange = 90 * 90;
             // Swing each yacht on its actual mooring. Distant boats keep their mast silhouettes.
             float range = frame.Preset == 2 ? 45 : frame.Preset == 1 ? 180 : 85;
             for (int i = 0; i < boats.Count; i++)
             {
                 var boat = boats[i];
                 float distance = (boat.position - frame.Eye).sqrMagnitude;
+                if (boat.party != null && (distance < 130 * 130 || boat.party.gameObject.activeSelf))
+                    Dance(boat.party, 1 / boat.size, boat.position, frame);
                 if ((number + i) % 12 == 0 || frame.Reset)
                 {
                     Mesh detail = distance < range * range ? boat.close : boat.far;
@@ -166,6 +202,11 @@ namespace TomTom
                 var craft = traffic[i];
                 bool active = frame.Traffic == i + 1;
                 if (craft.gameObject.activeSelf != active) craft.gameObject.SetActive(active);
+                if (active && i < 2)
+                {
+                    if (frame.Party) Dance(guests[i], 1, new Vector3(f[25],0,f[26]), frame);
+                    else if (guests[i].gameObject.activeSelf) guests[i].gameObject.SetActive(false);
+                }
                 if (active) craft.SetPositionAndRotation(new Vector3(f[25], .05f*Mathf.Sin(4*t), f[26]), Quaternion.Euler(i==2 ? -.3f : -2, f[27], 0));
             }
         }

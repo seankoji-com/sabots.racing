@@ -1,6 +1,6 @@
 // Physics 6: how the rudder answers, and how a boat waits for the start. Races recorded at earlier versions never
 // come here, so they replay as sailed.
-import { startLine, coursePoint, courseHeading, boomAngle, type Boat } from "./boat";
+import { startLine, coursePoint, courseHeading, boomAngle, type Course, type Boat } from "./boat";
 import { clamp, difference } from "./math";
 
 /** Rudder a key asks for the moment it goes down, so a tap is a small, sure correction. */
@@ -84,12 +84,21 @@ const START_SHEET = 0.3;
 export const startPosition = (lane = -1.7, row = 0, back = START_BACK) =>
   coursePoint(startLine.along - back - FLEET_ROW_SPACING * row, 1.32 * lane - 1.2);
 
+// A broader reach clears the wider outer pin without steering. Start 1.5 m
+// closer so a sailor following the coach still has time to turn up to the line.
+const regularApproach = { heading: START_HEADING, back: START_BACK };
+const fleetApproach = { heading: 127, back: START_BACK - 1.5 };
+export const playerApproach = (course: Course) =>
+  course.fullFleet && !course.legacyStart ? fleetApproach : regularApproach;
+
 /** Puts a boat in its start pose, drawing on port tack in a breeze from `from`. */
 export function setStartPose(boat: Boat, from: number, lane: number, row?: number) {
-  const at = startPosition(lane, row, !boat.entry ? START_BACK : row === undefined ? RIVAL_BACK : FLEET_BACK);
+  const approach = playerApproach(boat.course);
+  const at = startPosition(lane, row, !boat.entry ? approach.back : row === undefined ? RIVAL_BACK : FLEET_BACK);
+  const heading = boat.entry ? START_HEADING : approach.heading;
   Object.assign(boat, at, {
-    heading: START_HEADING, speed: START_SPEED, tack: "port", weight: -0.42, sheet: START_SHEET,
-    boom: Math.sign(difference(START_HEADING, from)) * boomAngle(START_SHEET), trimState: "drawing",
+    heading, speed: START_SPEED, tack: "port", weight: -0.42, sheet: START_SHEET,
+    boom: Math.sign(difference(heading, from)) * boomAngle(START_SHEET), trimState: "drawing",
     sheetLoad: 0.25, drive: 0.6,
   } satisfies Partial<Boat>);
 }

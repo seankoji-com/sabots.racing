@@ -2,7 +2,7 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  bestSeat, sheetForWind, checkRaceProgress, resetToCourse, coursePoint, finishPin, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, sailOn, startLine, steadyWind,
+  bestSeat, sheetForWind, checkRaceProgress, resetToCourse, raceStart, finishPin, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, sailOn, steadyWind,
   updateBoat, waitingHeading, waitingPosition, type Boat, type BoatInput, type Course, type RivalEntry, type Seats, type Wind,
 } from "./boat";
 import { fleetBoat, pickRivals, RIVALS, TOM_TOM, type FleetBoat } from "./fleet";
@@ -42,9 +42,9 @@ export const CLUB_LAPS = 2;
 /** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
 /** Q/E turn the wind and Z/X change its strength, in the wind lab only; races ignore them. */
 /** Simulation version of a race; see RaceOptions.physics. */
-export type Physics = 2 | 3 | 4 | 5 | 6 | 7;
+export type Physics = 2 | 3 | 4 | 5 | 6 | 7 | 8;
 /** The version live races are sailed at. */
-export const LIVE_PHYSICS: Physics = 7;
+export const LIVE_PHYSICS: Physics = 8;
 export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c" | "q" | "e" | "z" | "x";
 export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d", "c", "q", "e", "z", "x"];
 
@@ -107,7 +107,7 @@ export interface RaceOptions {
    * the line (src/sim/helm.ts), gives the helm a progressive feel and more bite when slow, keeps a little more room
    * between hulls, and makes a crash gybe lurch. Version 7 puts every race above Easy in the lee of the sails upwind
    * (castsShadows), gives the breeze on Hard its puffs (src/sim/gusts.ts puff) and lets the sailor bear away more
-   * readily. Recordings replay at the version they were sailed.
+   * readily. Version 8 spreads the full fleet across a longer line. Recordings replay at the version they were sailed.
    */
   physics?: Physics;
   /**
@@ -188,14 +188,18 @@ export const CLUB_RIVALS = 5;
 /** Start lanes for club rivals: the prototype's three, then two more clear of Tom Tom's lane (−1.7). */
 const CLUB_LANES = [-5.8, 2.7, 4.8, -3.9, 0.6];
 /**
- * Where the whole club fleet waits for a start: three rows behind the line, each a queue across the course with
- * boats about 2.8 m apart, the second and third rows set between the gaps of the one in front. The front row
- * leaves room for the sailor's own lane (−1.7). Every lane is inside the 15 m line.
+ * Nine rivals leave a gap in the first row for the player's approach (lane −1.7).
+ * Eleven wait in the second row, with 3.43 m between neighbours in each row.
  */
 const FLEET_SLOTS: readonly { lane: number; row: number }[] = [
-  ...[-6.2, -3.9, 0.6, 2.8, 5, 7.2].map((lane) => ({ lane, row: 0 })),
-  ...[-7, -5, -2.8, -0.6, 1.6, 3.8, 6].map((lane) => ({ lane, row: 1 })),
-  ...[-6, -3.9, -1.7, 0.5, 2.7, 4.9, 7].map((lane) => ({ lane, row: 2 })),
+  ...[-12.1, -9.5, -6.9, -4.3, .9, 3.5, 6.1, 8.7, 11.3].map(lane => ({ lane, row: 0 })),
+  ...[-13.4, -10.8, -8.2, -5.6, -3, -.4, 2.2, 4.8, 7.4, 10, 12.6].map(lane => ({ lane, row: 1 })),
+];
+// Input recordings depend on every rival's starting position and lane.
+const LEGACY_FLEET_SLOTS = [
+  ...[-6.2, -3.9, 0.6, 2.8, 5, 7.2].map(lane => ({ lane, row: 0 })),
+  ...[-7, -5, -2.8, -0.6, 1.6, 3.8, 6].map(lane => ({ lane, row: 1 })),
+  ...[-6, -3.9, -1.7, 0.5, 2.7, 4.9, 7].map(lane => ({ lane, row: 2 })),
 ];
 /** Seeds for choosing which club boats race; fixed so recorded races replay against the same boats. */
 const LEARN_SEED = 1;
@@ -213,10 +217,10 @@ function asEntry(fleet: FleetBoat, lane: number, pace: number): RivalEntry {
  * draw five boats at their own pace; the same five sail every race of a series, because series
  * results are indexed by fleet position, and the next series brings a new line-up.
  */
-export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_TOM, legacy = false, fullFleet = false): RivalEntry[] {
+export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_TOM, legacy = false, fullFleet = false, legacyStart = false): RivalEntry[] {
   if (startMode === "learn" && fullFleet) {
     return pickRivals(LEARN_SEED, RIVALS.length, player).map((fleet, i) => {
-      const { lane, row } = FLEET_SLOTS[i];
+      const { lane, row } = (legacyStart ? LEGACY_FLEET_SLOTS : FLEET_SLOTS)[i];
       return { ...asEntry(fleet, lane, fleet.pace), row };
     });
   }
@@ -240,7 +244,12 @@ function raceGusts(level: Assistance | undefined, course: Course, override: bool
 
 export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts, trafficRoll, riverCat = false, runOut, wrecks, physics, freshApproach }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
-  const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
+  const requested = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
+  let course = requested;
+  if (requested.fullFleet) {
+    if (club || freeWind) course = { ...requested, fullFleet: false };
+    else if (physics !== undefined && physics < 8) course = { ...requested, legacyStart: true };
+  }
   const activeSeries = !saved ? createSeries()
     : saved.results.length < SERIES_WINDS.length ? saved : nextSeries(saved);
   const series = club ? activeSeries : null;
@@ -248,7 +257,7 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
   const wind = assistance ? { ...breeze, speed: freeWind ?? breeze.speed, responsive: true } : breeze;
   const raceNumber = series ? series.results.length + 1 : 1;
   const selected = fleetBoat(player);
-  const entries = freeWind ? [null] : [null, ...raceEntries(startMode, series?.seed, selected, series?.fleetVersion === 1, course.fullFleet)];
+  const entries = freeWind ? [null] : [null, ...raceEntries(startMode, series?.seed, selected, series?.fleetVersion === 1, course.fullFleet, course.legacyStart)];
   const boats: RaceBoat[] = entries.map((entry) => makeBoat(entry, course)).map(boat => ({
     ...boat, carrySpeed: (physics ?? 0) >= 2, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
     gybeRoll: 0, boomSide: Math.sign(boat.boom),
@@ -306,7 +315,7 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
     sailors: boats.map(() => ({ recalled: false, tacking: false, penalty: null })),
     encounters,
     buoys: !buoyContacts || course === PROTOTYPE_COURSE ? [] : [
-      ...[-1, 1].map(side => ({ ...coursePoint(startLine.along, side * startLine.halfWidth), radius: 0.315 })),
+      ...raceStart(course).pins.map(pin => ({ ...pin, radius: 0.315 })),
       ...course.marks.map(mark => ({ ...markPoint(mark), radius: 0.475 })),
       ...[finishPin(course)].filter((pin) => pin !== null).map((pin) => ({ ...pin, radius: 0.315 })),
     ],
@@ -606,7 +615,7 @@ function sailTick(state: RaceState, dt: number) {
         rules.penalty || sailing.recover || before[i].recover || events[i]) return;
     const from = lineSides(before[i]).mostForward, to = lineSides(sailing).mostForward;
     if (from > 0 || to <= 0) return;
-    if (Math.abs(coursePosition(sailing).across) > startLine.halfWidth) {
+    if (Math.abs(coursePosition(sailing).across) > raceStart(sailing.course).halfWidth) {
       if (i === 0) announce(state, "You missed the line. Cross between the two line marks.", 3);
       return;
     }

@@ -22,14 +22,20 @@ float4 trimSail(float4 p, out float3 normal)
     sincos(angle,sn,cs);
     p.x = x*cs + along*sn;
     p.z = -.028 + x*sn-along*cs;
+    // Use the local twist gradient in the normal so the upper
+    // panels catch a gust before the foot and go dark as it spills.
+    float twistSlope = .43333*_Belly.w*pow(max(.001,h),.3)*along;
     float lean = fold*2.262*pow(max(.06,u),-.28)*cos(camber);
-    normal = float3(cs-lean*sn,.06*fold*u,lean*cs+sn);
+    normal = float3(cs-lean*sn,.06*fold*u-twistSlope,lean*cs+sn);
     return p;
 }
 
 float4 balanceBoat(float4 p, float3 hike, float3 duck)
 {
     p.xyz += (hike-p.xyz)*_Pose.x + (duck-p.xyz)*_Pose.y;
+    float spine = max(0,p.y-.35);
+    p.xz += spine*_Pose.zw;
+    p.y -= .5*spine*dot(_Pose.zw,_Pose.zw);
     return p;
 }
 #endif

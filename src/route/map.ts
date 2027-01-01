@@ -1,5 +1,5 @@
 // The route map: the course from above, north up, with each boat's track drawn up to a moment of the race.
-import { finishLine, lineCentre, lineEnds, markPoint, startLine, coursePoint, type Course } from "../sim/boat";
+import { finishLine, lineCentre, lineEnds, markPoint, raceStart, type Course } from "../sim/boat";
 import type { Point } from "../sim/math";
 import { trackAt, type RouteLog, type RouteTrack } from "./log";
 
@@ -22,13 +22,9 @@ export interface RouteScene {
 /** Room, in CSS pixels, kept clear at each edge for what the page lays over the map. */
 export interface Insets { top: number; right: number; bottom: number; left: number }
 
-function startPins(): [Point, Point] {
-  return [coursePoint(startLine.along, -startLine.halfWidth), coursePoint(startLine.along, startLine.halfWidth)];
-}
-
 /** Every point the map must show: the marks, the lines and every track, whole. */
 function extent(scene: RouteScene) {
-  const points: Point[] = [...scene.course.marks.map(markPoint), ...startPins()];
+  const points: Point[] = [...scene.course.marks.map(markPoint), ...raceStart(scene.course).pins];
   if (scene.course.finish) points.push(...lineEnds(scene.course.finish));
   let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
   for (const p of points) {
@@ -213,7 +209,7 @@ function line(ctx: CanvasRenderingContext2D, [a, b]: [Point, Point], layout: Lay
 }
 
 function drawLines(ctx: CanvasRenderingContext2D, course: Course, layout: Layout, small: boolean) {
-  line(ctx, startPins(), layout, [4, 3], small ? 2 : 2.5);
+  line(ctx, raceStart(course).pins, layout, [4, 3], small ? 2 : 2.5);
   if (course.finish) line(ctx, lineEnds(course.finish), layout, [], small ? 2 : 2.5);
 }
 
@@ -236,7 +232,7 @@ function pill(ctx: CanvasRenderingContext2D, x: number, y: number, text: string,
 function drawMarks(ctx: CanvasRenderingContext2D, course: Course, layout: Layout, small: boolean) {
   // START past one end of the start line, clear of the boats crossing it; the finish flag on the far end of the
   // finish line from it (the other end, when they finish back through the start line).
-  const pins = startPins(), centre = lineCentre();
+  const pins = raceStart(course).pins, centre = lineCentre();
   const out = { x: layout.x(pins[0]) - layout.x(centre), y: layout.y(pins[0]) - layout.y(centre) };
   const length = Math.hypot(out.x, out.y) || 1;
   if (!small) pill(ctx, layout.x(pins[0]) + (out.x / length) * 22, layout.y(pins[0]) + (out.y / length) * 22, "START", "#2fbf71", "#ffffff", 10);
