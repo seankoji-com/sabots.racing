@@ -91,11 +91,13 @@ export function controlChoices(pads: readonly number[]): ControlId[] {
 /** Resolve both seats against their original IDs before applying a swap. */
 export function restoreControls(setup: Setup, started: Map<number, string>, live: Map<number, string>) {
   const slots = setup.players.map(p => connectedSlot(padIndex(p.control), started, live));
+  // Move connected controllers first so their former slots are available.
+  setup.players.forEach((player, i) => {
+    if (slots[i] >= 0) player.control = `pad-${slots[i]}`;
+  });
   setup.players.forEach((player, i) => {
     const old = padIndex(player.control);
-    if (old < 0) return;
-    if (slots[i] >= 0) player.control = `pad-${slots[i]}`;
-    else if (live.has(old)) {
+    if (slots[i] < 0 && live.has(old)) {
       // A different device took the slot. Keep Start disabled until the sailor chooses.
       let vacant = 0;
       while (live.has(vacant) || setup.players.some(p => padIndex(p.control) === vacant)) vacant++;

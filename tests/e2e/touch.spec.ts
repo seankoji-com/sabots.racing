@@ -96,7 +96,10 @@ test("drag the tiller and the rope together, and the tiller springs back when le
   await page.screenshot({ path: ".artifacts/screens/touch-helm.png" });
   // A slow lift leaves the rope cleated; the tiller swings back to the middle.
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await page.waitForTimeout(900);
+  await page.waitForFunction(() => {
+    const state = window.__tomtom.state();
+    return state.boat.steer === 0 && state.held.size === 0;
+  });
   const released = await page.evaluate(() => {
     const state = window.__tomtom.state();
     return { steer: state.boat.steer, sheet: state.boat.sheet, held: [...state.held] };

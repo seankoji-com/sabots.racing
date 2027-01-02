@@ -23,6 +23,9 @@ it("keeps each sailor's pad when the second reconnects first", () => {
   const setup = defaultSetup();
   assignControl(setup, 0, "pad-0");
   assignControl(setup, 1, "pad-1");
+  restoreControls(setup, start, new Map([[0, "red"]]));
+  expect(setup.players.map(p => p.control)).toEqual(["pad-1", "pad-0"]);
+  assignControl(setup, 0, "pad-0");
   restoreControls(setup, start, live);
   expect(setup.players.map(p => p.control)).toEqual(["pad-1", "pad-0"]);
   restoreControls(setup, live, new Map([[0, "blue"]]));
