@@ -15,13 +15,21 @@ const reader = readFileSync("unity/Assets/FleetFrame.cs", "utf8");
 it("keeps a session ghost for Race again but never carries it onto another course", () => {
   const setItem = vi.fn();
   vi.stubGlobal("window", { addEventListener() {} });
-  vi.stubGlobal("localStorage", { getItem: () => '{"physics":99}', setItem });
+  let raw = '{"physics":99}';
+  vi.stubGlobal("localStorage", { getItem: () => raw, setItem });
   try {
     const ghost = personalBest({ addEventListener: vi.fn(), setAttribute: vi.fn(), disabled: true, title: "", textContent: "" } as unknown as HTMLButtonElement);
     ghost.reset(SPRINT);
     ghost.save({ finishTime: 90, events: [] });
     ghost.reset(SPRINT);
     expect(ghost.draw(0)).toBeDefined();
+    raw = JSON.stringify({ assistance: "fun", finishTime: 80, events: [] });
+    ghost.reset(SPRINT);
+    expect(ghost.draw(0)?.twoUp).toBe(true);
+    raw = JSON.stringify({ assistance: "club", finishTime: 100, events: [] });
+    ghost.reset(SPRINT);
+    expect(ghost.draw(0)?.twoUp).toBe(true);
+    raw = '{"physics":99}';
     ghost.reset(PROTOTYPE_COURSE);
     expect(ghost.draw(0)).toBeUndefined();
     expect(setItem).not.toHaveBeenCalled();

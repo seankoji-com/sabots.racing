@@ -56,6 +56,12 @@ export function loadBest(storage?: Store, key = KEY): BestRace | null {
   return saved === "unsupported" ? null : saved;
 }
 
+/** Another tab can improve this course's record while a faster unsaved run lives only here. */
+export function refreshBest(key: string, session: BestRace | null): BestRace | null {
+  const saved = loadBest(undefined, key);
+  return saved && (!session || saved.finishTime < session.finishTime) ? saved : session;
+}
+
 export function storeBest(previous: BestRace | null, race: BestRace, storage?: Store, key = KEY): BestRace | null {
   if (previous && previous.finishTime <= race.finishTime) return previous;
   if (race.events.length > MAX_CHARS / 20) return previous;

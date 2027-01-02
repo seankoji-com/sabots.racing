@@ -5,7 +5,7 @@ import { FLEET, TOM_TOM } from "../src/sim/fleet";
 import {
   COURSES, COUNTDOWN, countdownLeft, createCouchRace, createSeries, decodeGhost, formatTime, ghostKey, loadBest, raceClock, raceResult,
   recordGhost, recordSeries, sampleGhost, saveIfBest, seriesOver, seriesWinner, standings, stepCouchRace, TICK_RATE,
-  type CouchRace, type Ghost,
+  type CouchRace, type CourseId, type Ghost,
 } from "../src/couch/match";
 
 it("runs all the roundings shown on the course cards", () => {
@@ -168,6 +168,11 @@ describe("ghosts", () => {
     expect(saveIfBest(storage, ghost)).toBe(true);
     expect(saveIfBest(storage, { ...ghost, time: 130 })).toBe(false);
     expect(saveIfBest(storage, { ...ghost, time: 110 })).toBe(true);
+    expect(saveIfBest(storage, { ...ghost, time: -5 })).toBe(false);
+    expect(saveIfBest(storage, { ...ghost, time: 80, frames: [] })).toBe(false);
+    expect(saveIfBest(storage, { ...ghost, time: 80, frames: [NaN, 1, 2, 3, 4] })).toBe(false);
+    expect(saveIfBest(storage, { ...ghost, courseId: "unknown" as CourseId })).toBe(false);
+    expect(store.size).toBe(1);
     expect(loadBest(storage, "sprint")!.time).toBe(110);
     expect(loadBest(storage, "lap")).toBeNull();
     store.set(ghostKey("lap"), "{not json");

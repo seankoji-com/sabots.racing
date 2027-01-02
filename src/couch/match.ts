@@ -296,7 +296,7 @@ export function decodeGhost(text: string | null, courseId: CourseId): Ghost | nu
   try {
     const value = JSON.parse(text) as Partial<Ghost>;
     if (value.courseId !== courseId || typeof value.time !== "number" || !Number.isFinite(value.time) || value.time <= 0) return null;
-    if (!Array.isArray(value.frames) || value.frames.length % FIELDS !== 0 || value.frames.length > 400_000 ||
+    if (!Array.isArray(value.frames) || !value.frames.length || value.frames.length % FIELDS !== 0 || value.frames.length > 400_000 ||
         !value.frames.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
     return {
       courseId, time: value.time, frames: value.frames,
@@ -323,7 +323,7 @@ export function loadBest(store: GhostStore | null, courseId: CourseId): Ghost | 
 
 /** Keeps the ghost if it beats the stored best. Returns true when it became the new best. */
 export function saveIfBest(store: GhostStore | null, ghost: Ghost): boolean {
-  if (!store) return false;
+  if (!store || !COURSE_IDS.includes(ghost.courseId)) return false;
   try {
     const key = ghostKey(ghost.courseId);
     const raw = store.getItem(key);
@@ -333,7 +333,9 @@ export function saveIfBest(store: GhostStore | null, ghost: Ghost): boolean {
       // A well-formed but unfamiliar record may belong to a newer player.
       try { JSON.parse(raw); return false; } catch { /* Truncated JSON can be replaced. */ }
     }
-    store.setItem(key, JSON.stringify(ghost));
+    const candidate = JSON.stringify(ghost);
+    if (!decodeGhost(candidate, ghost.courseId)) return false;
+    store.setItem(key, candidate);
     return true;
   } catch {
     return false;
