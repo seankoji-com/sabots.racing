@@ -45,14 +45,17 @@ export class SheetLoop {
   /** The last update got to the target it was working towards (or passed it): the sheet can be cleated there. */
   reached = false;
   private target: number | null = null;
+  private lastPull = 0;
   /** Stopped at the target: stay stopped until the thumb moves it, however far one long frame carried the sheet. */
   private settled = false;
   update(target: number | null, sheet: number): -1 | 0 | 1 {
+    const previous = this.target;
+    if (this.dir) this.lastPull = this.dir;
     const moved = target !== this.target;
     this.target = target;
     this.reached = false;
     if (moved) this.settled = false;
-    if (target === null) return this.dir = 0;
+    if (target === null) return this.dir = this.lastPull = 0;
     if (this.settled) {
       this.reached = true;
       return this.dir = 0;
@@ -63,6 +66,12 @@ export class SheetLoop {
     const error = target - sheet;
     const side = Math.sign(error) as -1 | 0 | 1;
     const far = Math.abs(error) > SHEET_MARGIN;
+    // A long frame can carry the sheet past even a moving thumb. Never
+    // haul while the sailor is still easing, or ease while still hauling.
+    if (previous !== null && (target - previous) * this.lastPull > 0 && side !== this.lastPull) {
+      this.reached = this.settled = true;
+      return this.dir = 0;
+    }
     if (this.dir === 0) {
       if (far) this.dir = side;
     } else if (side !== this.dir || Math.abs(error) < 0.004) {
@@ -73,7 +82,7 @@ export class SheetLoop {
     }
     return this.dir;
   }
-  reset() { this.dir = 0; this.target = null; this.reached = this.settled = false; }
+  reset() { this.dir = this.lastPull = 0; this.target = null; this.reached = this.settled = false; }
 }
 
 interface Drag { id: number; from: number; at: number; valid: boolean }

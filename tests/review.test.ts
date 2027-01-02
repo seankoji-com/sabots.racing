@@ -140,6 +140,9 @@ it("leaves a newer ghost untouched and keeps this session's race playable", () =
   expect(storeBest(null, race, storage)).toEqual(race);
   expect(raw).toBe(future);
   expect(loadBest(storage)).toBeNull();
+  raw = '{"finishTime":';
+  storeBest(null, race, storage);
+  expect(loadBest(storage)).toEqual(race);
 });
 
 it("keeps the fastest valid, size-bounded log and handles denied storage", () => {

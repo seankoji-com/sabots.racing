@@ -26,8 +26,9 @@ export function personalBest(button: HTMLButtonElement) {
   sync();
   return {
     reset(course: Course) {
-      key = storageKey(courseSave(course, "tom-tom-ghost-sprint-15-v10", "tom-tom-ghost-v9", "tom-tom-ghost-v1-"));
-      best = loadBest(undefined, key);
+      const next = storageKey(courseSave(course, "tom-tom-ghost-sprint-15-v10", "tom-tom-ghost-v9", "tom-tom-ghost-v1-"));
+      if (!best || key !== next) best = loadBest(undefined, next);
+      key = next;
       playback = best ? ghostPlayback(best, course) : undefined;
       sync();
     },

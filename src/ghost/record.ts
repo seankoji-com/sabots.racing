@@ -36,7 +36,8 @@ function readBest(storage: Store | undefined, key: string): BestRace | null | "u
     const raw = (storage ?? localStorage).getItem(key);
     if (!raw) return null;
     if (raw.length > MAX_CHARS) return "unsupported";
-    const r = JSON.parse(raw);
+    let r;
+    try { r = JSON.parse(raw); } catch { return null; }
     if (r?.physics !== undefined && ![2, 3, 4, 5, 6, 7, 8].includes(r.physics)) return "unsupported";
     if (!r || !Number.isFinite(r.finishTime) || r.finishTime <= 0 ||
         !Array.isArray(r.events) || !r.events.every(validEvent)) return "unsupported";

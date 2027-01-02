@@ -328,7 +328,11 @@ export function saveIfBest(store: GhostStore | null, ghost: Ghost): boolean {
     const key = ghostKey(ghost.courseId);
     const raw = store.getItem(key);
     const best = decodeGhost(raw, ghost.courseId);
-    if (raw !== null && (!best || best.time <= ghost.time)) return false;
+    if (best && best.time <= ghost.time) return false;
+    if (raw && !best) {
+      // A well-formed but unfamiliar record may belong to a newer player.
+      try { JSON.parse(raw); return false; } catch { /* Truncated JSON can be replaced. */ }
+    }
     store.setItem(key, JSON.stringify(ghost));
     return true;
   } catch {

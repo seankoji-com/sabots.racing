@@ -225,6 +225,21 @@ describe("touch mainsheet", () => {
     expect(r.helm.ropeGoal).toBeNull();
   });
 
+  it("never hauls during a steady ease across long frames", () => {
+    const r = rig("club");
+    r.race.boat.sheet = 0.3;
+    r.helm.travel = 267;
+    r.helm.grabRope(1, 300, 0, r.race);
+    for (let i = 1; i <= 6; i++) {
+      r.helm.moveRope(1, 300 - i * 8, i * 250);
+      r.frame(15);
+    }
+    r.helm.releaseRope(1, 1800);
+    r.frame(15);
+    expect(r.log.filter(e => e.type === "down").map(e => e.key)).toEqual(["ArrowDown", "ArrowDown"]);
+    expect(r.keys.held.size).toBe(0);
+  });
+
   it("at a slow frame rate a released rope cleats instead of see-sawing across its goal", () => {
     const r = rig("expert");
     r.race.boat.sheet = 0;

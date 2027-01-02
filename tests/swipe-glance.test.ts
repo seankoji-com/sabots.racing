@@ -1,7 +1,27 @@
-import { describe, expect, it } from "vitest";
-import { swipeAngle } from "../src/swipe-glance";
+import { describe, expect, it, vi } from "vitest";
+import { bindSwipeGlance, swipeAngle } from "../src/swipe-glance";
 
 describe("swiping to look round", () => {
+  it("drops the old finger anchor when the screen rotates", () => {
+    const water = Object.assign(new EventTarget(), { clientWidth: 390, setPointerCapture() {} });
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("document", Object.assign(new EventTarget(), { elementFromPoint: () => water }));
+    const look = vi.fn();
+    const touch = (type: string, clientX: number) => water.dispatchEvent(Object.assign(new Event(type),
+      { pointerType: "touch", pointerId: 1, clientX, clientY: 200 }));
+    try {
+      bindSwipeGlance(water as unknown as HTMLElement, look, () => true);
+      touch("pointerdown", 100);
+      touch("pointermove", 220);
+      expect(look).toHaveBeenLastCalledWith(swipeAngle(120, 390));
+      window.dispatchEvent(new Event("resize"));
+      touch("pointermove", 310);
+      expect(look).toHaveBeenLastCalledWith(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("ignores a tap and a resting thumb", () => {
     expect(swipeAngle(0, 1180)).toBeCloseTo(0);
     expect(swipeAngle(12, 1180)).toBeCloseTo(0);
