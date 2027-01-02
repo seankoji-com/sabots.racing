@@ -172,6 +172,8 @@ describe("ghosts", () => {
     expect(loadBest(storage, "lap")).toBeNull();
     store.set(ghostKey("lap"), "{not json");
     expect(loadBest(storage, "lap")).toBeNull();
+    expect(saveIfBest(storage, { ...ghost, courseId: "lap" })).toBe(false);
+    expect(store.get(ghostKey("lap"))).toBe("{not json");
     expect(decodeGhost(JSON.stringify({ ...ghost, frames: [1, 2, 3] }), "sprint")).toBeNull();
     expect(decodeGhost(JSON.stringify({ ...ghost, colour: "red;x" }), "sprint")!.colour).toBe("#ffffff");
     const throwing = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };

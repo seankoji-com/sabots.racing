@@ -11,6 +11,15 @@ export const SCULL_RADIUS = 0.55;
 export const SCULL_SPINE = 6 - SCULL_RADIUS;
 const BROAD_RADIUS = HULL_LENGTH / 2 + SCULL_SPINE + SCULL_RADIUS;
 
+/** The ten metres off the bow where the crew calls out to a boat in its path. */
+export function inRowingPath(crew: Hull, boat: Point) {
+  const dx = boat.x - crew.x, dz = boat.z - crew.z;
+  if (Math.abs(dx) > 17 || Math.abs(dz) > 17) return false;
+  const bow = unit(crew.heading);
+  const ahead = dx * bow.x + dz * bow.z - (SCULL_SPINE + SCULL_RADIUS);
+  return ahead > 0 && ahead < 10 && Math.abs(dx * bow.z - dz * bow.x) < 2.5;
+}
+
 /** Follow opposite halves of one continuous circuit outside the race marks. */
 export function rowingPose(time: number, lane: number): Hull {
   const angle = time * 0.04 + (lane * Math.PI) / 2;

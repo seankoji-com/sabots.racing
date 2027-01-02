@@ -323,11 +323,14 @@ export function loadBest(store: GhostStore | null, courseId: CourseId): Ghost | 
 
 /** Keeps the ghost if it beats the stored best. Returns true when it became the new best. */
 export function saveIfBest(store: GhostStore | null, ghost: Ghost): boolean {
-  const best = loadBest(store, ghost.courseId);
-  if (best && best.time <= ghost.time) return false;
+  if (!store) return false;
   try {
-    store?.setItem(ghostKey(ghost.courseId), JSON.stringify(ghost));
-    return !!store;
+    const key = ghostKey(ghost.courseId);
+    const raw = store.getItem(key);
+    const best = decodeGhost(raw, ghost.courseId);
+    if (raw !== null && (!best || best.time <= ghost.time)) return false;
+    store.setItem(key, JSON.stringify(ghost));
+    return true;
   } catch {
     return false;
   }

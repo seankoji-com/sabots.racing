@@ -176,6 +176,26 @@ describe("touch mainsheet", () => {
     expect(r.race.boat.sheet).toBeLessThan(0.13);
   });
 
+  it("ignores a second thumb and never treats cancellation as a flick", () => {
+    const r = rig();
+    r.race.boat.sheet = 0.2;
+    r.helm.grabRope(1, 300, 0, r.race);
+    r.helm.grabRope(2, 270, 10, r.race);
+    r.helm.moveRope(2, 200, 30);
+    r.helm.releaseRope(2, 35);
+    expect(r.helm.holdingRope).toBe(true);
+    expect(r.helm.ropeGoal).toBeNull();
+    r.helm.moveRope(1, 230, 40);
+    expect(r.helm.ropeGoal).toBeCloseTo(0.55);
+    r.frame();
+    const stopped = r.race.boat.sheet;
+    r.helm.releaseRope(1, 45, true);
+    r.helm.releaseRope(1, 46);
+    r.run(60);
+    expect(r.race.boat.sheet).toBe(stopped);
+    expect(r.helm.ropeGoal).toBeNull();
+  });
+
   it("a flick up lets the sheet run; a slow lift just cleats it", () => {
     expect(flickRun(-0.2, 200)).toBe(0);
     expect(flickRun(-2, 200)).toBeGreaterThan(0.5);

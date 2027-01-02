@@ -4,6 +4,7 @@ import { engineNote, type SoundField } from "./harbour";
 import { bowContact, type Waterline } from "../render/water/encounter";
 import { difference, radians, unit as unitHeading } from "../sim/math";
 import { gustFactor } from "../sim/gusts";
+import { inRowingPath } from "../sim/rowers";
 import { sheetForWind } from "../sim/boat";
 import { HULL_FLIGHT, inPathAhead, splashdown, type Pass } from "../sim/wash";
 import { racePlace, TICK_RATE, type RaceState } from "../sim/race";
@@ -32,10 +33,8 @@ const HORNS = {
   Speedboat: { cue: "speedboat-horn", every: 3 }, Cruiser: { cue: "cruiser-horn", every: 4 },
   RiverCat: { cue: "rivercat-horn", every: 6 },
 } as const;
-/** Seconds before a rowing crew shouts again, and the reach ahead of their bow (metres) that makes them shout. */
+/** Seconds before a rowing crew shouts again. */
 const SHOUT_EVERY = 4;
-const SCULL_HALF = 6;
-const SCULL_REACH = 10;
 /** A horn or shout carries across the water: still heard far off, loudest close by. */
 const carry = (distance: number, range: number) => 0.3 + 0.7 / (1 + (distance / range) ** 2);
 
@@ -210,13 +209,7 @@ export function mixRace(
     const hitTick = hitRowerTicks.get(i);
     const last = Math.max(prev.shoutTicks[i] ?? -Infinity, hitTick ?? -Infinity);
     if (hitTick !== undefined || race.mode !== "sailing" || race.tick - last < SHOUT_EVERY * TICK_RATE) return last;
-    const bow = unitHeading(crew.heading);
-    const inTheWay = afloat.some((sabot) => {
-      const dx = sabot.x - crew.x, dz = sabot.z - crew.z;
-      const ahead = dx * bow.x + dz * bow.z - SCULL_HALF;
-      return ahead > 0 && ahead < SCULL_REACH && Math.abs(dx * bow.z - dz * bow.x) < 2.5;
-    });
-    if (!inTheWay) return last;
+    if (!afloat.some((sabot) => inRowingPath(crew, sabot))) return last;
     cue("rowers-shout", carry(crew.distance, 25), race.tick, crew.pan);
     return race.tick;
   });

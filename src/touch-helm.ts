@@ -124,6 +124,7 @@ export class TouchHelm {
     this.springPushed = null;
   }
   grabRope(id: number, y: number, t: number, state: RaceState) {
+    if (this.rope?.valid) return;
     this.rope = { id, from: this.ropeGoal ?? state.boat.sheet, at: y, valid: true };
     this.trail = [{ y, t }];
   }
@@ -134,12 +135,15 @@ export class TouchHelm {
     this.trail.push({ y, t });
     while (this.trail.length > 2 && t - this.trail[0].t > 90) this.trail.shift();
   }
-  releaseRope(id: number, t: number) {
+  releaseRope(id: number, t: number, cancelled = false) {
     const drag = this.rope;
     if (!drag || drag.id !== id) return;
     this.rope = null;
     const first = this.trail[0], last = this.trail.at(-1);
-    if (drag.valid && first && last && t - last.t < 60 && last.t > first.t) {
+    if (cancelled) {
+      this.ropeGoal = null;
+      this.sheet.reset();
+    } else if (drag.valid && first && last && t - last.t < 60 && last.t > first.t) {
       const run = flickRun((last.y - first.y) / (last.t - first.t), this.travel);
       if (run > 0) this.ropeGoal = Math.min(1, (this.ropeGoal ?? drag.from) + run);
     }
@@ -288,7 +292,7 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
       el.addEventListener(type, (e) => {
         up(e);
-        if (el !== tillerEl || !helm.holdingTiller) el.classList.remove("active");
+        if (!(el === tillerEl ? helm.holdingTiller : helm.holdingRope)) el.classList.remove("active");
       });
     }
     return grab;
@@ -303,7 +307,7 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
       buzzAt = helm.ropeGoal;
       try { navigator.vibrate?.(8); } catch { /* No vibration here. */ }
     }
-  }, (e) => helm.releaseRope(e.pointerId, e.timeStamp));
+  }, (e) => helm.releaseRope(e.pointerId, e.timeStamp, e.type !== "pointerup"));
   // The touch that restores the controls still targets the water. Hit-test again after bindInputMode shows them.
   document.querySelector<HTMLCanvasElement>("#scene")!.addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
@@ -329,6 +333,7 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
   // Straight away, before the key that switched modes is pressed in the sim, so letting go never cancels it.
   window.addEventListener(INPUT_MODE_EVENT, () => { if (!document.body.classList.contains("touch")) standDown(); });
   window.addEventListener("blur", letGo);
+  window.addEventListener("resize", letGo);
   document.addEventListener("visibilitychange", () => { if (document.hidden) letGo(); });
 
   function draw(st: RaceState) {
@@ -374,7 +379,7 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
     lastTick = tick;
     const sailing = active() && st.mode === "sailing" && !st.boat.finished;
     if (sailing) keys.set(helm.frame(st, tick, ticks, st.assistance === "fun", coachHolds(), coached()));
-    else if (keys.held.size || helm.tillerGoal !== null || helm.ropeGoal !== null) letGo();
+    else if (keys.held.size || helm.holdingTiller || helm.holdingRope || helm.tillerGoal !== null || helm.ropeGoal !== null) letGo();
     draw(st);
   }
   measure();
