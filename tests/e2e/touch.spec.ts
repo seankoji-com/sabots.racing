@@ -4,6 +4,31 @@ import { expect, test, type Page } from "@playwright/test";
 
 test.use({ hasTouch: true });
 
+test("rotating with both thumbs down releases the controls until a new grab", async ({ page }) => {
+  await onNormal(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?touch=1&quality=low");
+  await startRiver(page);
+  const points = await page.evaluate(() => ["tiller", "rope"].map((id, i) => {
+    const box = document.getElementById(id)!.getBoundingClientRect();
+    return { id: i + 1, x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }));
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points });
+  await expect(page.locator(".helm-touch.active")).toHaveCount(2);
+  points[0].x -= 50;
+  points[1].y -= 60;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: points });
+  await expect.poll(() => page.evaluate(() => window.__tomtom.state().boat.steer)).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator(".helm-touch.active")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => {
+    const state = window.__tomtom.state();
+    return [state.boat.steer, state.held.size];
+  })).toEqual([0, 0]);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+});
+
 test("letting go centres the tiller with a second finger still on the arc", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
@@ -71,7 +96,10 @@ test("drag the tiller and the rope together, and the tiller springs back when le
   await page.screenshot({ path: ".artifacts/screens/touch-helm.png" });
   // A slow lift leaves the rope cleated; the tiller swings back to the middle.
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await page.waitForTimeout(900);
+  await page.waitForFunction(() => {
+    const state = window.__tomtom.state();
+    return state.boat.steer === 0 && state.held.size === 0;
+  });
   const released = await page.evaluate(() => {
     const state = window.__tomtom.state();
     return { steer: state.boat.steer, sheet: state.boat.sheet, held: [...state.held] };

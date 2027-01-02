@@ -5,7 +5,7 @@ import { FLEET, TOM_TOM } from "../src/sim/fleet";
 import {
   COURSES, COUNTDOWN, countdownLeft, createCouchRace, createSeries, decodeGhost, formatTime, ghostKey, loadBest, raceClock, raceResult,
   recordGhost, recordSeries, sampleGhost, saveIfBest, seriesOver, seriesWinner, standings, stepCouchRace, TICK_RATE,
-  type CouchRace, type Ghost,
+  type CouchRace, type CourseId, type Ghost,
 } from "../src/couch/match";
 
 it("runs all the roundings shown on the course cards", () => {
@@ -168,10 +168,20 @@ describe("ghosts", () => {
     expect(saveIfBest(storage, ghost)).toBe(true);
     expect(saveIfBest(storage, { ...ghost, time: 130 })).toBe(false);
     expect(saveIfBest(storage, { ...ghost, time: 110 })).toBe(true);
+    expect(saveIfBest(storage, { ...ghost, time: -5 })).toBe(false);
+    expect(saveIfBest(storage, { ...ghost, time: 80, frames: [] })).toBe(false);
+    expect(saveIfBest(storage, { ...ghost, time: 80, frames: [NaN, 1, 2, 3, 4] })).toBe(false);
+    expect(saveIfBest(storage, { ...ghost, courseId: "unknown" as CourseId })).toBe(false);
+    expect(store.size).toBe(1);
     expect(loadBest(storage, "sprint")!.time).toBe(110);
     expect(loadBest(storage, "lap")).toBeNull();
     store.set(ghostKey("lap"), "{not json");
     expect(loadBest(storage, "lap")).toBeNull();
+    expect(saveIfBest(storage, { ...ghost, courseId: "lap" })).toBe(true);
+    expect(loadBest(storage, "lap")?.time).toBe(120);
+    store.set(ghostKey("lap"), '{"version":99}');
+    expect(saveIfBest(storage, { ...ghost, courseId: "lap" })).toBe(false);
+    expect(store.get(ghostKey("lap"))).toBe('{"version":99}');
     expect(decodeGhost(JSON.stringify({ ...ghost, frames: [1, 2, 3] }), "sprint")).toBeNull();
     expect(decodeGhost(JSON.stringify({ ...ghost, colour: "red;x" }), "sprint")!.colour).toBe("#ffffff");
     const throwing = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };

@@ -131,6 +131,20 @@ it("stores a ferry race and replays exactly one RiverCat pass, including its was
   expect(runScript(events, washTick).pass).toBeNull();
 });
 
+it("leaves a newer ghost untouched and keeps this session's race playable", () => {
+  const future = JSON.stringify({ physics: 99, finishTime: 100, events });
+  let raw = future;
+  const storage = { getItem: () => raw, setItem: (_: string, v: string) => { raw = v; } };
+  expect(loadBest(storage)).toBeNull();
+  const race = { finishTime: 40, events };
+  expect(storeBest(null, race, storage)).toEqual(race);
+  expect(raw).toBe(future);
+  expect(loadBest(storage)).toBeNull();
+  raw = '{"finishTime":';
+  storeBest(null, race, storage);
+  expect(loadBest(storage)).toEqual(race);
+});
+
 it("keeps the fastest valid, size-bounded log and handles denied storage", () => {
   let raw: string | null = null;
   const storage = { getItem: () => raw, setItem: (_: string, v: string) => { raw = v; } };

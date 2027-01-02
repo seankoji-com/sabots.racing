@@ -9,7 +9,8 @@ import { bearingTo, bearingText, compassPoint, difference, distance } from "./si
 import { courseCue } from "./sim/navigator";
 import { raceGuide } from "./sim/pilot";
 import { CLEAN_ANGLE, crossingRisk, inPathAhead, washTurn, wreckDuration } from "./sim/wash";
-import { boatName, localSpeedScale, playerSeats, racePlace, type RaceState } from "./sim/race";
+import { boatName, localSpeedScale, playerSeats, racePlace, TICK, type RaceState } from "./sim/race";
+import { inRowingPath, ROWING_LANES, rowingPose } from "./sim/rowers";
 import { lineSides, velocity } from "./sim/rules";
 import { gybeRuleFor, gybeSheetLimit, onRun } from "./sim/gybe";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
@@ -175,6 +176,14 @@ function gybeAhead(state: RaceState) {
 /** She has only just sailed past her mark on the wrong side: say so before anything about how to get back. */
 const justMissed = ({ boat }: RaceState) => !!boat.wrongSide && boat.time - (boat.markMissedTime ?? -Infinity) < 3.5;
 
+/** Position relative to the bow, independent of where the sailor is looking. */
+export function crossingWarning(boat: Boat, pass: Pick<Boat, "x" | "z">, name: string) {
+  const angle = difference(bearingTo(boat.x, boat.z, pass), boat.heading);
+  const position = Math.abs(angle) <= 15 ? "Straight ahead" : Math.abs(angle) >= 165 ? "Behind you"
+    : angle < 0 ? "On your left" : "On your right";
+  return `${name}! ${position}. ${name === "Rowers" ? "Keep clear." : "Keep clear of its bow."}`;
+}
+
 export function raceAdvice(state: RaceState, coachLine = "") {
   const { boat } = state;
   if (state.mode !== "sailing") return "";
@@ -193,9 +202,20 @@ export function raceAdvice(state: RaceState, coachLine = "") {
     return `Finished in ${fmtTime(boat.finishTime!)}! ${left} ${left === 1 ? "boat" : "boats"} still racing.`;
   }
   // Once the Sabot has crossed the wash, the powerboat is already past.
-  if (state.wrecks && state.pass && !state.pass.seen && !boat.recover && crossingRisk(state.pass, boat, velocity(boat))) {
-    const line = state.pass.kind === "RiverCat" ? "RiverCat ferry! Keep clear of its bow." : "Keep clear of its bow. Let it pass first.";
-    return { bearing: state.pass.kind + " crossing!", line, danger: true };
+  const pass = state.pass;
+  if (pass && !boat.recover && ((pass.service && inPathAhead(pass, boat)) ||
+      (state.wrecks && !pass.seen && crossingRisk(pass, boat, velocity(boat))))) {
+    const name = state.voyage ? pass.service === "F1" ? "Manly ferry" : "Ferry" : pass.kind;
+    const line = crossingWarning(boat, pass, name === "RiverCat" ? "RiverCat ferry" : name);
+    return { bearing: name + " crossing!", line, danger: true };
+  }
+  if (!boat.recover && !boat.course.venue && (state.physics ?? 0) >= 5) {
+    for (const lane of ROWING_LANES) {
+      const crew = rowingPose(state.tick * TICK, lane);
+      if (inRowingPath(crew, boat)) {
+        return { bearing: "Rowers approaching!", line: crossingWarning(boat, crew, "Rowers"), danger: true };
+      }
+    }
   }
   if (state.announcementTime > 0 && state.announcement.startsWith("Crash gybe!")) return state.announcement;
   if (state.sailors[0].recalled) return "Over early! Get your whole boat behind the line, then cross between the marks.";
@@ -246,7 +266,7 @@ export function raceAdvice(state: RaceState, coachLine = "") {
     if (mark === first && along < startLine.along && boat.leg === 0)
       return `Round the ${first.name} first. Keep the orange buoy on your right.`;
   }
-  const { pass, washFeedback } = state;
+  const { washFeedback } = state;
   // Half way through a tack or a gybe that comes first: how the last wave was crossed can wait, or be let go.
   const gybe = gybing(state);
   if (gybe) return gybe === "hold" ? "Gybing! Hold the sheet in until the boom is across." : gybeWarning(state);
@@ -540,7 +560,7 @@ export function syncHud(
       else if (boat.phase === 1 && boat.roundStep === 1) tip = "Keep the buoy on your right as you pass.";
     }
   }
-  if (!challenge && state.highlights && state.tick < state.highlights.until &&
+  if (!challenge && !traffic?.danger && state.highlights && state.tick < state.highlights.until &&
       !boat.recover && state.announcementTime <= 0 && !state.sailors[0].penalty && !state.pass && !gybeAhead(state) && boat.trimState === "drawing") {
     tip = state.highlights.cheer;
   }
@@ -560,10 +580,8 @@ export function syncHud(
     setText(byId("clock"), voyage ? sailed(voyage.metres) : "★ " + state.cleanCrossings);
     const ferry = pass?.service === "F1" ? "Manly ferry" : "Ferry";
     if (!traffic?.danger) course = "Buoys found · " + state.outing!.visited.length + "/" + boat.course.marks.length;
-    else if (voyage) course = ferry + " crossing!";
     tip = boat.wreck?.kind === "RiverCat" ? coachingTip(state)
-      : pass?.service && inPathAhead(pass, boat) ? ferry + " ahead! Steer clear of its bow."
-      : traffic?.danger ? voyage ? ferry + " crossing! Keep clear." : traffic.line
+      : traffic?.danger ? traffic.line
       : state.announcementTime > 0 ? state.announcement : state.washFeedback && boat.time < state.washFeedback.until
       ? state.washFeedback.clean ? "Nice! Bow first through the wash." : "Turn into the white waves next time."
       : voyage ? gybeWarning(state) || (pass && !pass.seen && pass.speed > 2 && Math.hypot(pass.x - boat.x, pass.z - boat.z) < 74
@@ -580,7 +598,7 @@ export function syncHud(
     const washing = state.pass || (state.washFeedback && boat.time < state.washFeedback.until);
     // So does the way out of the wind: she can't go back anywhere until the sail fills. And the boom, as it comes over.
     const turning = !!gybe || !!gybeAhead(state) || !!cue && !justMissed(state) && (cue.tack && led(state) || cue.stalled && cue.turn !== 0);
-    if (!tip || tip.includes("round it again") || (!washing && !turning && state.announcementTime <= 0)) tip = reminder;
+    if (!traffic?.danger && (!tip || tip.includes("round it again") || (!washing && !turning && state.announcementTime <= 0))) tip = reminder;
   }
   const tackCall = state.announcementTime > 0 && /^(Port|Starboard) tack\.$/.test(state.announcement);
   const showTack = run > 0 && !state.freeSail && !reminder && !traffic && !state.pass && !gybe &&

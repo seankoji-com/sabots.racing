@@ -6,7 +6,7 @@ import { createBoatModel, fleetLivery, type BoatView } from "../render/boat";
 import type { Quality } from "../render/frame";
 import { Glide } from "../render/glide";
 import type { Playback } from "../replay/playback";
-import { ghostPlayback, loadBest, storeBest, type BestRace } from "./record";
+import { ghostPlayback, refreshBest, storeBest, type BestRace } from "./record";
 
 /** How solid the ghost is drawn. */
 export const GHOST_OPACITY = 0.35;
@@ -81,7 +81,7 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
   });
   function reset(course?: Course) {
     const next = storageKey(course ? courseSave(course, "tom-tom-ghost-sprint-15-v10", "tom-tom-ghost-v9", "tom-tom-ghost-v1-") : "tom-tom-ghost-v9");
-    if (!best || key !== next) best = loadBest(undefined, next);
+    best = refreshBest(next, key === next ? best : null);
     key = next;
     if (view) view.group.visible = false;
     const boat = fleetBoat(best?.player);

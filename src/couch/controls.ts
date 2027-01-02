@@ -195,3 +195,20 @@ export function shortPadName(id: string) {
 }
 
 export const padIndex = (id: ControlId) => id.startsWith("pad-") ? Number(id.slice(4)) : -1;
+
+/** Browsers reuse disconnected slots. Follow a uniquely named pad across slots,
+ * but never guess between identical models or give two boats the same pad. */
+export function connectedSlot(slot: number, atStart: ReadonlyMap<number, string>, live: ReadonlyMap<number, string>) {
+  const id = atStart.get(slot);
+  if (id === undefined) return -1;
+  if (live.get(slot) === id) return slot;
+  if (!id) return -1;
+  for (const [other, name] of atStart) if (name === id && other !== slot) return -1;
+  let found = -1;
+  for (const [index, name] of live) {
+    if (name !== id) continue;
+    if (found !== -1) return -1;
+    found = index;
+  }
+  return found;
+}

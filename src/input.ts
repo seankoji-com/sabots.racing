@@ -162,6 +162,7 @@ export function bindTouch(sink: InputSink) {
     for (const id of [...fingers.keys()]) lift(id);
   };
   window.addEventListener("blur", releaseAll);
+  window.addEventListener("resize", releaseAll);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) releaseAll();
   });

@@ -1,7 +1,7 @@
 import { storageKey } from "../../src/clubhouse/profiles";
 import { courseSave, type Course } from "../../src/sim/boat";
 import { fleetBoat } from "../../src/sim/fleet";
-import { ghostPlayback, loadBest, storeBest, type BestRace } from "../../src/ghost/record";
+import { ghostPlayback, refreshBest, storeBest, type BestRace } from "../../src/ghost/record";
 
 // The saved input stream is identical to the browser game's. Unity supplies the ghost material.
 export function personalBest(button: HTMLButtonElement) {
@@ -26,8 +26,9 @@ export function personalBest(button: HTMLButtonElement) {
   sync();
   return {
     reset(course: Course) {
-      key = storageKey(courseSave(course, "tom-tom-ghost-sprint-15-v10", "tom-tom-ghost-v9", "tom-tom-ghost-v1-"));
-      best = loadBest(undefined, key);
+      const next = storageKey(courseSave(course, "tom-tom-ghost-sprint-15-v10", "tom-tom-ghost-v9", "tom-tom-ghost-v1-"));
+      best = refreshBest(next, key === next ? best : null);
+      key = next;
       playback = best ? ghostPlayback(best, course) : undefined;
       sync();
     },

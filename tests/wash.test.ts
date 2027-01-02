@@ -4,7 +4,8 @@ import { createRace, stepRace, TICK } from "../src/sim/race";
 import { fleetInput } from "../src/sim/pilot";
 import { SLOPE, stepTraffic, washAt, type Pass } from "../src/sim/wash";
 import { MomentLog } from "../src/replay/moments";
-import { coachingTip, raceAdvice } from "../src/hud";
+import { rowingPose } from "../src/sim/rowers";
+import { coachingTip, crossingWarning, raceAdvice } from "../src/hud";
 
 it("teaches a small left turn to earn the first star instead of giving it for drifting straight", () => {
   for (const steer of [false, true]) {
@@ -49,6 +50,15 @@ it("sails the sprint on keyboard inputs, crosses two wakes and finishes without 
   ]);
 });
 
+it("shows a muted sailor where the rowers are only while in their path", () => {
+  const state = createRace({ course: SPRINT, physics: 8 });
+  const crew = rowingPose(0, 1);
+  Object.assign(state.boat, { x: crew.x - 10, z: crew.z, heading: 0 });
+  expect(coachingTip(state)).toBe("Rowers! On your right. Keep clear.");
+  state.boat.z += 3;
+  expect(coachingTip(state)).not.toContain("Rowers!");
+});
+
 it("warns before the bow reaches the Sabot and gives one steering cue for the wake", () => {
   const race = createRace({ course: SPRINT, wrecks: true });
   race.countdown = 0;
@@ -59,7 +69,10 @@ it("warns before the bow reaches the Sabot and gives one steering cue for the wa
   race.pass = pass;
   // Still well outside the cruiser's track, but about to sail across it.
   Object.assign(race.boat, { x: 53, z: -34, speed: 2, heading: 125, leeway: 0 });
-  expect(raceAdvice(race)).toMatchObject({ bearing: "Cruiser crossing!", line: expect.stringContaining("bow") });
+  expect(raceAdvice(race)).toMatchObject({ bearing: "Cruiser crossing!", line: "Cruiser! On your right. Keep clear of its bow." });
+  for (const [heading, position] of [[190, "On your left"], [165, "Straight ahead"], [350, "Behind you"]] as const) {
+    expect(crossingWarning({ ...race.boat, heading }, pass, "Cruiser")).toContain(position);
+  }
   // Turn away, or let the cruiser go by. The danger must clear immediately.
   race.boat.heading = 235;
   expect(coachingTip(race)).not.toContain("its bow");

@@ -2,13 +2,41 @@
 import { existsSync, readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
 import { PerspectiveCamera } from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { personalBest } from "../unity/Web/ghost";
+import { SPRINT, PROTOTYPE_COURSE } from "../src/sim/boat";
 import { TOM_TOM } from "../src/sim/fleet";
 import { createRace } from "../src/sim/race";
 import { Packet, PACKET_LENGTH, VERSION } from "../unity/Web/packet";
 import { sourceStamp } from "../tools/unity/stamp.mjs";
 
 const reader = readFileSync("unity/Assets/FleetFrame.cs", "utf8");
+
+it("keeps a session ghost for Race again but never carries it onto another course", () => {
+  const setItem = vi.fn();
+  vi.stubGlobal("window", { addEventListener() {} });
+  let raw = '{"physics":99}';
+  vi.stubGlobal("localStorage", { getItem: () => raw, setItem });
+  try {
+    const ghost = personalBest({ addEventListener: vi.fn(), setAttribute: vi.fn(), disabled: true, title: "", textContent: "" } as unknown as HTMLButtonElement);
+    ghost.reset(SPRINT);
+    ghost.save({ finishTime: 90, events: [] });
+    ghost.reset(SPRINT);
+    expect(ghost.draw(0)).toBeDefined();
+    raw = JSON.stringify({ assistance: "fun", finishTime: 80, events: [] });
+    ghost.reset(SPRINT);
+    expect(ghost.draw(0)?.twoUp).toBe(true);
+    raw = JSON.stringify({ assistance: "club", finishTime: 100, events: [] });
+    ghost.reset(SPRINT);
+    expect(ghost.draw(0)?.twoUp).toBe(true);
+    raw = '{"physics":99}';
+    ghost.reset(PROTOTYPE_COURSE);
+    expect(ghost.draw(0)).toBeUndefined();
+    expect(setItem).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("the kept Unity player", () => {
   it("was built from the sources beside it (if not, see 'Changing the player' in unity/README.md)", () => {

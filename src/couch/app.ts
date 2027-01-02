@@ -3,7 +3,7 @@
 import { FLEET, TOM_TOM, liveryKey, type FleetBoat } from "../sim/fleet";
 import {
   ASSIST_LABELS, boatInput, COUCH_CODES, controlLabel, DEFAULT_ASSISTS, IDLE, KEY_LAYOUTS, keyIntent, padIndex, padIntent,
-  PadNav, snapshotPad, type Assists, type ControlId, type Intent, type NavDirection, type PadSnapshot,
+  connectedSlot, PadNav, snapshotPad, type Assists, type ControlId, type Intent, type NavDirection, type PadSnapshot,
 } from "./controls";
 import {
   COURSE_IDS, COURSES, createCouchRace, createSeries, formatTime, loadBest, ordinal, raceResult, recordGhost, recordSeries,
@@ -88,6 +88,24 @@ export function controlChoices(pads: readonly number[]): ControlId[] {
   return ["keys-left", "keys-right", ...pads.map((i) => `pad-${i}` as ControlId)];
 }
 
+/** Resolve both seats against their original IDs before applying a swap. */
+export function restoreControls(setup: Setup, started: Map<number, string>, live: Map<number, string>) {
+  const slots = setup.players.map(p => connectedSlot(padIndex(p.control), started, live));
+  // Move connected controllers first so their former slots are available.
+  setup.players.forEach((player, i) => {
+    if (slots[i] >= 0) player.control = `pad-${slots[i]}`;
+  });
+  setup.players.forEach((player, i) => {
+    const old = padIndex(player.control);
+    if (slots[i] < 0 && live.has(old)) {
+      // A different device took the slot. Keep Start disabled until the sailor chooses.
+      let vacant = 0;
+      while (live.has(vacant) || setup.players.some(p => padIndex(p.control) === vacant)) vacant++;
+      player.control = `pad-${vacant}`;
+    }
+  });
+}
+
 function storage(): GhostStore | null {
   try {
     return window.localStorage;
@@ -115,6 +133,7 @@ export class CouchApp {
   private held = new Set<string>();
   private pads = new Map<number, PadSnapshot>();
   private padNames = new Map<number, string>();
+  private startingPads = new Map<number, string>();
   private navs = new Map<number, PadNav>();
   private raf = 0;
   private last = 0;
@@ -279,6 +298,7 @@ export class CouchApp {
     for (const index of [...this.pads.keys()]) {
       if (seen.has(index)) continue;
       this.pads.delete(index);
+      this.padNames.delete(index);
       this.navs.delete(index);
     }
   }
@@ -310,7 +330,7 @@ export class CouchApp {
     // A seat's pad went away: stop the race until it is back or the seat changes controls.
     const lost = this.activePlayers().filter((p) => {
       const index = padIndex(this.setup.players[p].control);
-      return index >= 0 && !this.pads.has(index);
+      return index >= 0 && !this.pads.has(connectedSlot(index, this.startingPads, this.padNames));
     });
     if (lost.length) {
       this.lost = lost;
@@ -338,7 +358,7 @@ export class CouchApp {
 
   private intent(control: ControlId): Intent {
     if (control === "keys-left" || control === "keys-right") return keyIntent(KEY_LAYOUTS[control], this.held);
-    const pad = this.pads.get(padIndex(control));
+    const pad = this.pads.get(connectedSlot(padIndex(control), this.startingPads, this.padNames));
     return pad ? padIntent(pad) : { ...IDLE };
   }
 
@@ -521,6 +541,7 @@ export class CouchApp {
 
   private startFromSetup() {
     if (this.dialog.querySelector<HTMLButtonElement>('[data-act="start"]')!.disabled) return;
+    this.startingPads = new Map(this.padNames);
     this.save();
     this.series = createSeries(this.setup.mode === "best3" ? 3 : 1);
     if (this.setup.mode === "trial") {
@@ -589,6 +610,7 @@ export class CouchApp {
   }
 
   private toSetup() {
+    restoreControls(this.setup, this.startingPads, this.padNames);
     this.trial = null;
     this.lost = [];
     this.race = this.makeRace();
@@ -686,7 +708,7 @@ export class CouchApp {
     const time = this.trial!.times[0];
     root.querySelector(".couch-pass-time")!.textContent = time === null ? "Player 1 did not finish." : `Player 1 sailed ${formatTime(time)}.`;
     root.querySelector(".couch-pass-who")!.textContent =
-      `Pass to Player 2 (${controlLabel(this.setup.players[1].control, this.padNames.get(padIndex(this.setup.players[1].control)))}).`;
+      `Pass to Player 2 (${controlLabel(this.setup.players[1].control, this.startingPads.get(padIndex(this.setup.players[1].control)))}).`;
     this.say(`${root.querySelector(".couch-pass-time")!.textContent} ${root.querySelector(".couch-pass-who")!.textContent}`);
   }
 

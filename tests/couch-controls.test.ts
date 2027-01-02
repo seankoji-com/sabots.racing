@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { makeBoat, sheetForWind, SPRINT } from "../src/sim/boat";
 import { difference } from "../src/sim/math";
 import {
-  boatInput, COUCH_CODES, DEFAULT_ASSISTS, IDLE, KEY_LAYOUTS, keyIntent, PAD, PadNav, padIntent, type PadSnapshot,
+  boatInput, connectedSlot, COUCH_CODES, DEFAULT_ASSISTS, IDLE, KEY_LAYOUTS, keyIntent, PAD, PadNav, padIntent, type PadSnapshot,
 } from "../src/couch/controls";
-import { assignControl, controlChoices, defaultSetup, parseSetup, serialiseSetup } from "../src/couch/app";
+import { assignControl, controlChoices, defaultSetup, parseSetup, restoreControls, serialiseSetup } from "../src/couch/app";
 import { FLEET } from "../src/sim/fleet";
 
 const pad = (buttons: Record<number, number> = {}, axes: number[] = [0, 0, 0, 0]): PadSnapshot => {
@@ -13,6 +13,33 @@ const pad = (buttons: Record<number, number> = {}, axes: number[] = [0, 0, 0, 0]
   return { axes, buttons: list };
 };
 const OFF = { trim: false, hike: false, helm: false };
+
+it("keeps each sailor's pad when the second reconnects first", () => {
+  const start = new Map([[0, "blue"], [1, "red"]]);
+  const live = new Map([[0, "red"]]);
+  expect(connectedSlot(0, start, live)).toBe(-1);
+  expect(connectedSlot(1, start, live)).toBe(0);
+  live.set(1, "blue");
+  const setup = defaultSetup();
+  assignControl(setup, 0, "pad-0");
+  assignControl(setup, 1, "pad-1");
+  restoreControls(setup, start, new Map([[0, "red"]]));
+  expect(setup.players.map(p => p.control)).toEqual(["pad-1", "pad-0"]);
+  assignControl(setup, 0, "pad-0");
+  restoreControls(setup, start, live);
+  expect(setup.players.map(p => p.control)).toEqual(["pad-1", "pad-0"]);
+  restoreControls(setup, live, new Map([[0, "blue"]]));
+  expect(setup.players[0].control).toBe("pad-0");
+  expect(setup.players[1].control).not.toBe("pad-0");
+  expect(connectedSlot(0, start, live)).toBe(1);
+  expect(connectedSlot(1, start, live)).toBe(0);
+  live.set(2, "blue");
+  expect(connectedSlot(0, start, live)).toBe(-1);
+  start.set(1, "blue");
+  live.delete(2);
+  expect(connectedSlot(0, start, live)).toBe(-1);
+  expect(connectedSlot(1, start, live)).toBe(1);
+});
 
 describe("keyboard halves", () => {
   it("map each half to its own player without overlap", () => {

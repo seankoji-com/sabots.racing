@@ -35,5 +35,6 @@ export function bindSwipeGlance(water: HTMLElement, look: (degrees: number) => v
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const)
     water.addEventListener(type, (e) => { if (e.pointerId === finger?.id) stop(); });
   window.addEventListener("blur", stop);
+  window.addEventListener("resize", stop);
   document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
 }
